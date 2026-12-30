@@ -190,7 +190,7 @@ export async function desk({ editor, center, useWebKit, width }) {
   await snap('draft');
   assert.equal(await screen.locator('[data-draft-shape]').count(), 2);
   await ctl(/^left armhole 3/i);
-  await ctl(/^edit left sleeve$/i);
+  assert.equal(await active.getAttribute('data-desk-piece'), 'SL_L');
   await active.locator('[data-contour-point]').first().waitFor();
   await snap('sleeve');
   await ctl(/^draft changes$/i);

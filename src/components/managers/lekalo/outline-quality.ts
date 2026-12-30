@@ -4,6 +4,15 @@ import type { WriteJob } from 'lib/pattern-import/types';
 import { ringSelfIntersects } from './vendor/lib/fusing-dxf/spline';
 import type { ShirtPoint } from './fixture';
 
+export class OutlineSpacingError extends Error {
+  constructor(
+    readonly edge: number,
+    readonly gap: number,
+  ) {
+    super('Two outline points are too close. Increase the distance between them.');
+  }
+}
+
 const distance = (a: ShirtPoint, b: ShirtPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 const samplingNoiseMm = 0.0001;
 
@@ -22,7 +31,9 @@ export function assertPatternOutline(
     const next = (i + 1) % points.length;
     const length = distance(p, points[next]!);
     const original = source ? distance(source[i]!, source[next]!) : Infinity;
-    if (!Number.isFinite(length) || length < Math.max(1e-8, Math.min(0.05, original / 2)))
+    if (Number.isFinite(length) && length < Math.max(1e-8, Math.min(0.05, original / 2)))
+      throw new OutlineSpacingError(i, length);
+    if (!Number.isFinite(length))
       fail('Check points ' + (i + 1) + ' and ' + (next + 1) + '.');
     // A sub-micron step already present on a sampled curve may double back
     // inside the DXF rounding grid. Never forgive a newly collapsed edge.

@@ -210,12 +210,17 @@ export function patternEdgeLabels({ piece, unit, units = 'cm' }: {
   });
 }
 
-export function seamDifferences(fixture: ShirtFixture, show: boolean, units: CanvasUnits = 'cm') {
+export function seamDifferences(
+  fixture: ShirtFixture,
+  show: boolean,
+  units: CanvasUnits = 'cm',
+  displayedSides?: ReadonlyMap<string, ReturnType<typeof shirtSeamDisplaySides>>,
+) {
   const entries = new Map<string, { id: string; at: ShirtPoint; message: string; detail: string; warning: boolean }[]>();
   if (!show) return entries;
   for (const seam of fixture.seams) {
     if (seam.id.startsWith('layer:')) continue;
-    const sides = shirtSeamDisplaySides(fixture, seam);
+    const sides = displayedSides?.get(seam.id) ?? shirtSeamDisplaySides(fixture, seam);
     const a = sides[0]!.reduce((sum, part) => sum + part.lengthMm, 0);
     const b = sides[1]!.reduce((sum, part) => sum + part.lengthMm, 0);
     if (a <= 0 || b <= 0 || Math.abs(a - b) < 1) continue;

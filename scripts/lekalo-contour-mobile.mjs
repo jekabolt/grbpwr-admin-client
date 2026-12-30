@@ -279,7 +279,10 @@ export async function mobile({ editor, center, useWebKit }) {
   } else {
     await tap(/^back to contour$/i);
     await tap(/^discard adjustments$/i);
-    await tap(/^seam changes$/i);
+    await tools
+      .locator('[data-contour-panel="seams"]')
+      .getByRole('button', { name: 'Close', exact: true })
+      .tap();
     await tap(/^cancel$/i);
   }
   assert.equal(await outline(), shape);

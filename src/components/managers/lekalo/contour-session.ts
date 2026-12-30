@@ -1,3 +1,14 @@
+import { layerNames } from './grading/layer-names';
+import { notchReferenceSchema, type NotchReference } from './notch-distance';
+import { shirtConstructionFeatures } from './sewing';
+import { dist } from 'lib/grade-map/geom';
+import {
+  landmarkSchema,
+  landmarkTask,
+  resolveLandmark,
+  type Landmark,
+  type Task,
+} from './desk-landmarks';
 import { extractOperation, type ExtractOperation } from './desk-extract';
 import { pathNodes } from './desk-path';
 import { shirtDartsSchema } from './darts';
@@ -27,8 +38,16 @@ export type ContourOperation =
   | { kind: 'split'; start: string; ratio: number; sewing: boolean; seed: string }
   | { kind: 'smooth'; start: string; sewing: boolean; seed: string }
   | { kind: 'delete'; key: string }
-  | { kind: 'notch'; at: import('./fixture').ShirtPoint; id: string }
+  | { kind: 'notch'; at: import('./fixture').ShirtPoint; id: string; reference?: NotchReference }
+  | {
+      kind: 'revise-notch';
+      at: import('./fixture').ShirtPoint;
+      id: string;
+      reference: NotchReference;
+      previous: number;
+    }
   | { kind: 'remove-notch'; id: string }
+  | { kind: 'edge-allowance'; start: string; end: string; delta: number }
   | { kind: 'allowance'; profile?: import('./seam-allowance').AllowanceProfile };
 export type HandPair = {
   pieceId: string;
@@ -52,7 +71,9 @@ export type FitStep =
       operation: Extract<ContourOperation, { kind: 'reshape' | 'split' | 'allowance' }>;
     };
 export type FitCommand = { pieceId: string; fitting: string; steps: FitStep[] };
+type ReferenceStep = { pieceId: string; task: Task; landmark: Landmark | null };
 export type DeskCommand =
+  | ReferenceStep
   | FitCommand
   | { pieceId: string; internal: InternalPatch }
   | { pieceId: string; rules: Rule[] }
@@ -70,6 +91,24 @@ export type DeskState = {
 };
 
 export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
+  if ('landmark' in step) {
+    if (!parent.geometry) throw Error('Open the pattern to save reference points.');
+    const { pieceId, task } = step;
+    const saved = (parent.geometry.fitLandmarks ?? []).filter(
+      (v) => v.pieceId !== pieceId || v.task !== task,
+    );
+    if (step.landmark) {
+      const entry = landmarkSchema.parse(step.landmark);
+      if (
+        entry.task !== task ||
+        entry.pieceId !== pieceId ||
+        !resolveLandmark(parent.candidate, entry)
+      )
+        throw Error('Select both reference points again.');
+      saved.push(entry);
+    }
+    return { ...parent, geometry: { ...parent.geometry, fitLandmarks: saved } };
+  }
   if ('rules' in step) {
     const rules = ruleSchema.array().parse(step.rules);
     // Allow removal of a stale reference even when another invalid lock remains.
@@ -87,11 +126,16 @@ export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
       ? step.steps.reduce<ContourPlan>((plan, part) => runGeometry(plan, part), parent)
       : runGeometry(parent, step);
   assertRules(next.candidate, parent.rules, parent.poms);
-  return { ...next, rules: parent.rules };
+  const fitLandmarks = parent.geometry?.fitLandmarks;
+  const geometry =
+    fitLandmarks && next.geometry && fitLandmarks !== next.geometry.fitLandmarks
+      ? { ...next.geometry, fitLandmarks }
+      : next.geometry;
+  return { ...next, geometry, rules: parent.rules };
 }
 function runGeometry(
   parent: ContourPlan,
-  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand>,
+  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand | ReferenceStep>,
 ) {
   if ('internal' in step) {
     if (!parent.internal) throw Error('Internal geometry unavailable.');
@@ -133,6 +177,27 @@ export function stageDesk(state: DeskState, steps: DeskCommand[]): DeskState {
   const checkpoints = new Map(state.checkpoints);
   let plan = state.plan;
   for (const [i, step] of steps.entries()) {
+    if ('operation' in step && step.operation.kind === 'revise-notch') {
+      const { id, previous, reference } = step.operation;
+      const prior = [...state.past, ...steps.slice(0, i)].findLast(
+        (s) =>
+          s.pieceId === step.pieceId &&
+          'operation' in s &&
+          'id' in s.operation &&
+          s.operation.id === id,
+      );
+      const op = prior && 'operation' in prior && prior.operation;
+      const old = op && (op.kind === 'notch' || op.kind === 'revise-notch') && op.reference;
+      if (
+        !old ||
+        old.distance.mm !== previous ||
+        previous === reference.distance.mm ||
+        old.distance.from !== reference.distance.from ||
+        !!old.distance.stitching !== !!reference.distance.stitching ||
+        old.edges.some((key, j) => reference.edges[j] !== key)
+      )
+        throw Error('Select the notch in this draft again.');
+    }
     const depth = state.past.length + i;
     if (depth > 0 && depth % 10 === 0) {
       checkpoints.set(depth, plan);
@@ -158,14 +223,67 @@ export function travelDesk(state: DeskState, redo: boolean): DeskState {
 export function commitDesk(
   state: DeskState,
   current: ShirtFixture,
-  options?: import('./contour-review').DeskCommit,
+  options?: import('./contour-review').DeskCommit | string | null,
 ) {
   if (state.source !== current)
     throw new Error('Pattern changed. Reopen this draft before applying.');
+  if (typeof options === 'string' || options === null)
+    return commitGradeDesk(state, current, options);
   if (state.past.length) {
     assertRules(state.plan.candidate, state.plan.rules, state.plan.poms);
-    state.plan.apply({ ...options, rules: state.plan.rules });
+    applyDesk(state, options);
   }
+}
+
+// Only send the changed metadata. Grading builds the final geometry from
+// its own size document and must retain that document's version checks.
+function applyDesk(state: DeskState, options?: import('./contour-review').DeskCommit) {
+  const { plan } = state;
+  if (state.past.some((s) => 'landmark' in s))
+    options = { ...options, fitLandmarks: plan.geometry?.fitLandmarks };
+  if (plan.rules !== undefined) options = { ...options, rules: plan.rules };
+  plan.apply(options);
+}
+
+function commitGradeDesk(state: DeskState, current: ShirtFixture, draft?: string | null) {
+  if (state.source !== current)
+    throw new Error('Pattern changed. Reopen this draft before applying.');
+  if (!state.past.length) return;
+  if (draft === undefined) return applyDesk(state);
+  const movement = state.past.some(
+    (step) =>
+      'proposal' in step ||
+      'move' in step ||
+      ('operation' in step && step.operation.kind === 'edge-allowance'),
+  );
+  const operations = state.past.flatMap((step) =>
+    'operation' in step && step.operation.kind !== 'edge-allowance' ? [step] : [],
+  );
+  if (movement && operations.length) {
+    for (const { operation: op, pieceId } of operations) {
+      if ((op.kind !== 'notch' && op.kind !== 'revise-notch') || !op.reference)
+        throw new Error('Apply grading moves separately from other contour tools.');
+      const notches = shirtConstructionFeatures(state.plan.candidate, pieceId)?.notches;
+      const notch = notches?.find((n) => n.markId === op.id);
+      if (
+        !notches ||
+        !notch ||
+        notches.some((other) => other !== notch && dist(other.at, notch.at) <= 0.05)
+      )
+        throw Error(
+          'Review the notch at ' + op.reference.distance.mm + ' mm before applying the move.',
+        );
+    }
+  }
+  if (
+    operations.some(
+      ({ operation: { kind } }) =>
+        kind !== 'notch' && kind !== 'revise-notch' && kind !== 'remove-notch',
+    )
+  )
+    return applyDesk(state);
+  assertRules(state.plan.candidate, state.plan.rules, state.plan.poms);
+  applyDesk(state, { draft });
 }
 
 const key = z.string().min(1);
@@ -196,7 +314,12 @@ const reshape = z.object({
   sourceMm: z.array(z.number().finite().nonnegative()).min(2).max(32768).optional(),
   nodes: pathNodes.optional(),
 });
-const newNotch = z.object({ kind: z.literal('notch'), at: point, id: z.string().uuid() });
+const newNotch = z.object({
+  kind: z.literal('notch'),
+  reference: notchReferenceSchema.optional(),
+  at: point,
+  id: z.string().uuid(),
+});
 const side = z.object({ pieceId: key, operation: z.union([reshape, newNotch]) });
 const split = z.object({ kind: z.literal('split'), ...station, ratio: z.number().gt(0).lt(1) });
 const allowance = z.object({
@@ -219,7 +342,25 @@ const operation = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('delete'), key }),
   newNotch,
   z.object({ kind: z.literal('remove-notch'), id: key }),
-  allowance,
+  z.object({
+    kind: z.literal('revise-notch'),
+    at: point,
+    id: z.string().uuid(),
+    reference: notchReferenceSchema,
+    previous: z.number().finite().positive(),
+  }),
+  z.object({ kind: z.literal('allowance'), profile: allowanceProfileSchema.optional() }),
+  z.object({
+    kind: z.literal('edge-allowance'),
+    start: key,
+    end: key,
+    delta: z
+      .number()
+      .finite()
+      .min(-100)
+      .max(100)
+      .refine((n) => Math.abs(n) >= 0.01),
+  }),
 ]);
 const fitStep = z.union([
   z.object({ pieceId: key, operation: z.union([reshape, split, allowance]) }).strict(),
@@ -233,6 +374,7 @@ const fitStep = z.union([
   z.object({ pieceId: key, repair }).strict(),
 ]);
 const command = z.union([
+  z.object({ pieceId: key, task: landmarkTask, landmark: landmarkSchema.nullable() }).strict(),
   z
     .object({ pieceId: key, fitting: key.max(160), steps: z.array(fitStep).min(1).max(16) })
     .strict(),
@@ -249,7 +391,72 @@ const command = z.union([
   z.object({ pieceId: key, move, target }).strict(),
   z.object({ pieceId: key, repair }).strict(),
 ]);
+const savedLayers = z.record(z.enum(layerNames), z.enum(['off', 'background', 'pick']));
+// A kept movement must still update its grade after the page is reloaded.
+// The point and the grading view are not inferred from the last open tool.
+const gradeOrigin = z.object({
+  pieceId: key,
+  vertex: key,
+  point: key,
+  size: key,
+  projectSize: key,
+  view: z.object({
+    display: z
+      .object({
+        layers: savedLayers,
+        restoreLayers: savedLayers.optional(),
+        grid: z.boolean(),
+        isolation: z.enum(['all', 'piece', 'pair']),
+        partner: key.optional(),
+        shown: z.array(key).nullable().optional(),
+        restore: z.object({ active: key, visible: z.array(key) }).optional(),
+      })
+      .optional(),
+    ruler: z
+      .object({
+        side: z.enum(['before', 'after']),
+        mm: z.number().finite().positive(),
+        stitching: z.boolean(),
+      })
+      .optional(),
+    dimension: z.enum(['size', 'height']),
+    mode: z.enum(['base', 'step']),
+    stack: z
+      .union([
+        z.object({ kind: z.enum(['x', 'y', 'xy']), anchor: key }),
+        z.object({ kind: z.enum(['direction', 'segment']), anchor: key, second: key }),
+        z.object({ kind: z.enum(['center', 'left', 'right', 'top', 'bottom']) }),
+      ])
+      .optional(),
+    rules: z.boolean(),
+    lens: z.boolean(),
+    edit: z.boolean(),
+    zoom: z.union([z.literal(2), z.literal(4), z.literal(8)]),
+  }),
+});
+export type GradeOrigin = ReturnType<
+  typeof import('./grading/contour-jump').resolveContourPoint
+> & {
+  view: import('./grading/contour-jump').GradeContourView;
+};
+export function deskVersion(version: string, origin?: GradeOrigin) {
+  // An older editor must refuse a linked draft rather than dropping its rule.
+  return origin ? 'grading.' + contourStamp([version, gradeOrigin.parse(origin)]) : version;
+}
+const sizeIntent = z
+  .object({
+    sizes: z
+      .array(key)
+      .min(1)
+      .refine((values) => new Set(values).size === values.length),
+    scale: z.boolean(),
+    focus: key.optional(),
+  })
+  .strict();
+export type SizeIntent = z.infer<typeof sizeIntent>;
 const draftSchema = z.object({
+  sizeIntent: sizeIntent.optional(),
+  origin: gradeOrigin.optional(),
   version: key,
   active: key,
   internal: z.boolean().optional(),
@@ -274,34 +481,56 @@ export function readDeskPreview(raw: string | null) {
     return;
   }
 }
-export function draftResult(plan: ContourPlan) {
-  return contourStamp([
+export function draftResult(plan: ContourPlan, legacy = false) {
+  const data = [
     plan.geometry,
     plan.edits,
     plan.candidate.authoredPatternMarks,
     // Match replay's field order even for a dart built directly by the tool.
     ...(plan.internal?.darts.length ? [shirtDartsSchema.parse(plan.internal.darts)] : []),
     ...(plan.rules?.length ? [plan.rules] : []),
-  ]);
+  ];
+  if (legacy) return contourStamp(data);
+  // Reloading the workspace through the schema can reorder object keys.
+  // Array order (vertices, control handles, edit commands) is significant.
+  const ordered = JSON.stringify(data, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, value[key]]),
+    );
+  });
+  return 'ordered.' + contourStamp(ordered);
 }
 export function restoreDesk(raw: string, source: ShirtFixture, root: ContourPlan, version: string) {
   const parsed = draftSchema.safeParse(JSON.parse(raw));
   if (!parsed.success) throw new Error('Invalid contour history.');
   const saved = parsed.data;
-  if (saved.version !== version) throw new Error('The saved project or its checks changed.');
+  if (saved.version !== deskVersion(version, saved.origin))
+    throw new Error('The saved project or its checks changed.');
   const ids = new Set(source.pieces.map((p) => p.pieceId));
   if (!ids.has(saved.active) || [...saved.past, ...saved.future].some((s) => !ids.has(s.pieceId)))
     throw new Error('A draft piece is missing.');
+  if (
+    saved.origin &&
+    (!ids.has(saved.origin.pieceId) || saved.origin.projectSize !== source.projection.sizeToken)
+  )
+    throw new Error('The working piece or size changed.');
+  if (!ids.has(saved.active) || [...saved.past, ...saved.future].some((s) => !ids.has(s.pieceId)))
+    throw new Error('A draft piece is missing.');
   const next = stageDesk(beginDesk(source, root), saved.past);
-  if (draftResult(next.plan) !== saved.result)
+  if (draftResult(next.plan, !saved.result.startsWith('ordered.')) !== saved.result)
     throw new Error('The replayed pattern differs from the saved draft.');
   stageDesk(next, saved.future.slice().reverse());
   return {
     state: { ...next, future: saved.future },
     active: saved.active,
+    origin: saved.origin,
     internal: saved.internal,
     markId: saved.markId,
     seam: saved.seam,
     watches: saved.watches,
+    sizeIntent: saved.sizeIntent,
   };
 }

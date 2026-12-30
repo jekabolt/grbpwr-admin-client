@@ -29,6 +29,7 @@ export type Finding = {
   why: string;
   paths?: Point[][];
   seam?: string;
+  noTarget?: boolean;
   peer?: string;
 };
 const issue = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -40,14 +41,28 @@ function inspectPieces(f: ShirtFixture, ids?: ReadonlySet<string>) {
     try {
       const piece = f.tableProjection.pieces.find((item) => item.pieceId === id);
       if (!piece) throw Error('Missing production piece.');
-      const { cut, seam: sew, features: feature,pendingCut } = productionLayers(f, piece);
-      if(pendingCut)out.push({id,title:'Cut edge',level:'blocked',why:needsCut,paths:[cut]});
-      if(!pendingCut&&feature){
-       for(const item of misplacedMarks({cut,seam:sew,notches:feature.notches})){
-        out.push({id,title:'Imported notch',level:'blocked',why:item.why,paths:[[item.n.at],[item.n.at,item.q]]});
-       }
+      const { cut, seam: sew, features: feature, pendingCut } = productionLayers(f, piece);
+      if (pendingCut)
+        out.push({ id, title: 'Cut edge', level: 'blocked', why: needsCut, paths: [cut] });
+      if (!pendingCut && feature) {
+        for (const item of misplacedMarks({ cut, seam: sew, notches: feature.notches })) {
+          out.push({
+            id,
+            title: 'Imported notch',
+            level: 'blocked',
+            why: item.why,
+            paths: [[item.n.at], [item.n.at, item.q]],
+          });
+        }
       }
-      if(feature?.grain?.recenteredNative)out.push({id,title:'Grainline',level:'check',why:'Grain arrow moved inside. Direction unchanged.',paths:[[feature.grain.a,feature.grain.b]]});
+      if (feature?.grain?.recenteredNative)
+        out.push({
+          id,
+          title: 'Grainline',
+          level: 'check',
+          why: 'Grain arrow moved inside. Direction unchanged.',
+          paths: [[feature.grain.a, feature.grain.b]],
+        });
       assertPatternLayers(cut, sew);
       const profile = f.allowanceProfiles?.get(id);
       if (!sew) {
@@ -150,7 +165,9 @@ export function checkChangedPieces(
   ids: ReadonlySet<string>,
 ) {
   const found = inspectPieces(after, ids).filter(
-    (v) => (v.level === 'blocked' && v.title!=='Imported notch' && v.title!=='Cut edge') || (v.level === 'check' && v.title === 'Fold back allowance'),
+    (v) =>
+      (v.level === 'blocked' && v.title !== 'Imported notch' && v.title !== 'Cut edge') ||
+      (v.level === 'check' && v.title === 'Fold back allowance'),
   );
   if (!found.length) return [];
   const existing = inspectPieces(before, new Set(found.map((v) => v.id)));
@@ -209,10 +226,12 @@ export function inspectPattern(
         .filter((v) => v.pieceId === id)
         .map((v) => [...v.samples]);
       const excluded = skipped.has(s.id);
+      const noTarget = c.report.source === 'No target';
       out.push({
         id,
         peer,
         seam: s.id,
+        noTarget,
         title: s.constructionRole
           ? s.name +
             ' · ' +
@@ -223,13 +242,23 @@ export function inspectPattern(
           : s.name,
         paths,
         level:
-          excluded || c.lengthDeltaMm == null || c.lengthIssue || c.notchIssue ? 'check' : 'ok',
+          excluded ||
+          c.lengthDeltaMm == null ||
+          c.lengthIssue ||
+          c.notchIssue ||
+          (!noTarget && c.report.length === 'NOT CHECKED')
+            ? 'check'
+            : 'ok',
         why: excluded
           ? 'Excluded from seam checks'
           : c.notchIssue ??
             (c.lengthDeltaMm == null
               ? 'Stitch lengths unavailable'
-              : 'Off plan ' + signed(c.lengthDeltaMm) + ' · ' + c.notchCount + ' notch pairs'),
+              : noTarget
+                ? 'Length difference ' + mm(Math.abs(c.lengthDeltaMm)) + ' · no ease target'
+                : c.report.length === 'NOT CHECKED'
+                  ? 'Check seam target'
+                  : 'Off plan ' + signed(c.lengthDeltaMm) + ' · ' + c.notchCount + ' notch pairs'),
       });
     }
   } catch (e) {

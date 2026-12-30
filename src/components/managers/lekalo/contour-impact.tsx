@@ -16,6 +16,8 @@ function action(step: DeskCommand) {
     if (patch.remove.length && !patch.put.length) return 'Drawing removed';
     return '';
   }
+  if ('landmark' in step)
+    return step.landmark ? 'Reference points saved' : 'Reference points cleared';
   if ('rules' in step) return 'Constraints changed';
   if ('pair' in step)
     return step.pair[0].operation.kind === 'notch'
@@ -30,6 +32,8 @@ function action(step: DeskCommand) {
       smooth: 'Curve smoothed',
       delete: 'Point removed',
       notch: 'Notch added',
+      'revise-notch': 'Notch moved',
+      'edge-allowance': 'Seam allowance changed',
       'remove-notch': 'Notch removed',
       allowance: 'Allowance changed',
     }[step.operation.kind];
@@ -115,7 +119,7 @@ export function DraftImpact({
     );
   }
   if (!current)
-    return steps.some((step) => 'rules' in step) ? null : (
+    return steps.some((step) => 'rules' in step || 'landmark' in step) ? null : (
       <div className='py-stack'>No changes in this draft</div>
     );
   return (

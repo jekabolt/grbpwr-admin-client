@@ -1,0 +1,20 @@
+.grade-fit-page [data-seam-drawing] {
+  flex: 1 0 clamp(16rem,43dvh,31rem);
+  border-bottom:1px solid var(--color-hairline);
+}
+.grade-fit-page [data-seam-drawing] .seam-board {min-height:0}
+.grade-fit-page [data-seam-drawing] + div {
+  flex: 0 1 auto;
+  max-height: 36dvh;
+}
+.grade-fit-page [data-seam-operation] button {min-height:2.75rem}
+@media (height<32rem) and (width>=36rem) {
+ .grade-fit-page[data-checks-open]>section {display:grid;grid-template-columns: minmax(0,1fr) minmax(20rem,1fr);grid-template-rows:auto minmax(13rem,1fr)}
+ .grade-fit-page[data-checks-open] .seam-bar {grid-column:1/-1}
+ .grade-fit-page [data-seam-drawing]+div{max-height:none}
+ .grade-fit-page [data-seam-drawing] .seam-key {display:none}
+}
+@media(width<38rem){
+ .grade-fit-page [data-seam-operation] .seam-choice{grid-template-columns:4rem minmax(0,1fr);gap:.5rem}
+ .grade-fit-page .seam-choice>svg{display:none}
+}

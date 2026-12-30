@@ -82,6 +82,33 @@ function readPresetTurns(source: ShirtFixture, target: ShirtFixture) {
     });
 }
 
+// An archive stores the construction of its open size. Only an unchanged
+// set of original turns establishes defaults for the other RUL sizes.
+function archivedPresetTurns(source: ShirtFixture, target: ShirtFixture) {
+  if (source.sha256 !== assembly.sha256) return [];
+  const owner = { ...source, archiveId: target.archiveId };
+  const saved = readPatternMarks(owner).filter((mark) => mark.clothFold?.preFold);
+  if (!saved.length) return [];
+  const original = readPresetTurns(source, source);
+  const matches = (turn: PatternMark) =>
+    saved.some(
+      (mark) =>
+        mark.id === turn.id &&
+        mark.pieceId === turn.pieceId &&
+        mark.mode === turn.mode &&
+        mark.foldGuide === turn.foldGuide &&
+        mark.guideline === turn.guideline &&
+        mark.points.length === turn.points.length &&
+        mark.points.every(
+          ({ x, y }, i) => Math.hypot(x - turn.points[i]!.x, y - turn.points[i]!.y) < 1e-10,
+        ) &&
+        JSON.stringify(clothFoldSchema.parse(mark.clothFold)) === JSON.stringify(turn.clothFold),
+    );
+  return saved.length === original.length && original.every(matches)
+    ? readPresetTurns(source, target)
+    : [];
+}
+
 export function readConstructionMarks(
   fixture: ShirtFixture,
   { initialSample, original }: { initialSample?: boolean; original?: ShirtFixture } = {},
@@ -99,16 +126,18 @@ export function readConstructionMarks(
           ({ clothFold }) => clothFold?.beforeSewing && clothFold.preFold,
         )
       : [];
-  const source =
-    fixture.gradedShirt && (!fixture.archiveId || fixture.archiveId === sampleProject)
-      ? fixture.gradeSource
-      : fixture.canonicalShirt && !fixture.archiveId && original?.sha256 === fixture.sha256
-        ? original
-        : undefined;
+  const source = fixture.gradedShirt
+    ? fixture.gradeSource
+    : fixture.canonicalShirt && !fixture.archiveId && original?.sha256 === fixture.sha256
+      ? original
+      : undefined;
   return readPatternMarks(
     fixture,
     source && !fixture.sheetLayers
-      ? () => readPresetTurns(source, fixture)
+      ? () =>
+          fixture.archiveId && fixture.archiveId !== sampleProject
+            ? archivedPresetTurns(source, fixture)
+            : readPresetTurns(source, fixture)
       : sample
         ? assembly.patternMarks
         : initial,

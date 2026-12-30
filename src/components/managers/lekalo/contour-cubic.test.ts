@@ -33,6 +33,16 @@ const piece: WorkspacePatternPiece = {
   outlineVertexIds: ids,
   outlineCurves: [c],
 };
+it('keeps legacy corner annotations while refusing unknown piece fields', () => {
+  const saved = { ...piece, cornerIds: ['p0', 'p20'] };
+  const draft = (p: unknown) => ({ removed: [], pieces: [p] });
+  expect(workspacePatternSchema.parse(draft(saved)).pieces[0]).toEqual(saved);
+  expect(workspacePatternSchema.safeParse(draft({ ...saved, cornerIds: [null] })).success).toBe(
+    false,
+  );
+  expect(workspacePatternSchema.safeParse(draft({ ...saved, unknown: true })).success).toBe(false);
+});
+
 function verify(p: WorkspacePatternPiece) {
   const names = p.outlineVertexIds!,
     n = names.length;

@@ -21,7 +21,9 @@ import { gradedNotches } from './studio-grade';
 import { it, expect, vi, afterEach } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { readShirtPatternSource } from './pattern-source';
-import { readShirtSizeState } from './size-range';
+import { gradeReferences, projectReferences, referenceLines } from './desk-grade-references';
+import { waistAnchor } from './desk-landmarks';
+import { checkShirtSize, readShirtSizeState } from './size-range';
 import { readShirtDraftProject } from './draft-project';
 import { applyWorkspacePattern } from './workspace-pieces';
 import { assertRules, ruleValues } from './desk-rules';
@@ -29,7 +31,7 @@ import { stationAnchor, ringAt } from './desk-measures';
 import { beginDesk, stageDesk, travelDesk, restoreDesk, draftResult } from './contour-session';
 import { type ContourPlan, reviewContour } from './contour-review';
 import type { Rule } from './desk-rule-schema';
-import { gradeCommit, inspectGrade, transfer } from './desk-grading';
+import { gradeAudit, gradeCommit, inspectGrade, transfer } from './desk-grading';
 import { contourWriter, recoverRange } from './contour-storage';
 import { applyShirtPieceEdits, shirtPieceDimensions } from './piece-edits';
 import { materialMotion } from './contour-stitch';
@@ -67,8 +69,30 @@ async function setup() {
     adjust: () => root,
     propose: () => ({ ...root, candidate }),
   };
-  return { source, root, candidate };
+  return { fixture, source, root, candidate };
 }
+it('transfers a waist by edge fraction, protects local references and removes only a matching anchor', async () => {
+  const { fixture, source, root } = await setup();
+  const waist = waistAnchor(source, 'p', 80);
+  const target = applyWorkspacePattern(fixture, {
+    ...geometry,
+    pieces: [{ ...geometry.pieces[0]!, outline: grade }],
+  });
+  const state = stageDesk(beginDesk(source, root), [
+    { pieceId: 'p', task: waist.task, landmark: waist },
+  ]);
+  const entries = gradeReferences(state, new Set());
+  const { result } = projectReferences(entries, source, target);
+  expect(referenceLines(target, result, 'p')[0]?.map((p) => p.y)).toEqual([96, 96]);
+  const remove = gradeReferences({ ...state, root: state.plan, plan: root }, new Set());
+  expect(projectReferences(remove, source, target, result).result).toEqual([]);
+  expect(() => projectReferences(remove, source, target, [{ ...waist, fraction: 0.1 }])).toThrow(
+    'independent',
+  );
+  expect(() => projectReferences(entries, source, { ...target, pieces: [] })).toThrow(
+    'matching points',
+  );
+});
 function rule(f: ShirtFixture, spec: Rule['spec'], pieceId = 'p'): Rule {
   return { id: 'one', label: 'Pinned', pieceId, spec, values: ruleValues(f, pieceId, spec) };
 }
@@ -248,6 +272,60 @@ it.skipIf(!original)(
     const row = await inspectGrade('L', state, review, id, async () => data, []);
     expect(row.blocked).toBeUndefined();
     expect(row.shapes[0]!.sewing).toBe(true);
+    expect(row.audit?.total).toBe(document.fixture.seams.length);
+    expect(row.audit?.unplanned).toBeGreaterThan(0);
+    const all = checkShirtSize(document.fixture, review.tolerance.unit, review.tolerance.limit);
+    const unplanned = all.find(
+      (c) => c.report.source === 'No target' && c.report.raw !== undefined,
+    )!;
+    expect(gradeAudit([], [unplanned]).lost).toEqual([unplanned.seam.name]);
+    const gap = { ...unplanned, report: { ...unplanned.report, raw: unplanned.report.raw! + 5 } };
+    expect(gradeAudit([gap], [unplanned]).findings[0]?.detail).toContain('no planned ease');
+    expect(
+      gradeAudit([{ ...unplanned, notchIssue: 'Missing notch' }]).findings[0]?.detail,
+    ).toContain('Missing notch');
+    const anchor = {
+      pieceId: id,
+      task: 'depth' as const,
+      sewing: true,
+      from: ring[0]!.vertexId,
+      to: ring[50]!.vertexId,
+    };
+    const remember = { pieceId: id, task: anchor.task, landmark: anchor };
+    const refs = stageDesk(beginDesk(source, root), [remember]);
+    const inspectReferences = (s: typeof refs, geometry = document.geometry) =>
+      inspectGrade(
+        'L',
+        s,
+        reviewContour(source, s.plan.candidate, id, new Set()),
+        id,
+        async () => ({
+          ...data,
+          geometryBefore: JSON.stringify(geometry),
+          document: { ...document, geometry },
+        }),
+        [],
+      );
+    const only = await inspectReferences(refs);
+    expect(only.blocked).toBeUndefined();
+    expect(only.change?.after).toEqual(only.change?.before);
+    expect(only.shapes[0]?.references).toHaveLength(1);
+    expect(JSON.parse(only.change!.columns![0]!.after!).fitLandmarks).toEqual([anchor]);
+    const combined = await inspectReferences(stageDesk(state, [remember]));
+    expect(combined.blocked).toBeUndefined();
+    expect(combined.change?.after).toBe(row.change?.after);
+    expect(combined.change?.columns?.map((c) => c.index)).toEqual([2]);
+    const conflict = await inspectReferences(refs, {
+      ...document.geometry,
+      fitLandmarks: [{ ...anchor, to: ring[30]!.vertexId }],
+    });
+    expect(conflict.blocked).toMatch(/independent reference/i);
+    expect(conflict.change).toBeUndefined();
+    const untouched = await inspectReferences(travelDesk(refs, false));
+    expect(untouched.audit?.total).toBe(document.fixture.seams.length);
+    expect(untouched.change).toBeUndefined();
+    expect(() => gradeCommit(root.geometry!, [row, row])).toThrow();
+    expect(() => gradeCommit(root.geometry!, [row, conflict])).toThrow();
     const line: PatternMark = {
       id: 'chest-line',
       pieceId: id,

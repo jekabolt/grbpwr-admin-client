@@ -92,7 +92,11 @@ export function lineCorners(
 }
 
 /** Cumulative arc fractions of the vertices from index a to b (forward, cyclic when closed). */
-function edgeOf(pts: readonly PtMm[], a: number, b: number): { pts: PtMm[]; fr: number[] } {
+function edgeOf(
+  pts: readonly PtMm[],
+  a: number,
+  b: number,
+): { pts: PtMm[]; fr: number[]; length: number } {
   const n = pts.length;
   const out: PtMm[] = [pts[a]];
   for (let i = (a + 1) % n; ; i = (i + 1) % n) {
@@ -102,7 +106,7 @@ function edgeOf(pts: readonly PtMm[], a: number, b: number): { pts: PtMm[]; fr: 
   const cum = [0];
   for (let i = 1; i < out.length; i++) cum.push(cum[i - 1] + dist(out[i - 1], out[i]));
   const L = cum[cum.length - 1] || 1;
-  return { pts: out, fr: cum.map((c) => c / L) };
+  return { pts: out, fr: cum.map((c) => c / L), length: L };
 }
 
 function at(e: { pts: PtMm[]; fr: number[] }, f: number): PtMm {
@@ -194,6 +198,56 @@ export function matchLineCorners(
   return { ok: true, lines: ls, corners: cs };
 }
 
+// A cluster of closely spaced vertices can include many tiny turns on an
+// inset. Replacing it by a single point can shorten the seam even when the
+// maximum deviation is tiny. Keep each size's own samples in their original
+// order. Supply missing stations only on a neighbouring straight segment.
+function retainEdgeSamples(edges: ReturnType<typeof edgeOf>[], keep: number[]) {
+  const counts = keep.map(() => 1);
+  const groups = edges.map((edge) => {
+    const cells = keep.map((): number[] => []);
+    let i = 0;
+    for (const f of edge.fr) {
+      while (i + 1 < keep.length && Math.abs(f - keep[i + 1]) < Math.abs(f - keep[i])) i++;
+      cells[i].push(f);
+      counts[i] = Math.max(counts[i], cells[i].length);
+    }
+    return cells.map((cell, j) => (cell.length ? cell : [keep[j]]));
+  });
+  return edges.map((edge, z) => {
+    const cells = groups[z];
+    const fractions = cells.flatMap((cell, i) => {
+      const missing = counts[i] - cell.length;
+      const first = cell[0],
+        last = cell.at(-1)!;
+      const left = i ? first - cells[i - 1].at(-1)! : 0;
+      const right = i + 1 < cells.length ? cells[i + 1][0] - last : 0;
+      // Leave room for an adjacent group to use the same gap from its end.
+      if (!missing) return cell;
+      // Keep an extra station local even when the carrier is very long.
+      const step = Math.min(Math.max(left, right) / (2 * missing + 1), MERGE_MM / edge.length);
+      const extra = Array.from({ length: missing }, (_, k) => (k + 1) * step);
+      return left > right
+        ? [...extra.reverse().map((t) => first - t), ...cell]
+        : [...cell, ...extra.map((t) => last + t)];
+    });
+    // With only two original endpoints, every interior sample is new. Keep
+    // them clear of the RUL point lookup window so a neighbouring sample
+    // cannot cause a saved station to be nudged. Never move a drawn vertex.
+    if (edge.pts.length === 2 && fractions.length > 2) {
+      const last = fractions.length - 1,
+        gap = Math.min(MERGE_MM / edge.length, 1 / last);
+      for (let i = 1; i < last; i++) {
+        fractions[i] = Math.min(
+          1 - (last - i) * gap,
+          Math.max(fractions[i], fractions[i - 1] + gap),
+        );
+      }
+    }
+    return fractions.map((f) => at(edge, f));
+  });
+}
+
 /**
  * One graded line in every size (drawn order: index 0 = the base) → the same number of points in
  * each, point k of every size the same place of the shape; or the reason it cannot be matched.
@@ -201,11 +255,54 @@ export function matchLineCorners(
 export function correspondLines(
   lines: readonly PtMm[][],
   closed: boolean,
+  retainVertices = false,
 ): { ok: true; lines: PtMm[][] } | { ok: false; reason: string } {
   const matched = matchLineCorners(lines, closed);
   if (!matched.ok) return matched;
-  const ls = matched.lines;
-  const cs: number[][] | null = matched.corners;
+  return resampleLines(matched.lines, matched.corners, closed, retainVertices);
+}
+
+// A closed graded DXF can have hundreds of samples on one smooth run. A
+// least-distance cyclic shift need not preserve which rule owns each point.
+// Use document stations only when every block proves a unique cyclic match.
+export function registeredCuts(lines: PtMm[][], stations: readonly (readonly PtMm[])[]) {
+  const count = stations[0]?.length;
+  if (!count || count < 3 || stations.length !== lines.length) return;
+  const indices: number[][] = [];
+  for (const [z, line] of lines.entries()) {
+    if (stations[z].length !== count || line.length < count) return;
+    const row: number[] = [];
+    for (const p of stations[z]) {
+      let hit = -1;
+      for (const [i, q] of line.entries()) {
+        // Lekalo's R12 writer emits six decimal places in millimetres.
+        if (dist(p, q) > 1e-6) continue;
+        if (hit !== -1) return;
+        hit = i;
+      }
+      if (hit === -1) return;
+      row.push(hit);
+    }
+    if (new Set(row).size !== count) return;
+    indices.push(row);
+  }
+  const order = indices[0].map((_, i) => i).sort((a, b) => indices[0][a] - indices[0][b]);
+  const corners = indices.map((row) => order.map((i) => row[i]));
+  for (const row of corners) {
+    if (row.filter((k, i) => k < row.at(i - 1)!).length !== 1) return;
+  }
+  if (lines.every((l) => l.length === count))
+    return lines.map((line, z) => corners[z].map((i) => line[i]));
+  const result = resampleLines(lines, corners, true, true);
+  if (result.ok) return result.lines;
+}
+
+function resampleLines(
+  ls: PtMm[][],
+  cs: number[][],
+  closed: boolean,
+  retainVertices: boolean,
+): { ok: true; lines: PtMm[][] } | { ok: false; reason: string } {
   const K = cs[0].length;
   // per edge, the union of every size's vertex fractions
   const out: PtMm[][] = ls.map(() => []);
@@ -228,8 +325,10 @@ export function correspondLines(
         keep.pop();
       keep.push(f);
     }
-    es.forEach((e, z) => {
-      const pts = keep.map((f) => at(e, f));
+    const sampled = retainVertices
+      ? retainEdgeSamples(es, keep)
+      : es.map((e) => keep.map((f) => at(e, f)));
+    sampled.forEach((pts, z) => {
       // the edge's last point is the next edge's first (a closed line closes on itself)
       out[z].push(...(k < edges - 1 || closed ? pts.slice(0, -1) : pts));
     });

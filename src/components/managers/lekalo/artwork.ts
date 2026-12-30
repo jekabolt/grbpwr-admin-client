@@ -21,6 +21,7 @@ export type ShirtArtworkPiece = Readonly<{
 export type ShirtArtworkImage = Readonly<{
   fileName: string;
   bytes: Blob;
+  sha256?: string;
   imageUrl: string;
   texture: Texture;
   placement?: ShirtPrintPlacement;

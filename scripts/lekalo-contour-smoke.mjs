@@ -52,7 +52,7 @@ const server = released
           const lekaloSourceId=await writeActivePatternSource({file,rul,size:'M'});
           history.replaceState({...history.state,lekaloSourceId},'','?graded');
         }
-        if(location.search.includes('relativePair')){
+        if(location.search.includes('relativePair') && !history.state?.lekaloSourceId){
           const doc={kind:'draft',id:crypto.randomUUID(),name:'Paired sides',size:'M'};
           const {fixture}=await readShirtDraftProject(doc);
           const ids=['a','b'];
@@ -87,8 +87,7 @@ try {
     );
     activePage = page;
     if (released) {
-      if (paired || process.argv.includes('--real-sizes'))
-        throw Error('This fixture requires local sources.');
+      if (paired) throw Error('This fixture requires local sources.');
       await setupRelease(page);
     }
     if (useWebKit)
@@ -106,15 +105,17 @@ try {
     });
     page.setDefaultTimeout(30000);
 
-    if (process.argv.includes('--real-sizes')) {
-      const file = process.env.LEKALO_SHIRT_TEST_RUL_DXF;
+    const graded = process.argv.includes('--real-sizes');
+    const file = process.env.LEKALO_SHIRT_TEST_RUL_DXF;
+    if (graded) {
       if (!file) throw Error('Provide LEKALO_SHIRT_TEST_RUL_DXF for the graded shirt test.');
-      await page.route('**/range.rul', (route) =>
-        route.fulfill({ path: file.replace(/\.dxf$/i, '.rul') }),
-      );
+      if (!released)
+        await page.route('**/range.rul', (route) =>
+          route.fulfill({ path: file.replace(/\.dxf$/i, '.rul') }),
+        );
     }
     await page.goto(
-      process.argv.includes('--real-sizes')
+      graded && !released
         ? new URL('?rangeShirt', url).href
         : paired
           ? new URL(
@@ -130,6 +131,19 @@ try {
         waitUntil: 'commit',
       },
     );
+    if (graded && released) {
+      // Import through the shipped picker. setupRelease keeps all test data local.
+      const picker = page.locator('input[accept=".dxf,.rul"]').first();
+      await picker.waitFor({ state: 'attached', timeout: 120000 });
+      const previous = await page.evaluate(() => history.state?.lekaloSourceId);
+      await picker.setInputFiles([file, file.replace(/\.dxf$/i, '.rul')]);
+      await page.waitForFunction(
+        (id) => !!history.state?.lekaloSourceId && history.state.lekaloSourceId !== id,
+        previous,
+        { timeout: 90000 },
+      );
+      console.log('Imported DXF and RUL');
+    }
     const back = page.locator(
       paired ? '[data-cad-zero-connect-piece="b"]' : '[data-cad-zero-connect-piece="BP_1"]',
     );
@@ -813,8 +827,14 @@ try {
     const [dx, dy] = await displacement();
     assert.ok(Math.abs(Math.hypot(dx, dy) - 4) < 0.01);
     const display = await tools.locator('[data-normal-vector]').innerText();
-    for (const delta of [dx, dy])
-      assert.ok(display.includes(String(Number(delta.toFixed(2)))), display);
+    for (const [delta, arrow] of [
+      [dx, dx < 0 ? '←' : '→'],
+      [dy, dy < 0 ? '↓' : '↑'],
+    ])
+      assert.ok(
+        display.includes(arrow + ' ' + Number(Math.abs(delta).toFixed(2)) + ' mm'),
+        display,
+      );
     await check('normal');
     await offset.fill('-4');
     const reverse = await displacement();
@@ -1498,6 +1518,16 @@ try {
         ? [390, 1180]
         : [1440, 390, 1180])
       await realSizes({ editor, center, useWebKit, width });
+  } else if (process.argv.includes('--links')) {
+    const { links } = await import('./lekalo-contour-links.mjs');
+    for (const width of useWebKit ? [390, 1180] : [1440]) {
+      if (
+        process.argv.some((a) => a.startsWith('--width=')) &&
+        !process.argv.includes('--width=' + width)
+      )
+        continue;
+      await links({ editor, width, paired: process.argv.includes('--custom') });
+    }
   } else if (process.argv.includes('--fitting')) {
     const { fitting } = await import('./lekalo-contour-fitting.mjs');
     for (const width of process.argv.includes('--desktop-only')
@@ -1505,7 +1535,11 @@ try {
       : useWebKit
         ? [390, 1180]
         : [1440, 390, 1180])
-      await fitting({ editor, center, useWebKit, width });
+      if (
+        !process.argv.some((a) => a.startsWith('--width=')) ||
+        process.argv.includes('--width=' + width)
+      )
+        await fitting({ editor, center, useWebKit, width });
   } else if (process.argv.includes('--rules')) {
     const { rules } = await import('./lekalo-contour-rules.mjs');
     for (const width of process.argv.includes('--desktop-only')
@@ -1514,6 +1548,156 @@ try {
         ? [390, 1180]
         : [1440, 390, 1180])
       await rules({ editor, center, useWebKit, width });
+  } else if (process.argv.includes('--motion-menu')) {
+    const touch = useWebKit;
+    const { page, tools, button, edge, outline, settle } = await editor(touch, false, {
+      width: 1376,
+      height: 894,
+    });
+    const press = async (name) => (touch ? button(name).tap() : button(name).click());
+    const pick = async (node) => {
+      const { x, y } = await center(node);
+      if (touch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    const contour = page.locator('[data-shirt-edit-contour]');
+    const nodes = page.locator('[data-contour-point]');
+    const left = await nodes.evaluateAll((list) => list.map((n) => n.getBoundingClientRect().left));
+    const start = await outline();
+    await pick(nodes.nth(left.indexOf(Math.min(...left))));
+    const nearby = tools.locator('[data-contour-picker] button[aria-pressed=true]');
+    if (touch && (await nearby.isVisible())) await nearby.tap();
+    const check = async (name, selector) => {
+      const menu = tools.locator(selector);
+      await menu.waitFor();
+      await page.waitForTimeout(140);
+      const { width } = page.viewportSize();
+      await page.screenshot({ path: 'test-results/motion/' + width + '-' + name + '.png' });
+      if (width === 1376 && ['point', 'step'].includes(name)) {
+        await menu.screenshot({ path: 'test-results/motion/menu-' + name + '.png' });
+      }
+      const issues = await menu.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const errors = [];
+        if (
+          rect.top < 0 ||
+          rect.left < 0 ||
+          rect.right > innerWidth + 1 ||
+          rect.bottom > innerHeight + 1 ||
+          el.scrollWidth > el.clientWidth + 1
+        )
+          errors.push('clipped');
+        if (matchMedia('(any-pointer: coarse)').matches) {
+          for (const node of el.querySelectorAll('button')) {
+            const box = node.getBoundingClientRect();
+            if (box.width < 44 || box.height < 44) errors.push('small ' + node.textContent);
+          }
+        }
+        if (el.dataset.contourPanel === 'motion' && rect.top < innerHeight / 2)
+          errors.push('expected phone bottom bar');
+        for (const target of document.querySelectorAll(
+          '[data-input-anchor],[data-point-caption],[data-draft-curve-handle]',
+        )) {
+          const b = target.getBoundingClientRect();
+          if (el.dataset.atDrawing && target.hasAttribute('data-input-anchor')) {
+            const dx = Math.max(0, rect.left - b.right, b.left - rect.right);
+            const dy = Math.max(0, rect.top - b.bottom, b.top - rect.bottom);
+            if (Math.hypot(dx, dy) > 90) errors.push('detached from selection');
+          }
+          if (
+            rect.left < b.right &&
+            rect.right > b.left &&
+            rect.top < b.bottom &&
+            rect.bottom > b.top
+          )
+            errors.push('covered ' + target.tagName);
+        }
+        return errors;
+      });
+      assert.deepEqual(issues, [], name);
+    };
+    const inline = '[data-at-drawing=motion]';
+    await check('input', '[data-at-drawing=edit]');
+    const before = await contour.boundingBox();
+    await press(/^actions$/i);
+    await check('actions', '[data-at-drawing=selection]');
+    assert.deepEqual(await contour.boundingBox(), before, 'Actions keep camera still');
+    await press(/^close selection controls$/i);
+    await press(/^down$/i);
+    await check('point', inline);
+    assert.deepEqual(await contour.boundingBox(), before, 'Keep camera still');
+    if (touch) {
+      assert.equal(await tools.locator('[data-move-directions] button').count(), 4);
+      assert.equal(await button(/^move right 5 mm$/i).count(), 0);
+      await press(/^5 mm$/i);
+      assert.equal(await outline(), start);
+      await check('step', inline);
+      assert.equal(await button(/^move right 5 mm$/i).count(), 1);
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await check('portrait', inline);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await check('bottom', '[data-contour-panel=motion]');
+      await page.setViewportSize({ width: 844, height: 390 });
+      await check('landscape', '[data-contour-panel=motion]');
+      await press(/^5 mm$/i);
+      await check('landscape-step', '[data-contour-panel=motion]');
+      assert.equal(
+        await tools
+          .locator('[data-move-directions]')
+          .evaluate(
+            (el) =>
+              new Set(Array.from(el.children, (button) => button.getBoundingClientRect().top)).size,
+          ),
+        1,
+      );
+      await page.setViewportSize({ width: 1376, height: 894 });
+      await check('rotated', inline);
+      await press(/^5 mm$/i);
+      await press(/^move down 5 mm$/i);
+      assert.notEqual(await outline(), start);
+      await press(/^undo$/i);
+      assert.equal(await outline(), start);
+      await pick(nodes.nth(left.indexOf(Math.min(...left))));
+      if (await nearby.isVisible()) await nearby.tap();
+      await press(/^down$/i);
+      assert.equal(await button(/^move right 5 mm$/i).count(), 0);
+    }
+    await press(/^close movement options$/i);
+    await press(/^down$/i);
+    await press(/^up$/i);
+    await press(/^up$/i);
+    await press(/^absolute coordinates$/i);
+    assert.equal(await tools.locator('footer input').count(), 2);
+    await page.keyboard.press('Escape');
+    await pick(edge);
+    await press(/^outside$/i);
+    await check('edge', inline);
+    if (touch) {
+      await press(/^5 mm$/i);
+      await press(/^enter distance$/i);
+      assert.equal(await button(/^right$/i).count(), 1);
+      await press(/^1 mm$/i);
+      await press(/^move right 1 mm$/i);
+      assert.notEqual(await outline(), start);
+      await press(/^undo$/i);
+      assert.equal(await outline(), start);
+      await pick(edge);
+      await press(/^outside$/i);
+    }
+    await press(/^set length$/i);
+    await page.keyboard.press('Escape');
+    assert.equal(await outline(), start);
+    await pick(nodes.nth(left.indexOf(Math.min(...left))));
+    if (touch && (await nearby.isVisible())) await nearby.tap();
+    await press(/^range$/i);
+    await press(/^range$/i);
+    await check('range', '[data-at-drawing=selection]');
+    assert.equal(await tools.locator('[data-selection-menu] input[type=range]').count(), 2);
+    await press(/^to corners$/i);
+    assert.equal(await outline(), start);
+    await settle();
+    await page.close();
+    console.log('Inline movement menu and stable camera passed', touch);
   } else if (process.argv.includes('--menu-audit')) {
     for (const width of [390, 1180, 1440]) {
       const touch = width !== 1440;
@@ -1597,6 +1781,32 @@ try {
       } else await field.fill('8');
       await press(/^range$/i);
       await field.fill('9999');
+      if (touch) {
+        const checkWarning = () =>
+          page.waitForFunction(
+            () => {
+              const warning = document.querySelector('[data-contour-tools] > [role="alert"]');
+              const pad = document.querySelector('[data-contour-keypad]');
+              const footer = document.querySelector('[data-contour-tools] > footer');
+              if (!warning || !pad || !footer) return false;
+              const box = pad.getBoundingClientRect();
+              return (
+                warning.getBoundingClientRect().bottom <= box.top &&
+                box.bottom <= footer.getBoundingClientRect().top
+              );
+            },
+            undefined,
+            { timeout: 5000 },
+          );
+        await checkWarning();
+        const original = page.viewportSize();
+        await page.setViewportSize({ width: original.height, height: original.width });
+        await press(/^switch keypad side$/i);
+        await checkWarning();
+        await snap('warning-turned');
+        await page.setViewportSize(original);
+        await checkWarning();
+      }
       await snap('range-warning');
       await press(/^use maximum$/i);
       await press(/^cancel$/i);

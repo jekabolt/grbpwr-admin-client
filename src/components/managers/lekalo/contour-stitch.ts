@@ -297,5 +297,9 @@ export function materialMotion(fixture: ShirtFixture, id: string, move: ContourM
     : motionPoints(cut, move);
   const offsets = vectors(cut, outline);
   if (!offsets.length) offsets.push({ vertexId: cut[0]!.vertexId, dx: 0, dy: 0 });
-  return { ...contourMove(offsets), stitch: { offsets: vectors(sew, after) } };
+  return {
+    ...contourMove(offsets),
+    ...(move.allowanceOnly && { allowanceOnly: true }),
+    stitch: { offsets: vectors(sew, after) },
+  };
 }

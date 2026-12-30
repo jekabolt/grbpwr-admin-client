@@ -18,10 +18,11 @@ import { assertNativeMarks } from './native-marks';
 import { assertPatternLayers } from './outline-quality';
 
 export type ShirtExportOutput = 'tech-pack' | 'images' | 'pattern-dxf' | 'pattern-image' |
-  'source-dxf' | 'interfacing' | 'artwork' | 'project' | 'glb';
+  'source-dxf' | 'graded-cuts' | 'interfacing' | 'artwork' | 'project' | 'glb';
 
 export type ShirtExportTarget =
   | { kind: 'pattern'; pieceId?: string }
+  | { kind: 'grade'; pieceId: string; size: string; point?: string }
   | { kind: 'notch'; pieceId: string; id: string }
   | { kind: 'seam'; issue: FinishIssue }
   | { kind: 'fastener'; id: string; pieceId: string }
@@ -110,6 +111,12 @@ export function shirtExportChecks(output: ShirtExportOutput, input: Inputs): Shi
   if (output === 'artwork') {
     if (project?.artwork?.size) add('artwork', 'pass', 'The attached print is available as its original image.');
     else add('artwork', 'required', 'Add a print to a piece.', print);
+    return checks;
+  }
+  if (output === 'graded-cuts') {
+    if (!source || !count) add('pieces', 'required', 'Load a graded pattern to export the cuts.', pattern);
+    add('cut-only', 'review', 'Cut outlines only. Sewing lines, notches, drills, internal marks and grainlines are omitted.');
+    add('no-rule-table', 'review', 'No editable rules or artwork. Use Project → Shirt project to keep local edits.');
     return checks;
   }
   if (output === 'project' || output === 'source-dxf') {

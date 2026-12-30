@@ -16,6 +16,7 @@ import {
   shirtStitchingContour,
 } from './sewing';
 import { assertPatternOutline, type WorkspacePatternPiece } from './workspace-pieces';
+import type { FacingRecipe, FacingParams } from './grading/facing-params';
 
 export type FacingEdge = ReturnType<typeof boundaryReferenceOptions>[number] & {
   seamName?: string;
@@ -71,6 +72,7 @@ export type FacingDraftGeometry = Readonly<{
 }>;
 
 export type FacingGeometry = Readonly<{
+  recipe?: FacingRecipe;
   source: readonly ShirtPoint[];
   sewing: readonly ShirtPoint[];
   cut: readonly ShirtPoint[];
@@ -82,15 +84,26 @@ export function planFacingGeometry(
   fixture: ShirtFixture,
   draft: FacingDraftGeometry,
 ): FacingGeometry {
-  if (!Number.isFinite(draft.widthMm) || draft.widthMm < 1 || draft.widthMm > 200)
-    throw new Error('Enter a facing width from 1 to 200 mm.');
-  if (!Number.isFinite(draft.allowanceMm) || draft.allowanceMm < 0 || draft.allowanceMm > 50)
-    throw new Error('Enter a seam allowance from 0 to 50 mm.');
   if (shirtHasUnverifiedStitchContour(fixture, draft.pieceId))
     throw new Error('Verify this piece’s sewing contour before drafting a facing.');
   if (draft.reference.role === 'cut-boundary' && shirtStitchingContour(fixture, draft.pieceId))
     throw new Error('Choose an edge on the sewing contour.');
   const reference = boundaryReferencePath(fixture, draft.pieceId, draft.reference);
+  if (!reference) throw new Error('Choose an available sewing edge.');
+  return {
+    ...planFacingPath(reference, draft),
+    recipe: { ...draft, path: [...reference.points] },
+  };
+}
+
+export function planFacingPath(
+  reference: { points: readonly ShirtPoint[]; insideSign?: number },
+  draft: FacingParams,
+): FacingGeometry {
+  if (!Number.isFinite(draft.widthMm) || draft.widthMm < 1 || draft.widthMm > 200)
+    throw new Error('Enter a facing width from 1 to 200 mm.');
+  if (!Number.isFinite(draft.allowanceMm) || draft.allowanceMm < 0 || draft.allowanceMm > 50)
+    throw new Error('Enter a seam allowance from 0 to 50 mm.');
   const path = reference && pathOf(reference.points, false);
   if (!path) throw new Error('Choose an available sewing edge.');
   const start = draft.trimStartMm;
@@ -156,7 +169,9 @@ export function facingPatternPiece(
   return {
     id,
     name,
+    facingOf: geometry.recipe ? undefined : sourcePieceId,
     outline: geometry.cut,
+    facing: geometry.recipe,
     sewing: geometry.sewing,
     features: {
       pieceLabel: name,

@@ -5,12 +5,12 @@ import type { Station } from './contour-geometry';
 import { edgeLengthSpan } from './edge-length';
 
 // Both vectors follow the path. The incoming control is at anchor - incoming.
-const point = z.object({ x: z.number().finite(), y: z.number().finite() });
+const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
 export const pathNodes = z
   .array(point.extend({ incoming: point.optional(), outgoing: point.optional() }))
   .min(2)
   .max(1024);
-export const savedPath = z.object({
+export const savedPath = z.strictObject({
   pieceId: z.string().min(1),
   sewing: z.boolean(),
   start: z.string().min(1),

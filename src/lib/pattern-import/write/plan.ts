@@ -59,7 +59,7 @@ import type {
 import { PATIMPORT } from '../types';
 import { stripSpikes } from '../spikes';
 import { transformCutLoops } from '../semantics/geom';
-import { fitGrainInside, pointOnRings } from '../semantics/grain-inside';
+import { fitGrainInside, grainOutsideMm, pointOnRings } from '../semantics/grain-inside';
 import {
   IDENTITY,
   WRITE_SIMPLIFY_MM,
@@ -327,7 +327,13 @@ function grainArrow(
   return { tail, tip, barb, u };
 }
 
-function plannedNotch(cut: PtMm[], n: NotchFeature, warnings: string[], who: string): PlannedNotch {
+function plannedNotch(
+  cut: PtMm[],
+  n: NotchFeature,
+  warnings: string[],
+  who: string,
+  retainDirection = false,
+): PlannedNotch {
   const nearest = closestOnPolyline(n.at, cut, true);
   const { seg } = nearest;
   let { q } = nearest;
@@ -380,7 +386,7 @@ function plannedNotch(cut: PtMm[], n: NotchFeature, warnings: string[], who: str
   }
   let depth = n.depthMm > 0 ? n.depthMm : DEFAULT_NOTCH_DEPTH_MM;
   const clamped = Math.min(PATIMPORT.notchMaxMm, Math.max(1, depth));
-  if (clamped !== depth) {
+  if (clamped !== depth && (!retainDirection || Math.round(depth * 1e3) / 1e3 !== clamped)) {
     warnings.push(`${who}: notch depth ${depth.toFixed(2)} mm clamped to ${clamped} mm`);
     depth = clamped;
   }
@@ -397,6 +403,22 @@ function plannedNotch(cut: PtMm[], n: NotchFeature, warnings: string[], who: str
       if (next.x === start.x && next.y === start.y) break;
       start = next;
     }
+  // A graded notch may be oblique to its new cut. Preserve that direction
+  // only for an on-edge stroke, using the same projected start and legal depth.
+  // Leave unsupported strokes to the normal planner and the read-back guard.
+  if (retainDirection && moved <= 0.001 && dist(n.at, n.seg[0]) <= 0.001) {
+    const [a, b] = n.seg;
+    const length = dist(a, b);
+    if (length > 0 && Math.abs(length - n.depthMm) <= 0.001) {
+      const x = (b.x - a.x) / length,
+        y = (b.y - a.y) / length;
+      const tip = { x: start.x + x * depth, y: start.y + y * depth };
+      if (grainOutsideMm(start, tip, [cut], 0.001) === 0) {
+        nx = x;
+        ny = y;
+      }
+    }
+  }
   return {
     a: start,
     b: { x: start.x + nx * depth, y: start.y + ny * depth },
@@ -443,7 +465,13 @@ export function planBlocks(
   input: PieceSpec[],
   scope: DraftScopeTarget,
   warnings: string[] = [],
-  options: { keepOriginalGrainAnchor?: true; preserveNativeLayout?: true } = {},
+  options: {
+    keepOriginalGrainAnchor?: true;
+    preserveNativeLayout?: true;
+    retainCutVertices?: true;
+    retainSewingVertices?: true;
+    retainNotchDirection?: true;
+  } = {},
 ): Plan {
   const { keepOriginalGrainAnchor = false, preserveNativeLayout } = options;
   // 1. scope membership
@@ -538,16 +566,16 @@ export function planBlocks(
         s.authoredOutlineCorner && !w.spec.ungraded && w.spec.allowance.allowanceMm > 0
           ? w.spec.allowance.allowanceMm
           : undefined;
-      const outline = (ring: readonly PtMm[]) =>
+      const outline = (ring: readonly PtMm[], retainVertices = false) =>
         stripSpikes(
-          insetWidth === undefined
+          insetWidth === undefined && !retainVertices
             ? simplify(ring, true, WRITE_SIMPLIFY_MM)
             : ring.map(({ x, y }) => ({ x: Number(num(x)), y: Number(num(y)) })),
         );
       // Preserve signed curve samples and the independently verified inset. A zero-width
       // out-and-back spike is still never written.
-      const cutS = outline(s.cut);
-      const seamS = s.seam ? outline(s.seam) : null;
+      const cutS = outline(s.cut, options.retainCutVertices);
+      const seamS = s.seam ? outline(s.seam, options.retainSewingVertices) : null;
       const cut = ccw(cutS.ring);
       const cutLoops = (s.cutLoops ?? []).map((loop) =>
         preserveWinding(loop, stripSpikes(simplify(loop, true, WRITE_SIMPLIFY_MM)).ring),
@@ -687,7 +715,9 @@ export function planBlocks(
       const foldIsMirror = foldLines === 1 && !w.spec.unfoldedFold;
       const grain = s.grain ? grainArrow(s.grain, cut, keepOriginalGrainAnchor) : null;
       if (!grain) warnings.push(`${who}: no grain line`);
-      const notches = sNotches.map((n) => plannedNotch(cut, n, warnings, who));
+      const notches = sNotches.map((n) =>
+        plannedNotch(cut, n, warnings, who, !!options.retainNotchDirection),
+      );
       const annotation: string[] = [];
       if (w.spec.fused) annotation.push('FUSED');
       if (w.spec.unfoldedFold) annotation.push('UNFOLDED');

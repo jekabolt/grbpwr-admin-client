@@ -23,9 +23,21 @@ await esbuild({
   external: ['pdfjs-dist', 'pdfjs-dist/*'],
   // the wizard's door flag reads Vite's env at module load; node has none
   define: { 'import.meta.env': '{"VITE_PATTERN_IMPORT":"1"}' },
+  plugins: [
+    {
+      name: 'rul-hook',
+      setup(build) {
+        // Only the mounted hook uses the shim. A package alias would also
+        // redirect react/jsx-runtime from transitive UI imports to a file.
+        build.onResolve({ filter: /^react$/ }, ({ importer }) =>
+          importer.endsWith('/use-import-session.ts')
+            ? { path: resolve(HERE, 'react-hook-shim.ts') }
+            : undefined,
+        );
+      },
+    },
+  ],
   alias: {
-    // RULHOOK (section H) mounts the real wizard hook: React is the one-component shim
-    react: resolve(HERE, 'react-hook-shim.ts'),
     lib: resolve(REPO, 'src/lib'),
     components: resolve(REPO, 'src/components'),
     utils: resolve(REPO, 'src/utils'),

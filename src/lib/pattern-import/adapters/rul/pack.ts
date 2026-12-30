@@ -17,7 +17,7 @@ import { loadDxf } from '../dxf/tags';
 import { INSUNITS_MM, modelLabelsOf, unitsOf } from '../dxf/extract';
 import { bulgePolyline } from '../dxf/geometry';
 import { isUnsupportedFormat } from '../sniff/errors';
-import { correspondLines } from './correspond';
+import { correspondLines, registeredCuts } from './correspond';
 import { expandRul, sizeNameToken } from './expand';
 import {
   type ModelEntity,
@@ -42,6 +42,9 @@ export type RulPackOptions = {
   /** GRADE RULE TABLE name (the style). */
   name: string;
   tolMm?: number;
+  retainSewingVertices?: boolean;
+  /** Saved cut stations in the block frame (mm), in shared rule order. */
+  cutStations?: ReadonlyMap<string, ReadonlyMap<string, readonly PtMm[]>>;
   now?: Date;
   /** Pack only these pieces (probes: the gradable part of a file); default every piece. */
   pick?: (piece: string) => boolean;
@@ -694,6 +697,20 @@ export function packRul(
     for (let ei = 0; ei < bShape.length; ei++) {
       const entities = sizes.map((s) => per.get(s)![ei]);
       const points = entities.map((m) => pointsOf(m, mmU));
+      const stations =
+        bShape[ei].layer === '1' && bShape[ei].closed && opts.cutStations?.get(f.piece);
+      if (stations) {
+        const registered = registeredCuts(
+          points.map((line) => line.map((p) => ({ x: p.x * mmU, y: p.y * mmU }))),
+          sizes.map((size) => stations.get(size) ?? []),
+        );
+        if (registered) {
+          sizes.forEach((s, i) =>
+            aligned.get(s)!.push(registered[i].map((p) => ({ x: p.x / mmU, y: p.y / mmU }))),
+          );
+          continue;
+        }
+      }
       const counts = new Set(points.map((p) => p.length));
       if (counts.size === 1) {
         for (let si = 0; si < sizes.length; si++) {
@@ -715,6 +732,7 @@ export function packRul(
       const match = correspondLines(
         points.map((line) => line.map((p) => ({ x: p.x * mmU, y: p.y * mmU }))),
         bShape[ei].closed,
+        opts.retainSewingVertices && bShape[ei].layer === '14',
       );
       if (!match.ok) {
         reasons.push(`${f.piece}: ${sig(bShape[ei])} cannot be corresponded: ${match.reason}`);

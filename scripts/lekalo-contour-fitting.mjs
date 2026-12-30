@@ -12,6 +12,10 @@ export async function fitting({ editor, center, useWebKit, width }) {
   const main = (name) => press(button(name));
   const ctl = (name) => press(board.getByRole('button', { name }));
   const table = (name) => press(desk.getByRole('button', { name }));
+  const fieldWidth = () =>
+    board
+      .locator('[data-fit-input] [data-contour-field]')
+      .evaluate((el) => el.getBoundingClientRect().width);
   const snap = async (label) => {
     await page.waitForTimeout(140);
     if (process.argv.includes('--beta') || process.argv.includes('--audit'))
@@ -42,6 +46,54 @@ export async function fitting({ editor, center, useWebKit, width }) {
       );
       const paper = await board.locator('[data-desk-piece]').first().boundingBox();
       assert.ok(paper.width > 150 && paper.height > 125, JSON.stringify(paper));
+      const entry = board.locator('[data-fit-input]');
+      if (await entry.isVisible()) {
+        if (!touch && ['joint', 'armhole', 'reach'].includes(label)) {
+          await board.locator('[data-at-drawing]').screenshot({
+            path: 'test-results/fitting/controls-' + label + '.png',
+          });
+        }
+        const input = await entry.boundingBox();
+        const layout = await entry.evaluate((row) => {
+          const field = row.querySelector('[data-contour-field]');
+          const unit = field.querySelector('span').getBoundingClientRect();
+          const number = field.querySelector('input').getBoundingClientRect();
+          const action = row.lastElementChild.getBoundingClientRect();
+          const control = row.closest('[data-measure-control]');
+          const outer = control.getBoundingClientRect();
+          const header = control.querySelector('[data-measure-heading]').getBoundingClientRect();
+          const rects = Array.from(control.children, (node) => node.getBoundingClientRect());
+          const top = Math.min(...rects.map((r) => r.top)) - outer.top;
+          const bottom = outer.bottom - Math.max(...rects.map((r) => r.bottom));
+          const gap = Math.max(
+            row.getBoundingClientRect().top - header.bottom,
+            row.getBoundingClientRect().left - header.right,
+          );
+          const box = field.getBoundingClientRect();
+          return {
+            evenInsets: Math.abs(top - bottom) <= 1 && top >= 7,
+            rowGap: gap >= 7,
+            unitAfterNumber: unit.left >= number.right - 1,
+            aligned: Math.abs(action.top - box.top) < 1 && Math.abs(action.bottom - box.bottom) < 1,
+            visible: action.right <= innerWidth && row.scrollWidth <= row.clientWidth + 1,
+          };
+        });
+        assert.deepEqual(
+          layout,
+          { evenInsets: true, rowGap: true, unitAfterNumber: true, aligned: true, visible: true },
+          label,
+        );
+        const footer = await board.locator('footer').boundingBox();
+        if (width === 390) {
+          assert.ok(input.y >= paper.y + paper.height - 1, 'phone uses the bottom bar ' + label);
+          assert.ok(input.y + input.height <= footer.y + 1, 'entry above actions ' + label);
+        } else {
+          assert.ok(
+            input.y >= paper.y && input.y + input.height <= paper.y + paper.height,
+            'entry on drawing ' + label,
+          );
+        }
+      }
     }
   };
   const draft = () =>
@@ -64,11 +116,43 @@ export async function fitting({ editor, center, useWebKit, width }) {
   const choose = async (name) =>
     board.getByLabel('Fitting operation').selectOption({ value: name });
   const seam = async (label) => board.getByLabel('Sewing seam').selectOption({ label });
+  let testedPad = false;
   const preview = async (n) => {
     const field = board.getByRole('textbox').first();
     if (touch) {
+      const paper = board.locator('[data-desk-piece]').first();
+      const camera = async () => [await paper.boundingBox(), await paper.getAttribute('viewBox')];
+      const start = await camera();
       await field.tap();
       const pad = board.locator('[data-contour-keypad]');
+      if (!testedPad) {
+        const handle = pad.locator('[data-pad-handle]');
+        await handle.waitFor();
+        const pos = await center(handle);
+        const box = await pad.boundingBox();
+        const fieldBox = await field.boundingBox();
+        assert.ok(
+          box.y + box.height <= fieldBox.y ||
+            box.y >= fieldBox.y + fieldBox.height ||
+            box.x >= fieldBox.x + fieldBox.width ||
+            box.x + box.width <= fieldBox.x,
+          'keypad covers entry',
+        );
+        const delta = box.y < 200 ? 32 : -32;
+        await page.mouse.move(pos.x, pos.y);
+        await page.mouse.down();
+        await page.mouse.move(pos.x + 24, pos.y + delta, { steps: 5 });
+        await page.mouse.up();
+        const moved = await pad.boundingBox();
+        assert.ok(Math.abs(moved.y - box.y - delta) <= 1, 'keypad moves with its handle');
+        await ctl(/^hide keypad$/i);
+        assert.equal(await pad.count(), 0);
+        await field.tap();
+        assert.deepEqual(await pad.boundingBox(), moved, 'remember keypad position');
+        assert.deepEqual(await camera(), start, 'keypad must not resize or pan the drawing');
+        testedPad = true;
+        console.log('Floating keypad drag, dismiss, restore and stable view', width);
+      }
       for (const digit of String(Math.abs(n)))
         await press(pad.getByRole('button', { name: digit, exact: true }));
       if (n < 0) await press(pad.getByRole('button', { name: '±', exact: true }));
@@ -76,8 +160,11 @@ export async function fitting({ editor, center, useWebKit, width }) {
       await ctl(/^done$/i);
     } else await field.fill(String(n));
     assert.equal(await field.inputValue(), String(n));
-    await ctl(/^preview fitting$/i);
+    if (n === 8) await snap('change');
+    const before = await fieldWidth();
+    await ctl(/^show change$/i);
     await result();
+    assert.ok(Math.abs((await fieldWidth()) - before) <= 1, 'Fit input width changed');
   };
   if (process.argv.includes('--lengths')) {
     for (const [label, task, delta] of [
@@ -182,7 +269,7 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await ctl(/^choose reference points$/i);
   if (!touch) {
     await board.getByRole('textbox').first().fill('201');
-    await ctl(/^preview fitting$/i);
+    await ctl(/^show change$/i);
     assert.equal(await board.getByRole('alert').count(), 1);
     assert.ok(await board.getByRole('button', { name: 'Keep fitting' }).isDisabled());
   }
@@ -196,9 +283,9 @@ export async function fitting({ editor, center, useWebKit, width }) {
     await result();
     await page.setViewportSize({ width, height: width === 390 ? 844 : 820 });
   }
-  await ctl(/^compare original$/i);
+  await ctl(/^(show )?original$/i);
   assert.ok(await board.getByRole('button', { name: 'Keep fitting' }).isDisabled());
-  await ctl(/^compare original$/i);
+  await ctl(/^show change$/i);
   await ctl(/^cancel$/i);
   assert.equal(await outline(), initial);
   assert.ok(!(await draft())?.past?.length);
@@ -207,6 +294,17 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await preview(142);
   assert.match(await board.locator('[data-fit-result]').innerText(), /→ 142 mm/);
   await snap('target');
+  await ctl(/^edit smoothing length$/i);
+  assert.equal(await board.getByLabel('Smoothing length (mm)', { exact: true }).inputValue(), '65');
+  assert.match(await board.locator('[data-smoothing-hint]').innerText(), /both sides/);
+  await snap('reach');
+  if (width === 390) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await snap('reach-narrow');
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  await ctl(/^edit target$/i);
+  assert.equal(await board.getByLabel('Target (mm)', { exact: true }).inputValue(), '142');
   await choose('waist');
   await preview(-6);
   await snap('waist');
@@ -310,6 +408,15 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await mount();
   await ctl(/^true seam$/i);
   await seam('Right shoulder');
+  await ctl(/^show whole pieces$/i);
+  const end = board.locator('[data-endpoint=end]');
+  await end.waitFor();
+  await snap('ends');
+  await press(end.locator('circle').last());
+  assert.equal(await end.count(), 0, 'picking an end opens the joint');
+  await ctl(/^show whole pieces$/i);
+  assert.equal(await end.getAttribute('aria-pressed'), 'true');
+  await ctl(/^join at neckline$/i);
   await ctl(/^curvature$/i);
   assert.equal(await board.locator('[data-curve-comb]').count(), 2);
   await snap('joint');
@@ -321,9 +428,14 @@ export async function fitting({ editor, center, useWebKit, width }) {
   );
   await snap('fold');
   await page.keyboard.press('Escape');
-  await ctl(/^preview fitting$/i);
+  const beforeBlend = await fieldWidth();
+  await ctl(/^show blend$/i);
   await result();
+  assert.ok(Math.abs((await fieldWidth()) - beforeBlend) <= 1, 'Join input width changed');
   await snap('true');
+  await ctl(/^(show )?original$/i);
+  assert.ok(await board.getByRole('button', { name: 'Keep fitting' }).isDisabled());
+  await ctl(/^show blend$/i);
   await ctl(/^keep fitting$/i);
   const saved = await draft();
   assert.equal(saved.past.length, 3);

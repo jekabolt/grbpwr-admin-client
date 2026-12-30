@@ -316,7 +316,21 @@ export async function deskTools({ editor, center, useWebKit, width }) {
   await main(/^clear$/i);
   await main(/^bend$/i);
   await span.waitFor({ timeout: 5000 });
-  const mid = await pos(0.5);
+  // A new toolbar changes the SVG viewport. Read coordinates after the camera settles.
+  let mid = await pos(0.5);
+  let stable = 0;
+  for (let i = 0; i < 30 && stable < 3; i++) {
+    await page.waitForTimeout(50);
+    const next = await pos(0.5);
+    stable = Math.hypot(next.x - mid.x, next.y - mid.y) < 0.1 ? stable + 1 : 0;
+    mid = next;
+  }
+  assert.equal(stable, 3);
+  const pin = await tools.locator('[data-live-measure]').boundingBox();
+  const rail = tools.locator('[data-tool-rail]');
+  const frame = await rail.boundingBox();
+  assert.ok(pin && frame && (pin.x >= frame.x + frame.width || frame.x >= pin.x + pin.width));
+  assert.ok((await rail.locator('[data-rail-tool=measure]').boundingBox())?.width >= 44);
   await drag(mid, { x: mid.x - 8, y: mid.y + 9 });
   await ready('bend');
   const changed = await value();

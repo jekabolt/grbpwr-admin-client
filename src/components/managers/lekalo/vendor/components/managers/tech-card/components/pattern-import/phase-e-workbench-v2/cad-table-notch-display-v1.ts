@@ -1,7 +1,7 @@
 import type { NotchFeature, PtMm } from 'lib/pattern-import/types';
 import type { CadTableSavedSeamAllowanceV1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-saved-seam-allowances-v1';
 
-export type CadTableNotch = NotchFeature & { markId?: string; seamSourceAt?: PtMm };
+export type CadTableNotch = NotchFeature & { markId?: string; seamSourceAt?: PtMm; reviewedStation?: true };
 type NotchSegment = readonly [PtMm, PtMm];
 
 export function cadTableNotchGroupAnchors(notches: readonly CadTableNotch[]) {
@@ -49,6 +49,7 @@ export function cadTableNotchSegments(
   allowance: CadTableSavedSeamAllowanceV1 | undefined,
   showAllowance: boolean,
   anchor = segment[0],
+  mark?: CadTableNotch,
 ): readonly { segment: NotchSegment; edge: 'outline' | 'cut' | 'sewing' }[] {
   if (!allowance) return [{ segment, edge: 'outline' }];
   const [a, b] = segment;
@@ -57,6 +58,11 @@ export function cadTableNotchSegments(
   // Preserve source marks away from the perimeter, such as notches on internal lines.
   if (Math.min(cut.gap, sewing.gap) > 0.75) return [{ segment, edge: 'outline' }];
   const onCut = cut.gap <= sewing.gap;
+  // An approved normal on a concave run can land away from the nearest chord.
+  // Ignore stale references and keep the shared anchor of grouped marks.
+  const station = mark?.reviewedStation && !mark.authoredGroup ? mark.seamSourceAt : undefined;
+  const sewingAnchor = station && onCut && cut.gap <= 1e-6 &&
+    nearestOnRing(station, allowance.sewing).gap <= 1e-6 ? station : sewing.point;
   const translated = (at: PtMm): NotchSegment => {
     const x = at.x - anchor.x;
     const y = at.y - anchor.y;
@@ -67,7 +73,7 @@ export function cadTableNotchSegments(
   };
   const result = [
     {
-      segment: onCut ? translated(sewing.point) : segment,
+      segment: onCut ? translated(sewingAnchor) : segment,
       edge: 'sewing' as const,
     },
   ];

@@ -11,6 +11,7 @@ import assembly from './assembly.json';
 import { restoredPanelLayout, type PanelLayout } from './torso-placement';
 import { readPatternSheets, withSheetPurpose } from './pattern-sheets';
 import type { LayerCard } from './sheet-layers';
+import { importedRuleSheets } from './grading/rul';
 
 export type PatternSourceFiles = Readonly<{
   extensions?: import('./project-extensions').ProjectExtensions;
@@ -19,6 +20,7 @@ export type PatternSourceFiles = Readonly<{
   sheets?: readonly File[];
   card?: LayerCard;
   rul?: File;
+  gradingBase?: string;
   archiveId?: string;
 }>;
 
@@ -50,6 +52,8 @@ async function prepareGradedSource(file: File, ruleFile: File) {
     sampleCatalog,
     sourceSha256,
     sizes: expansion.sizes,
+    grades: expansion.grades,
+    rul,
     sample: expansion.sample,
   };
 }
@@ -87,6 +91,14 @@ function loadPlainSource(file: File) {
   });
   plainSources.set(file, result);
   return result;
+}
+
+// All non-sample sizes use the expanded DXF digest. Look up their saved
+// drawings without constructing a whole assembly for each untouched size.
+export async function gradedSourceDigest(files: PatternSourceFiles) {
+  if (!files.rul) return;
+  const source = await loadGradedSource(files.file, files.rul);
+  return 'catalog' in source ? source.catalog?.sha256 : undefined;
 }
 
 export async function readShirtPatternSource(files: PatternSourceFiles, size?: string) {
@@ -142,6 +154,12 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
   const graded = shirtFixtureFromCatalog(catalog, file.name, targetSize, sourceSha256, gradeSource);
   if (sampleCatalog && targetSize === sample) {
     const base = shirtFixtureFromCatalog(sampleCatalog, file.name, size);
+    // Validate the actual sample being displayed, including retained seam splits.
+    const importedGrading = importedRuleSheets(
+      { ...base, gradeContours: graded.gradeContours },
+      sizes,
+      prepared.grades,
+    );
     return {
       fixture: scoped({
         ...base,
@@ -150,6 +168,9 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
         sizeOptions: graded.sizeOptions,
         gradeDimensions: graded.gradeDimensions,
         gradeContours: graded.gradeContours,
+        gradeArtwork: graded.gradeArtwork,
+        importedGrading,
+        importedRuleTable: prepared.rul,
         gradedFusingSources: graded.gradedFusingSources,
       }),
       source: original,
@@ -158,6 +179,8 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
   return {
     fixture: scoped({
       ...withSheetPurpose(graded, bytes, file.name, catalog),
+      importedGrading: importedRuleSheets(graded, sizes, prepared.grades),
+      importedRuleTable: prepared.rul,
       ...(graded.gradedShirt && { gradeSource }),
     }),
     source: {

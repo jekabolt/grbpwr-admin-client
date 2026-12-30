@@ -1,3 +1,4 @@
+import { placementKey } from '../linked-storage';
 import { mannequinKey } from '../mannequin-sizes';
 import { wsLocal } from 'lib/workspace/storage';
 import type { ArchivedSizeRange, ShirtDxfSource, ShirtProjectDocument } from '../export-project';
@@ -26,14 +27,6 @@ export type SizeSnapshot = {
   assertCurrent: () => void;
 };
 
-export const placementModel = { id: 920050, updatedAt: '2026-12-06T00:00:00Z' } as const;
-export const placementKey = (f: ShirtFixture) =>
-  'lekalo:shirt-placement:1:' +
-  shirtWorkspaceIdentity(f) +
-  ':' +
-  placementModel.id +
-  ':' +
-  placementModel.updatedAt;
 export const colorwaysStorageKey = (f: ShirtFixture) =>
   'lekalo:shirt-colorways:1:' + f.sha256 + (f.archiveId ? ':' + f.archiveId : '');
 
@@ -46,7 +39,7 @@ function sizeKeys(raw: ShirtFixture) {
     measurementSpec: shirtMeasurementSpecKey(raw),
     callouts: shirtCalloutsKey(raw),
     tablePlacements: tableLayoutStorageKey(raw),
-    placements: placementKey(raw),
+    placements: placementKey(identity),
     surfaceMeasurements: surfaceMeasurementsKey(raw),
     shirtReference: shirtReferenceKey(raw),
     draftSheets: draftSheetsKey(identity),
@@ -257,11 +250,7 @@ export async function restoreSizeRange(
     applyShirtCustomSeams(f, seams);
     entries.push([shirtSeamStorageKey(f), seams]);
   }
-  if (tracked.size)
-    entries.push([
-      sizeRangeKey(base),
-      Object.fromEntries([...tracked].filter(([, row]) => row.independent)),
-    ]);
+  if (tracked.size) entries.push([sizeRangeKey(base), Object.fromEntries(tracked)]);
   if (new Set(entries.map(([key]) => key)).size !== entries.length || !entries.length)
     throw Error('Duplicate or empty size range.');
   return entries;

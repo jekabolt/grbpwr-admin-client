@@ -1,4 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
+import { recoverOffset } from './grading/offset-storage';
+import { seamReport, targetSource } from './grading/seam-report';
 import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
@@ -11,31 +13,33 @@ import {
 import { finishingCutOutlines } from './seam-finish';
 import {
   defaultSeamLengthLimits,
-  hasNotchWarning,
   seamLengthDiagnostics,
-  sewingDifferenceOutsideTolerance,
   type SeamLengthUnit,
 } from './seam-length-check';
 import { applyShirtDarts, readShirtDarts } from './darts';
 import { applyShirtElastic, readElastic } from './elastic';
-import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
+import { fittingNotches } from './fashioncraft-pattern-seams';
 import { applyShirtFasteners, readShirtFasteners } from './fasteners';
 import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
 import { sampleWidthStations } from './local-back-width';
-import { applyShirtDrawnMarks, readPatternMarks } from './pattern-marks';
+import { applyShirtDrawnMarks, patternMarksKey, readPatternMarks } from './pattern-marks';
 import { readConstructionMarks } from './shirt-construction-edits';
 import {
   applyShirtPieceEdits,
   mapShirtPieceFeatures,
   readShirtPieceEdits,
+  shirtPieceStorageKey,
   shirtPieceDimensions,
 } from './piece-edits';
 import { chestPomId, planChestWidth, readShirtChest } from './chest-adjustment';
+import { chestShares, verifyChestWidths } from './grading/chest-review';
 import { readShirtPoms, shirtChestPom, shirtPomsSchema } from './points-of-measure';
 import { linkedPartner } from './symmetry';
 import {
   applyWorkspacePattern,
+  checkContourRange,
   assertPatternOutline,
+  workspacePatternKey,
   readWorkspacePattern,
   saveWorkspaceBoundaries,
   type WorkspaceBoundaryEdit,
@@ -44,8 +48,15 @@ import {
 export const sizeEdits = z.record(z.string(), z.object({ independent: z.boolean() }));
 export type ShirtSizeRangeEdits = z.infer<typeof sizeEdits>;
 
-export const sizeRangeKey = (base: ShirtFixture) =>
-  'lekalo:shirt-size-range:1:' + shirtWorkspaceIdentity(base);
+export function sizeRangeKey(current: ShirtFixture) {
+  // A fitting size shares the series with its RUL sample, but its source
+  // fixture is unscoped. Carry the open project's identity across the switch.
+  const owner =
+    current.gradedShirt && current.gradeSource
+      ? { ...current.gradeSource, archiveId: current.archiveId }
+      : current;
+  return 'lekalo:shirt-size-range:1:' + shirtWorkspaceIdentity(owner);
+}
 export function readSizeRangeEdits(base: ShirtFixture): ShirtSizeRangeEdits {
   try {
     return sizeEdits.parse(JSON.parse(wsLocal.getItem(sizeRangeKey(base)) ?? '{}'));
@@ -55,6 +66,15 @@ export function readSizeRangeEdits(base: ShirtFixture): ShirtSizeRangeEdits {
 }
 
 export function readShirtSizeState(raw: ShirtFixture) {
+  if (raw.gradedShirt) {
+    checkContourRange(raw);
+    recoverOffset(
+      shirtPieceStorageKey(raw),
+      sizeRangeKey(raw),
+      workspacePatternKey(raw),
+      patternMarksKey(raw),
+    );
+  }
   const geometry = readWorkspacePattern(raw);
   const before = applyWorkspacePattern(raw, geometry);
   const edits = readShirtPieceEdits(before);
@@ -66,9 +86,16 @@ export function readShirtSizeState(raw: ShirtFixture) {
   const workspace = shirtWorkspaceIdentity(raw);
   const darts = readShirtDarts(workspace);
   const elastic = readElastic(workspace, before);
-  const rebuild = (base: ShirtFixture, nextEdits: typeof edits,override?:typeof independentMarks) => {
+  const rebuild = (
+    base: ShirtFixture,
+    nextEdits: typeof edits,
+    drawing?: typeof independentMarks | ((edited: ShirtFixture) => typeof independentMarks),
+  ) => {
     const edited = applyShirtPieceEdits(base, nextEdits);
-    const marks = override??readConstructionMarks(edited, { original: raw });
+    const marks =
+      typeof drawing === 'function'
+        ? drawing(edited)
+        : drawing ?? readConstructionMarks(edited, { original: raw });
     const withSeams = applyShirtCustomSeams(edited, seams);
     const withMarks = applyShirtDrawnMarks(withSeams, marks);
     const withDarts = applyShirtDarts(applyShirtFasteners(withMarks, fasteners), darts);
@@ -104,8 +131,7 @@ export function projectShirtSizeChest(
   if (!Number.isFinite(delta) || !Number.isFinite(frontShare) || frontShare < 0 || frontShare > 100)
     throw new Error('Enter a chest change and a front share between 0 and 100%.');
   if (Math.abs(delta) < 0.02) return { fixture, geometry, edits: state.edits, poms: state.poms };
-  const front = (delta * frontShare) / 100;
-  const amounts = [front, front, 2 * (delta - front)];
+  const { front, widths: amounts } = chestShares(delta, frontShare);
   const changed = new Set(
     chest.frames
       .filter((_, index) => Math.abs(amounts[index]!) > 1e-7)
@@ -179,6 +205,7 @@ export function projectShirtSizeChest(
   }
   const next = state.rebuild(base, edits);
   const after = readShirtChest(next);
+  verifyChestWidths(chest, after, delta, frontShare);
   const target = chest.front + chest.back + delta;
   if (
     Math.abs(after.front + after.back - target) > 0.05 ||
@@ -205,6 +232,21 @@ export function projectShirtSizeChest(
   return { fixture: next, geometry: nextGeometry, edits, poms };
 }
 
+export function comparisonSeams(fixture: ShirtFixture) {
+  const flagged = checkShirtSize(fixture).filter(({ unpairedNotches }) => unpairedNotches);
+  const unpaired = new Set(flagged.map(({ seam }) => seam.id));
+  // The cut keeps all its notches. This one fitting uses the endpoints on unpaired seams.
+  const prepared = {
+    ...fixture,
+    seams: fixture.seams.map((seam) => ({
+      ...seam,
+      stitchOn: seam.stitchOn ?? ('sewing' as const),
+      ...(unpaired.has(seam.id) ? { proportional: true as const } : {}),
+    })),
+  };
+  return { flagged, prepared };
+}
+
 export function checkShirtSize(
   fixture: ShirtFixture,
   unit: SeamLengthUnit = 'mm',
@@ -216,33 +258,53 @@ export function checkShirtSize(
   return fixture.seams.map((seam) => {
     const geometry = shirtSeamCheckGeometry(fixture, seam);
     const diagnostic = diagnostics.get(seam.id);
-    const patterns = (diagnostic?.passes ?? [{ seam }]).map(({ seam: pass }) =>
-      pairShirtPatternSeam(fixture, pass, 14, pass.stitchOn === 'cut' ? 'cut' : 'sewing'),
+    const { notchCount, warning, counts, notchSides, manualPairs, pleat } = fittingNotches(
+      fixture,
+      diagnostic?.passes ?? [{ seam }],
     );
-    const notchCount = patterns.reduce(
-      (n, p) => n + (p.status === 'matched' ? p.pairs.filter(({ notch }) => notch).length : 0),
-      0,
-    );
-    const ambiguous = patterns.find((p) => p.status === 'ambiguous');
-    const unpairedNotches = Boolean(ambiguous);
+    const unpairedNotches = warning !== undefined;
     const lengths = diagnostic?.passes
       ? ([diagnostic.a, diagnostic.b] as const)
       : geometry?.lengths;
+    const report = seamReport(
+      {
+        a: lengths?.[0],
+        b: lengths?.[1],
+        source: targetSource(seam),
+        diagnostic,
+        differenceMm: diagnostic?.differenceMm,
+        differencePercent: diagnostic?.differencePercent,
+        notchIssue: warning,
+        reason: !diagnostic
+          ? 'Missing seam path'
+          : seam.sectionEase?.length && diagnostic.notches?.message
+            ? 'Check section ease'
+            : undefined,
+      },
+      unit,
+      limit,
+    );
     const notchIssue =
       diagnostic?.notches?.message ??
-      (ambiguous
-        ? ambiguous.message
-        : diagnostic && hasNotchWarning(diagnostic, unit, limit)
+      (unpairedNotches
+        ? warning
+        : report.notchWarning
           ? 'Lengths between matched notches exceed the tolerance.'
           : undefined);
     return {
       seam,
       lengths,
+      report,
+      stitching: geometry?.sides,
       lengthDeltaMm: diagnostic?.differenceMm,
       notchCount,
+      pleatIntakeMm: pleat?.intakeMm,
+      manualPairs,
+      notchCounts: counts,
+      notchSides: pleat ? ([pleat.input.paths.a, pleat.input.paths.b] as const) : notchSides,
       notchIssue,
       unpairedNotches,
-      lengthIssue: !diagnostic || sewingDifferenceOutsideTolerance(diagnostic, unit, limit),
+      lengthIssue: !diagnostic || report.length === 'OUTSIDE',
     };
   });
 }

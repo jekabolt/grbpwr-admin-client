@@ -77,6 +77,18 @@ function smallProject() {
 }
 
 describe('shirt project validation', () => {
+  it('refuses missing or unsupported project features before editing', () => {
+    const project = smallProject();
+    expect(() => parseShirtProject({ ...project, requiredFeatures: ['future'] })).toThrow(
+      'newer editor',
+    );
+    for (const feature of ['grade-rules', 'grade-origin', 'size-range', 'facing']) {
+      expect(() => parseShirtProject({ ...project, requiredFeatures: [feature] })).toThrow(
+        'incomplete',
+      );
+    }
+  });
+
   it('round-trips an editable fixed-notch rule and rejects it without a contour reference', () => {
     const mark = {
       id: 'notch',

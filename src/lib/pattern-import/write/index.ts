@@ -42,6 +42,12 @@ export type {
 } from './retained-ranked-draft-point-v1';
 
 export type WriteOptions = {
+  /** Graded cuts can carry a rule station even on a perfectly straight edge. */
+  retainCutVertices?: true;
+  /** Keep sampled sewing curves for graded DXF length verification. */
+  retainSewingVertices?: true;
+  /** Keep a graded slit direction on the written edge instead of deriving a new normal. */
+  retainNotchDirection?: true;
   /** Manifest embedder; null = bare DXF. Default: the shared `manifest/` `embedManifest`. */
   embed?: EmbedManifestFn | null;
   /** Clock for `createdAt` (tests pin it). */
@@ -76,6 +82,9 @@ export function writeDxfDetailed(job: WriteJob, opts: WriteOptions = {}): WriteD
     job,
     planBlocks(job.pieces, job.scope, [], {
       keepOriginalGrainAnchor: opts.legacyFusingGrainAnchor,
+      retainCutVertices: opts.retainCutVertices,
+      retainSewingVertices: opts.retainSewingVertices,
+      retainNotchDirection: opts.retainNotchDirection,
       preserveNativeLayout: job.preserveNativeLayout,
     }),
     opts,

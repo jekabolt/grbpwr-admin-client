@@ -1,9 +1,9 @@
-import { z } from 'zod';
 import { v4 as uuid } from 'uuid';
+import { z } from 'zod';
 import type { PatternMark } from './pattern-marks';
 import { referenceKey } from './point-line-binding';
 
-export const pairSchema = z.object({
+export const pairSchema = z.strictObject({
   group: z.string().min(1).max(128),
   slot: z.number().int().min(0).max(255),
   kind: z.enum(['placket', 'balance']),
@@ -26,10 +26,36 @@ export function unlinkGroup(marks: Marks, group: string) {
 
 // A pair shares one distance, not two mutually recursive geometric bindings.
 // Each side resolves that distance on its own oriented reference path.
-export function syncStations(before: Marks, next: Marks): Marks {
+// Changing the origin is a deliberate operation on one side of the pair.
+// In a button row every slot on that piece shares the same oriented axis.
+export type PairOrigins = { group: string; ends: ReadonlyMap<string, boolean> };
+
+function orientStations(marks: Marks, origins: PairOrigins): Marks {
+  const found = new Set<string>();
+  const next = marks.map((mark) => {
+    if (mark.stationPair?.group !== origins.group) return mark;
+    const end = origins.ends.get(mark.pieceId);
+    if (end === undefined) return mark;
+    found.add(mark.pieceId);
+    const binding = mark.pointBindings?.[0];
+    if (!binding || !!binding.fromEnd === end) return mark;
+    return {
+      ...mark,
+      pointBindings: [{ ...binding, fromEnd: end ? (true as const) : undefined }],
+    };
+  });
+  if (found.size !== origins.ends.size) throw Error('The pair changed. Select the marks again.');
+  return next;
+}
+
+// A pair shares one distance, not two mutually recursive geometric bindings.
+// Each side resolves that distance on its own oriented reference path.
+export function syncStations(before: Marks, changes: Marks, origins?: PairOrigins): Marks {
+  const next = origins ? orientStations(changes, origins) : changes;
   if (!before.some((m) => m.stationPair) && !next.some((m) => m.stationPair)) return next;
   const old = new Map(before.map((m) => [m.id, m]));
   const byId = new Map(next.map((m) => [m.id, m]));
+  if (byId.size !== next.length) throw Error('Each matched mark needs a unique identifier.');
   const groups = new Map<string, Map<number, PatternMark[]>>();
   for (const m of before) {
     const pair = m.stationPair;
@@ -43,7 +69,12 @@ export function syncStations(before: Marks, next: Marks): Marks {
       !prev ||
       !now ||
       referenceKey(prev.reference) !== referenceKey(now.reference) ||
-      !!prev.fromEnd !== !!now.fromEnd
+      pair.group !== candidate.stationPair.group ||
+      pair.slot !== candidate.stationPair.slot ||
+      pair.kind !== candidate.stationPair.kind ||
+      m.pieceId !== candidate.pieceId ||
+      (!!prev.fromEnd !== !!now.fromEnd &&
+        (origins?.group !== pair.group || origins.ends.get(m.pieceId) !== !!now.fromEnd))
     )
       throw Error('Disconnect before changing a paired reference or its direction.');
   }
@@ -60,6 +91,7 @@ export function syncStations(before: Marks, next: Marks): Marks {
       link.index !== 0 ||
       link.station.unit !== 'mm' ||
       link.offsetMm !== 0 ||
+      link.level ||
       link.translate
     )
       throw Error('Matched marks need a distance along their lines. Disconnect to move freely.');

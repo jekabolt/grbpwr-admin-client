@@ -2,15 +2,17 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { pathOf } from 'lib/grade-map/geom';
 import { Command } from './contour-controls';
 import { coords, mm, type reviewContour } from './contour-review';
-import type { DeskState } from './contour-session';
+import type { DeskState, SizeIntent } from './contour-session';
 import type { GradeReader } from './hand-grades';
 import type { Watch } from './desk-measures';
-import { displacement, inspectGrade, type GradeRow } from './desk-grading';
+import { gradeReferences } from './desk-grade-references';
+import { displacement, inspectGrade, baseGradeRow, type GradeRow } from './desk-grading';
 
 type Shape = GradeRow['shapes'][number];
 export type Inspection = {
   shape?: Shape;
   paths?: Shape['base'][];
+  issue?: boolean;
   size: string;
   id: string;
   fit: number;
@@ -21,11 +23,13 @@ export function GradeInk({
   unit,
   size,
   paths,
+  issue,
 }: {
   shape: Shape;
   unit: number;
   size: string;
   paths?: Shape['base'][];
+  issue?: boolean;
 }) {
   const delta = displacement(shape);
   return (
@@ -50,6 +54,14 @@ export function GradeInk({
           />
         ),
       )}
+      {shape.references?.map((line, i) => (
+        <g key={i} data-grade-reference=''>
+          <polyline points={coords(line)} strokeDasharray={unit * 3 + ' ' + unit * 3} />
+          {line.map((p, j) => (
+            <circle key={j} cx={p.x} cy={-p.y} r={unit * 4} fill='var(--color-bgColor)' />
+          ))}
+        </g>
+      ))}
       {shape.notches?.map((p, i) => <polyline key={i} points={coords(p)} strokeWidth={unit * 2} />)}
       <polygon
         data-grade-overlay={size}
@@ -57,7 +69,12 @@ export function GradeInk({
         strokeDasharray={unit * 5 + ' ' + unit * 3}
       />
       {paths?.map((p, i) => (
-        <polyline key={i} points={coords(p)} strokeWidth={unit * 3} stroke='var(--color-error)' />
+        <polyline
+          key={i}
+          points={coords(p)}
+          strokeWidth={unit * 3}
+          stroke={issue ? 'var(--color-error)' : 'var(--color-highlightColor)'}
+        />
       ))}
       {delta && (
         <g data-grade-shift={delta.value}>
@@ -89,6 +106,8 @@ export function Sizes({
   pins,
   load,
   previous,
+  initial,
+  resume,
   done,
   close,
   canvas,
@@ -102,6 +121,8 @@ export function Sizes({
   pins: Watch[];
   load?: GradeReader;
   previous?: RangeSelection;
+  initial?: string;
+  resume?: SizeIntent;
   done: (selection: RangeSelection) => void;
   close: () => void;
   canvas: (v: Inspection) => ReactNode;
@@ -109,15 +130,26 @@ export function Sizes({
   join: (seam: string, piece: string) => void;
 }) {
   const [rows, set] = useState<GradeRow[]>([]);
-  const [scale, mode] = useState(previous?.scale ?? false);
-  const [focus, show] = useState(previous?.overlay?.size ?? sizes[0]!);
-  const [selected, choose] = useState(previous?.rows.map((r) => r.size) ?? []);
+  const [base] = useState(() => baseGradeRow(state, review, active));
+  const transfer = !!review.changedIds.size || gradeReferences(state, review.changedIds).length > 0;
+  const [scale, mode] = useState(previous?.scale ?? resume?.scale ?? false);
+  const [focus, show] = useState(
+    initial ??
+      previous?.overlay?.size ??
+      (resume?.focus && sizes.includes(resume.focus) ? resume.focus : sizes[0] ?? review.size),
+  );
+  const [selected, choose] = useState(previous?.rows.map((r) => r.size) ?? resume?.sizes ?? []);
   const [piece, switchPiece] = useState(active);
   const [fit, reset] = useState(0);
   const [cursor, page] = useState(0);
   const [shown, toggle] = useState(true);
-  const row = rows.find((v) => v.size === focus),
-    chosen = rows.filter((v) => !v.blocked && selected.includes(v.size));
+  const [allSeams, browse] = useState(false);
+  const baseOnly = focus === review.size;
+  const row = baseOnly ? base : rows.find((v) => v.size === focus),
+    chosen = rows.filter(
+      (v) => !v.blocked && selected.includes(v.size) && (v.change || v.embedded),
+    );
+  const missing = selected.filter((s) => !sizes.includes(s));
   // Freeze the input for this inspection. Ignore late replies after leaving or changing method.
   useEffect(() => {
     let stop = false;
@@ -125,7 +157,16 @@ export function Sizes({
     void (async () => {
       for (const size of sizes) {
         if (stop) return;
-        const result = await inspectGrade(size, state, review, active, load, pins, scale).catch(
+        const result = await inspectGrade(
+          size,
+          state,
+          review,
+          active,
+          load,
+          pins,
+          scale,
+          label,
+        ).catch(
           (e): GradeRow => ({ size, shapes: [], warnings: [], notes: [], blocked: String(e) }),
         );
         if (!stop) set((old) => [...old, result]);
@@ -138,28 +179,34 @@ export function Sizes({
   }, [state.plan, scale]);
   const pick = (which: boolean) => {
     if (scale !== which) {
-      choose([]);
+      browse(false);
       mode(which);
       page(0);
     }
   };
-  const checks = row?.checks ?? [];
+  const checks = (row?.checks ?? []).filter((c) => allSeams || c.issue);
+  const references = allSeams ? [] : row?.references ?? [];
   const messages = [
-    ...checks.map((c) => (c.existing ? 'Existing · ' : '') + c.label),
-    ...(row?.warnings ?? []),
-    ...(row?.notes ?? []),
+    ...references.map((r) => r.label),
+    ...checks.map((c) => (c.issue && c.existing ? 'Existing · ' : '') + c.label),
+    ...(allSeams ? [] : row?.warnings ?? []),
+    ...(allSeams ? [] : row?.notes ?? []),
   ];
-  const check = checks[cursor];
-  const shape = row?.shapes.find((s) => s.id === (check?.pieceId ?? piece)) ?? row?.shapes[0];
+  const check = checks[cursor - references.length];
+  const displayed = check?.pieceId ?? references[cursor]?.pieceId ?? piece;
+  const shape = check?.context ?? row?.shapes.find((s) => s.id === displayed) ?? row?.shapes[0];
   const id = shape?.id ?? active,
     delta = shape && displacement(shape);
-  const ready = !!row && selected.every((s) => chosen.some((v) => v.size === s));
+  const ready =
+    !!row &&
+    rows.length === sizes.length &&
+    selected.every((s) => chosen.some((v) => v.size === s));
   const change = (n: number) => {
-    page((cursor + n + messages.length) % messages.length);
+    page(((cursor < 0 && n < 0 ? 0 : cursor) + n + messages.length) % messages.length);
     reset((f) => f + 1);
   };
   const save = () =>
-    done({ plan: state.plan, rows: chosen, scale, overlay: shown ? row : undefined });
+    done({ plan: state.plan, rows: chosen, scale, overlay: shown && !baseOnly ? row : undefined });
   return (
     <section data-size-canvas='' aria-label='Size range' className='flex min-h-0 flex-1 flex-col'>
       <header className='flex items-center border-b border-borderColor'>
@@ -167,25 +214,43 @@ export function Sizes({
           ← Edit
         </Command>
         <div className='flex min-w-0 flex-1 items-center overflow-x-auto'>
-          <span className='whitespace-nowrap px-2'>Sizes · {review.size}</span>
-          {sizes.map((size) => (
-            <Command
-              key={size}
-              label={'Inspect ' + size}
-              pressed={size === focus}
-              onClick={() => {
-                show(size);
-                toggle(true);
-                page(0);
-                reset((f) => f + 1);
-              }}
-            >
-              <span className='normal-case'>
-                {size}
-                {chosen.some((r) => r.size === size) ? ' ✓' : ''}
-              </span>
-            </Command>
-          ))}
+          {[base.size, ...sizes].map((size) => {
+            const item = size === base.size ? base : rows.find((v) => v.size === size);
+            return (
+              <Command
+                key={size}
+                label={'Inspect ' + size}
+                pressed={size === focus}
+                onClick={() => {
+                  show(size);
+                  browse(false);
+                  toggle(true);
+                  page(0);
+                  reset((f) => f + 1);
+                }}
+              >
+                <span className='normal-case'>
+                  {size}
+                  {selected.includes(size) ? ' ✓' : ''}
+                  <span data-size-status='' className='block text-micro'>
+                    {!item
+                      ? '…'
+                      : item.blocked
+                        ? 'View only'
+                        : item.audit?.findings.length
+                          ? item.audit.findings.length + ' to review'
+                          : item.audit
+                            ? item.audit.total
+                              ? item.audit.unplanned
+                                ? 'No ease plan'
+                                : 'In tolerance'
+                              : 'No seams'
+                            : 'Cut only'}
+                  </span>
+                </span>
+              </Command>
+            );
+          })}
         </div>
         <Command onClick={() => reset((f) => f + 1)}>Fit</Command>
       </header>
@@ -198,7 +263,8 @@ export function Sizes({
                 pressed={id === s.id}
                 onClick={() => {
                   switchPiece(s.id);
-                  page(checks.length);
+                  browse(false);
+                  page(row?.references?.findIndex((r) => r.pieceId === s.id) ?? -1);
                   reset((f) => f + 1);
                 }}
               >
@@ -209,29 +275,50 @@ export function Sizes({
             <span className='px-2'>{label(id)}</span>
           )}
         </div>
-        <Command
-          pressed={shown}
-          onClick={() => toggle(!shown)}
-          label={shown ? 'Hide overlay' : 'Show overlay'}
-        >
-          <span className='flex items-center gap-1 normal-case text-textColor'>
-            <span className='w-4 border-t border-textColor' />
-            {review.size}
-          </span>
-          <span className='flex items-center gap-1 normal-case'>
-            <span className='w-4 border-t border-dashed border-current' />
-            {focus}
-          </span>
-        </Command>
+        {baseOnly ? (
+          <span className='px-2'>Base size</span>
+        ) : (
+          <Command
+            pressed={shown}
+            onClick={() => toggle(!shown)}
+            label={shown ? 'Hide overlay' : 'Show overlay'}
+          >
+            <span className='flex items-center gap-1 normal-case text-textColor'>
+              <span className='w-4 border-t border-textColor' />
+              {review.size}
+            </span>
+            <span className='flex items-center gap-1 normal-case'>
+              <span className='w-4 border-t border-dashed border-current' />
+              {focus}
+            </span>
+          </Command>
+        )}
       </div>
       <div className='flex min-h-0 flex-1' data-desk-panes=''>
-        {canvas({ id, shape: shown ? shape : undefined, size: focus, paths: check?.paths, fit })}
+        {canvas({
+          id,
+          shape: shown ? shape : undefined,
+          size: focus,
+          paths: check?.paths,
+          issue: check?.issue,
+          fit,
+        })}
       </div>
       <div
         data-size-preview={row?.size}
         className='shrink-0 border-t border-borderColor'
         aria-live='polite'
       >
+        {resume && (
+          <div role='status' className='px-2 py-1'>
+            Draft restored · Review sizes before applying
+          </div>
+        )}
+        {missing.length > 0 && (
+          <Command onClick={() => choose(selected.filter((s) => sizes.includes(s)))}>
+            Remove missing sizes · {missing.join(', ')}
+          </Command>
+        )}
         {shape && (
           <div className='flex flex-wrap items-center justify-between gap-1 px-2 py-1'>
             <span>
@@ -240,6 +327,24 @@ export function Sizes({
                 length(shape.before) !== length(shape.after) &&
                 ' → ' + length(shape.after)}
             </span>
+            {row?.audit && (
+              <Command
+                label={allSeams ? 'Review changes' : 'Browse all seams'}
+                disabled={!row.checks?.length || !!row.blocked}
+                pressed={allSeams}
+                onClick={() => {
+                  browse(!allSeams);
+                  page(0);
+                  reset((f) => f + 1);
+                }}
+              >
+                <span data-grade-audit='' className='normal-case'>
+                  {allSeams ? '← Changes' : row.audit.total + ' seams'}
+                  {row.audit.unplanned ? ' · ' + row.audit.unplanned + ' without planned ease' : ''}
+                  {!allSeams && ' →'}
+                </span>
+              </Command>
+            )}
             {delta && <span className='text-highlightColor'>Max move · {mm(delta.value)}</span>}
           </div>
         )}
@@ -252,25 +357,29 @@ export function Sizes({
         ) : (
           !!messages.length && (
             <div className='flex items-center border-t border-borderColor'>
-              {messages.length > 1 && (
+              {(messages.length > 1 || cursor < 0) && (
                 <Command label='Previous check' onClick={() => change(-1)}>
                   ‹
                 </Command>
               )}
               <div className='min-w-0 flex-1 px-2 py-1'>
-                {messages.length > 1 && (
+                {messages.length > 1 && cursor >= 0 && (
                   <span className='text-labelColor'>
                     {cursor + 1}/{messages.length} ·{' '}
                   </span>
                 )}
-                {messages[cursor]}
+                <span
+                  data-grade-references={cursor >= 0 && cursor < references.length ? '' : undefined}
+                >
+                  {cursor < 0 ? label(id) : messages[cursor]}
+                </span>
               </div>
               {check && (
                 <Command label='Edit linked seam' onClick={() => join(check.seam, id)}>
-                  Edit ↗
+                  Edit {review.size} ↗
                 </Command>
               )}
-              {messages.length > 1 && (
+              {(messages.length > 1 || cursor < 0) && (
                 <Command label='Next check' onClick={() => change(1)}>
                   ›
                 </Command>
@@ -279,7 +388,7 @@ export function Sizes({
           )
         )}
       </div>
-      {!!review.changedIds.size && (
+      {transfer && (
         <div className='flex shrink-0 items-center border-t border-borderColor'>
           <Command pressed={!scale} onClick={() => pick(false)}>
             Same mm
@@ -289,7 +398,11 @@ export function Sizes({
           </Command>
           <div className='ml-auto'>
             <Command
-              disabled={!selected.includes(focus) && (!row || !!row.blocked)}
+              disabled={
+                baseOnly ||
+                (!selected.includes(focus) &&
+                  (!row || !!row.blocked || (!row.change && !row.embedded)))
+              }
               pressed={selected.includes(focus)}
               onClick={() =>
                 choose(
@@ -300,7 +413,7 @@ export function Sizes({
               }
             >
               <span className='normal-case'>
-                {selected.includes(focus) ? 'Exclude' : 'Include'} {focus}
+                {baseOnly ? 'Base' : selected.includes(focus) ? 'Exclude' : 'Include'} {focus}
               </span>
             </Command>
           </div>
@@ -310,7 +423,7 @@ export function Sizes({
         <div className='min-w-0 flex-1 overflow-x-auto whitespace-nowrap'>
           Draft · {[review.size, ...selected].join(' + ')}
         </div>
-        <Command onClick={close}>Cancel</Command>
+        <Command onClick={close}>{resume ? 'Only ' + review.size : 'Cancel'}</Command>
         <Command main disabled={!ready} label='On table' onClick={save}>
           Keep
         </Command>

@@ -1,9 +1,11 @@
+import { AtDrawing, AlignIcon } from './canvas-input';
+import { resolveLandmark, waistAnchor, type Landmark } from './desk-landmarks';
 import { cascade } from './studio-solve';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dartPaths } from './darts';
 import { closedDartPreview } from './canvas-display';
 import { shownPrecisionCut } from './precision-pattern-preview';
-import { EmptyCell, Select } from 'ui';
+import { EmptyCell, Select, EnterFullScreenIcon } from 'ui';
 import { dist } from 'lib/grade-map/geom';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import type { ShirtPoint as Point } from './fixture';
@@ -14,7 +16,12 @@ import type { DeskState } from './contour-session';
 import { seamLabel, seamHeadline, namedSeam } from './contour-pair';
 import { seamWithinTolerance, type Tolerance } from './contour-seams';
 import { prepareWalk, alignSeam, initialAlignment, checkEnd } from './desk-align';
-import { describeTrueCurveEnds, type TrueSeamEnd, type TrueTangentMode } from './curve-truing';
+import {
+  inspectTrueCurve,
+  describeTrueCurveEnds,
+  type TrueSeamEnd,
+  type TrueTangentMode,
+} from './curve-truing';
 import {
   matchFold,
   rankCorrections,
@@ -52,7 +59,7 @@ export type FitProps = {
   tolerance: Tolerance;
   message: string;
   close: () => void;
-  keep: (next: DeskState, id: string, seam?: string) => void;
+  keep: (next: DeskState, id: string, seam?: string, route?: string[]) => void;
   canvas: (props: BoardDrawing) => ReactNode;
 };
 const ink = 'var(--color-highlightColor)',
@@ -69,6 +76,7 @@ function safe<T>(fn: () => T) {
 }
 const modes = { Shape: 'Fit', Balance: 'Balance', Join: 'True seam' };
 export function FitBoard({
+  remember,
   cancelFitting,
   state,
   active,
@@ -82,8 +90,11 @@ export function FitBoard({
   close,
   canvas,
   message,
-}: FitProps) {
+}: FitProps & { remember: (task: Task, landmark: Landmark | null) => void }) {
   const original = state.plan.candidate;
+  const phone = useMediaQuery(
+    '(max-width: 37.49rem), (max-height: 31.25rem) and (max-width: 60rem) and (any-pointer: coarse)',
+  );
   const wide = useMediaQuery('(min-width: 52rem), (min-width: 42rem) and (max-height: 31.25rem)');
   const touch = useMediaQuery('(any-pointer: coarse)');
   const [checking, showCheck] = useState(false);
@@ -111,11 +122,16 @@ export function FitBoard({
   const [key, chooseSeam] = useState(selected);
   const seam = seams.find((s) => s.id === key) ?? seams[0];
   const ids = seam ? [seam.sideA.pieceId, seam.sideB.pieceId] : [];
+  const anchors = state.plan.geometry?.fitLandmarks?.filter((a) => a.pieceId === active);
+  const waist = anchors?.find((v) => v.task === 'waist');
+  const waistY = waist && resolveLandmark(original, waist)?.level;
   const [task, chooseTask] = useState<Task>(
     () =>
+      anchors?.at(-1)?.task ??
       (['armhole', 'sleeve', 'shoulder', 'hem'] as Task[]).find((t) =>
         safe(() => landmarks(original, active, t).length),
-      ) ?? 'depth',
+      ) ??
+      'depth',
   );
   const [end, pivot] = useState<TrueSeamEnd>('start');
   const [tangent, fix] = useState<TrueTangentMode>('blend');
@@ -129,7 +145,7 @@ export function FitBoard({
   const [extra, advanced] = useState(false);
   const [who, view] = useState(active);
   const [readout, index] = useState(0);
-  const [level, setLevel] = useState(() => waistLevel(original, active));
+  const [level, setLevel] = useState(() => (waist ? waistY ?? NaN : waistLevel(original, active)));
   const [manual, pick] = useState<string[]>();
   const [preset, choose] = useState(0);
   const [error, warn] = useState('');
@@ -141,16 +157,26 @@ export function FitBoard({
   const [fit, reset] = useState(0);
   const [drag, ghost] = useState<Point>();
   const grip = useRef<{ id: number; start: Point; at: Point } | undefined>(undefined);
-  const keypad = useRef<HTMLDivElement>(null);
+
   const [choice, select] = useState<Choice>();
   const [comparing, setComparing] = useState(false);
   const [options, setOptions] = useState<Partial<Record<Choice, Trial | string>>>({});
   const deg = task === 'shoulder';
   const split = ['sleeve', 'waist', 'chest'].includes(task);
-  const auto = useMemo(
-    () => safe(() => landmarks(original, active, task)) ?? [],
-    [original, active, task],
-  );
+  const saved = anchors?.find((a) => a.task === task);
+  const resolved = useMemo(() => saved && resolveLandmark(original, saved), [original, saved]);
+  const auto = useMemo(() => {
+    if (saved && !resolved) return [];
+    const proposed = safe(() => landmarks(original, active, task)) ?? [];
+    if (!resolved || task === 'waist') return proposed;
+    return [resolved, ...proposed.filter((v) => v.from !== resolved.from || v.to !== resolved.to)];
+  }, [original, active, task, saved, resolved]);
+  const suggested =
+    !original.canonicalShirt &&
+    !original.gradedShirt &&
+    !manual &&
+    !!auto[preset] &&
+    (!resolved || preset !== 0);
   const refs = manual
     ? manual.length === 2
       ? { from: manual[0]!, to: manual[1]! }
@@ -206,7 +232,11 @@ export function FitBoard({
     [relatedSeam, result, compare, state, skipped, tolerance],
   );
   const hints = [
-    ...impacts.map((v) => seamLabel(v.label)),
+    ...impacts.map((v) => {
+      const s = seams.find((s) => s.id === v.id);
+      if (!s || !v.change.row || !v.warning) return seamLabel(v.label);
+      return seamLabel(s.name) + ' · ' + seamHeadline(namedSeam(v.change, name));
+    }),
     ...(info?.checks ?? []),
     ...(info?.measures ?? []),
   ];
@@ -346,6 +376,7 @@ export function FitBoard({
       if (checking) showCheck(false);
       else if (grip.current) resetTouch();
       else if (pad !== undefined) setPad(undefined);
+      else if (comparing) setComparing(false);
       else if (compare) originalOnly(false);
       else if (result || error) clear();
       else return false;
@@ -356,6 +387,17 @@ export function FitBoard({
     };
   });
   const allowDirect = shape && task !== 'chest' && task !== 'waist';
+  const prominent = useMemo(() => {
+    const keys = new Set(auto.flatMap((v) => [v.from, v.to]));
+    return ring.filter((v, i) => {
+      if (keys.has(v.vertexId)) return true;
+      const a = ring[(i + ring.length - 1) % ring.length]!.pointMm,
+        b = ring[(i + 1) % ring.length]!.pointMm,
+        p = v.pointMm;
+      const size = dist(a, p) * dist(b, p);
+      return size > 0 && ((p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)) / size < 0.9;
+    });
+  }, [auto, ring]);
   function tap(p: Point, unit: number) {
     if (!shape || task === 'chest' || grip.current) return;
     if (task === 'waist') {
@@ -364,12 +406,40 @@ export function FitBoard({
       return;
     }
     if (!manual && auto.length) return;
-    const closest = ring.reduce((a, b) => (dist(p, a.pointMm) < dist(p, b.pointMm) ? a : b));
+    const visible = prominent.filter((v) => dist(v.pointMm, p) < (touch ? 9 : 4) * unit);
+    const closest = (visible.length ? visible : ring).reduce((a, b) =>
+      dist(p, a.pointMm) < dist(p, b.pointMm) ? a : b,
+    );
     if (dist(p, closest.pointMm) > 24 * unit) return;
     clear();
+    if (manual?.length === 1 && manual[0] === closest.vertexId) {
+      warn('Choose a different point to move.');
+      return;
+    }
     pick(manual?.length === 1 ? [manual[0]!, closest.vertexId] : [closest.vertexId]);
   }
-  const reading = base ? value(base.value, deg) : '';
+
+  function setReference(remove = false) {
+    try {
+      const anchor = remove
+        ? null
+        : task === 'waist'
+          ? waistAnchor(original, active, level)
+          : refs
+            ? { pieceId: active, task, sewing, from: refs.from, to: refs.to }
+            : undefined;
+      if (anchor === undefined) return;
+      clear();
+      previews.current.clear();
+      remember(task, anchor);
+      choose(0);
+      pick(undefined);
+      if (remove && task === 'waist') setLevel(waistLevel(original, active));
+    } catch (e) {
+      warn(problem(e));
+    }
+  }
+  const selecting = allowDirect && !refs;
   const tip =
     task === 'waist'
       ? 'Tap the waist level · drag to change width'
@@ -378,7 +448,9 @@ export function FitBoard({
         : !refs
           ? manual?.length === 1
             ? 'Tap the point to move'
-            : 'Tap the fixed reference on the outline'
+            : saved && !resolved
+              ? 'Reference missing. Tap the fixed point again.'
+              : 'Tap the fixed reference on the outline'
           : task === 'armhole' && active === 'BP_1'
             ? 'Back below yoke · drag the underarm'
             : task === 'sleeveLength'
@@ -410,7 +482,9 @@ export function FitBoard({
   }
   const instruction = shape
     ? task === 'waist' && !base
-      ? 'Tap a clear level crossing the two sides. Check dart legs.'
+      ? !Number.isFinite(level)
+        ? 'Waist reference lost. Tap the waist level again.'
+        : 'Tap a clear level crossing the two sides. Check dart legs.'
       : task === 'chest' && !base
         ? 'Choose a shirt with a verified placket and side seams.'
         : tip
@@ -447,15 +521,122 @@ export function FitBoard({
     choices.every((k) => options[k]) && see && !seamWithinTolerance(see, tolerance)
       ? rankCorrections(options)[0]
       : undefined;
-  const modeHelp =
-    instruction === 'Within tolerance'
-      ? ''
-      : mode === 'Balance' && shown && seamWithinTolerance(shown, tolerance)
-        ? 'Within tolerance · '
-        : '';
+  const jointSides = useMemo(() => {
+    const currentSeam = candidate.seams.find((v) => v.id === seam?.id);
+    if (!joining?.joint || !currentSeam) return;
+    return safe(() =>
+      inspectTrueCurve(candidate, currentSeam, end, Number(reach.replace(',', '.'))),
+    )?.sides;
+  }, [joining, candidate, seam, end, reach]);
+  const endpoints = useMemo(
+    () =>
+      join && seam
+        ? (['start', 'end'] as const).map((key) => {
+            const point = checkEnd(candidate, seam.id, key)?.sides.find(
+              (side) => side.pieceId === focus,
+            )?.anchor;
+            const label = ends?.[key]?.split(' · ')[0];
+            return { key, point, label };
+          })
+        : [],
+    [join, seam, candidate, focus, ends],
+  );
+  function pickEnd(key: TrueSeamEnd) {
+    if (key !== end) {
+      clear();
+      pivot(key);
+    }
+    setPad(undefined);
+    setOverview(false);
+    showLinked(undefined);
+    resetView();
+  }
+  const endName = (key: TrueSeamEnd) => {
+    const endpoint = endpoints.find((v) => v.key === key);
+    const other = endpoints.find((v) => v.key !== key);
+    if (endpoint?.label && endpoint.label !== other?.label && !endpoint.label.endsWith('of seam'))
+      return endpoint.label;
+    if (endpoint?.point && other?.point) {
+      const dx = endpoint.point.x - other.point.x,
+        dy = endpoint.point.y - other.point.y;
+      return Math.abs(dx) > Math.abs(dy)
+        ? dx < 0
+          ? 'Left end'
+          : 'Right end'
+        : dy < 0
+          ? 'Lower end'
+          : 'Upper end';
+    }
+    return key === 'start' ? 'First end' : 'Other end';
+  };
+  const blends = ['blend', 'keep-a', 'keep-b'] as const;
+  const blendTitle = (i: number) => (i === 0 ? 'Blend both' : 'Fix ' + name(ids[i - 1]!));
+  function setBlend(v: TrueTangentMode) {
+    clear();
+    fix(v);
+  }
+  const follow = impacts[readout] && seams.find((s) => s.id === impacts[readout]?.id);
+  const alignmentButton = join && joining && (
+    <Command
+      pressed={!overview && !relatedSeam}
+      label={overview || relatedSeam ? 'Align seam' : 'Show whole pieces'}
+      onClick={() => {
+        if (relatedSeam) showLinked(undefined);
+        setOverview(!overview && !relatedSeam);
+      }}
+    >
+      <AlignIcon />
+      {overview || relatedSeam ? 'Align' : 'Pieces'}
+    </Command>
+  );
+  const summary = result && (
+    <span data-fit-result='' className='tabular-nums'>
+      {compare ? 'Original · ' : ''}
+      {result.description} {value(result.before, !!result.unit)} →{' '}
+      {value(result.after, !!result.unit)}
+    </span>
+  );
+  const metric = join ? result?.description ?? 'Join angle' : tasks[task];
+  const reading = result?.before ?? (join ? joint?.gapDegrees : base?.value);
+  const angleUnit = result ? !!result.unit : join || deg;
+  const entryMode = absolute ? 'Target' : 'Change';
+  const unitLabel = shape && !extra && deg ? '°' : 'mm';
+  const smoothing = phone ? 'Smooth' : 'Smooth over';
+  const smoothHint =
+    task === 'hem' || task === 'sleeveLength'
+      ? 'The shift fades out above the hem.'
+      : task === 'waist'
+        ? 'Shift fades above and below the waist.'
+        : 'Shift fades out on both sides of the point.';
+  const showTrial = join ? 'Show blend' : 'Show change';
+  const optionBar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = optionBar.current;
+    const paper = row?.closest('[data-fit-work]')?.querySelector('svg[data-desk-piece]');
+    if (!row || !paper) return;
+    function sort() {
+      const centers = ids.map(
+        (id) =>
+          paper
+            ?.querySelector('[data-layout-name="' + CSS.escape(id) + '"]')
+            ?.getBoundingClientRect().x,
+      );
+      if (centers[0] !== undefined && centers[1] !== undefined && row)
+        row.dataset.reversed = String(centers[0] > centers[1]);
+    }
+    sort();
+    const observer = new MutationObserver(sort);
+    observer.observe(paper, {
+      attributes: true,
+      subtree: true,
+      childList: true,
+      attributeFilter: ['transform', 'viewBox'],
+    });
+    return () => observer.disconnect();
+  }, [mode, seam, comparing, checking, linked]);
   const adjustments =
     mode === 'Balance' && link ? (
-      <div data-fit-options=''>
+      <div data-fit-options='' ref={optionBar}>
         {choices.map((c, i) => {
           const item = options[c],
             ok = typeof item === 'object';
@@ -508,6 +689,7 @@ export function FitBoard({
     );
   return (
     <section
+      data-fit-inline=''
       data-fit-board={mode}
       aria-label='Fit pattern'
       className='flex min-h-0 flex-1 flex-col bg-bgColor text-small'
@@ -532,556 +714,752 @@ export function FitBoard({
             Check
           </Command>
         )}
-        <div className='ml-auto'>
-          <Command label='Fit drawing' onClick={resetView}>
-            ⛶
-          </Command>
+
+        <div data-fit-select=''>
+          {shape ? (
+            <Select
+              native
+              className='min-w-0 flex-1 text-small'
+              aria-label='Fitting operation'
+              value={task}
+              onChange={(e) => {
+                clear();
+                resetTouch();
+                chooseTask(e.target.value as Task);
+                if (e.target.value === 'waist')
+                  setLevel(waist ? waistY ?? NaN : waistLevel(original, active));
+                choose(0);
+                pick(undefined);
+                enter('');
+                setAbsolute(false);
+                setPad(undefined);
+                distribute('both');
+                view(active);
+                advanced(false);
+              }}
+            >
+              {(Object.keys(tasks) as Task[]).map((k) => (
+                <option key={k} value={k}>
+                  {tasks[k]}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <Select
+              native
+              aria-label='Sewing seam'
+              className='min-w-0 flex-1 text-small'
+              value={seam?.id ?? ''}
+              onChange={(e) => {
+                clear();
+                resetTouch();
+                if (e.target.value !== seam?.id) setOptions({});
+                chooseSeam(e.target.value);
+                pivot('start');
+                view(active);
+                fix('blend');
+                setPad(undefined);
+              }}
+            >
+              {seams.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {seamLabel(s.name)}
+                </option>
+              ))}
+            </Select>
+          )}
+          {shape && auto.length > 1 && (
+            <Command
+              onClick={() => {
+                clear();
+                choose((preset + 1) % auto.length);
+                pick(undefined);
+              }}
+            >
+              Side {preset + 1}/{auto.length}
+            </Command>
+          )}
+          {allowDirect && (
+            <Command
+              label='Choose reference points'
+              pressed={!!manual}
+              onClick={() => {
+                clear();
+                pick(manual && auto.length ? undefined : []);
+                setPad(undefined);
+              }}
+            >
+              Points
+            </Command>
+          )}
+          {mode === 'Balance' && result && (
+            <Command
+              label='Compare original'
+              pressed={compare}
+              onClick={() => originalOnly(!compare)}
+            >
+              {compare ? 'After' : 'Before'}
+            </Command>
+          )}
         </div>
       </header>
-      <div data-fit-work='' className='flex min-h-0 flex-1'>
-        <div className='flex min-w-0 flex-1 flex-col'>
-          <div className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-1'>
-            {shape ? (
-              <Select
-                native
-                className='min-w-0 flex-1 text-small'
-                aria-label='Fitting operation'
-                value={task}
-                onChange={(e) => {
-                  clear();
-                  resetTouch();
-                  chooseTask(e.target.value as Task);
-                  choose(0);
-                  pick(undefined);
-                  enter('');
-                  setAbsolute(false);
-                  setPad(undefined);
-                  distribute('both');
-                  view(active);
-                  advanced(false);
-                }}
-              >
-                {(Object.keys(tasks) as Task[]).map((k) => (
-                  <option key={k} value={k}>
-                    {tasks[k]}
-                  </option>
-                ))}
-              </Select>
-            ) : (
-              <Select
-                native
-                aria-label='Sewing seam'
-                className='min-w-0 flex-1 text-small'
-                value={seam?.id ?? ''}
-                onChange={(e) => {
-                  clear();
-                  resetTouch();
-                  if (e.target.value !== seam?.id) setOptions({});
-                  chooseSeam(e.target.value);
-                  pivot('start');
-                  view(active);
-                  fix('blend');
-                  setPad(undefined);
-                }}
-              >
-                {seams.map((s) => (
-                  <option value={s.id} key={s.id}>
-                    {seamLabel(s.name)}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {shape && auto.length > 1 && (
-              <Command
-                onClick={() => {
-                  clear();
-                  choose((preset + 1) % auto.length);
-                  pick(undefined);
-                }}
-              >
-                Side {preset + 1}/{auto.length}
-              </Command>
-            )}
-            {allowDirect && (
-              <Command
-                label='Choose reference points'
-                pressed={!!manual}
-                onClick={() => {
-                  clear();
-                  pick(manual && auto.length ? undefined : []);
-                  setPad(undefined);
-                }}
-              >
-                Points
-              </Command>
-            )}
-            {join && joining && (
-              <Command
-                pressed={overview}
-                label='Show whole pieces'
-                onClick={() => setOverview(!overview)}
-              >
-                {overview ? 'Joint' : 'Pieces'}
-              </Command>
-            )}
-            {join && (
-              <Command
-                label='Switch seam end'
-                onClick={() => {
-                  clear();
-                  pivot(end === 'start' ? 'end' : 'start');
-                  resetView();
-                }}
-              >
-                {ends?.[end] ?? end} ⇄
-              </Command>
-            )}
-            {result && (
-              <Command
-                label='Compare original'
-                pressed={compare}
-                onClick={() => originalOnly(!compare)}
-              >
-                {compare ? 'After' : 'Before'}
-              </Command>
-            )}
-          </div>
-          <div className='flex min-h-0 flex-1' data-fit-paper=''>
-            {canvas({
-              id: focus,
-              companions: relatedSeam
-                ? [
-                    ...points,
-                    relatedSeam.sideA.pieceId,
-                    relatedSeam.sideB.pieceId,
-                    ...(relatedSeam.sideATail ?? []).map((v) => v.pieceId),
-                    ...(relatedSeam.sideBTail ?? []).map((v) => v.pieceId),
-                  ]
-                : points,
-              seamId: shape ? undefined : seam?.id,
-              choosePiece: view,
-              canEdit:
-                !result &&
-                (mode === 'Balance' ||
-                  (join && overview) ||
-                  (shape && (task === 'chest' || (allowDirect && !manual && !!auto.length)))),
-              relatedChange,
-              lengths:
-                !shape && shown?.row
-                  ? new Map([
-                      [ids[0]!, mm(shown.row.a)],
-                      [ids[1]!, mm(shown.row.b)],
-                    ])
-                  : undefined,
-              source: original,
-              fixture: candidate,
-              fit,
-              active: true,
-              activate: () => {},
-              interrupt: resetTouch,
-              inspect: [],
-              aligned: overview || relatedSeam ? undefined : joining,
-              change: shown,
-              pick: tap,
-              handles: (unit) => (
-                <g>
-                  {shape && (
-                    <polyline
+      <div
+        data-fit-work=''
+        data-dragging={drag ? '' : undefined}
+        className='relative flex min-h-0 flex-1'
+      >
+        <div className='flex min-h-0 flex-1' data-fit-paper=''>
+          {canvas({
+            id: focus,
+            companions: relatedSeam
+              ? [
+                  ...points,
+                  relatedSeam.sideA.pieceId,
+                  relatedSeam.sideB.pieceId,
+                  ...(relatedSeam.sideATail ?? []).map((v) => v.pieceId),
+                  ...(relatedSeam.sideBTail ?? []).map((v) => v.pieceId),
+                ]
+              : points,
+            seamId: shape ? undefined : seam?.id,
+            choosePiece: view,
+            canEdit:
+              !result &&
+              (mode === 'Balance' ||
+                (join && overview) ||
+                (shape && (task === 'chest' || (allowDirect && !manual && !!auto.length)))),
+            relatedChange,
+            lengths:
+              !shape && shown?.row
+                ? new Map([
+                    [ids[0]!, mm(shown.row.a)],
+                    [ids[1]!, mm(shown.row.b)],
+                  ])
+                : undefined,
+            source: original,
+            fixture: candidate,
+            fit,
+            active: true,
+            activate: () => {},
+            interrupt: resetTouch,
+            inspect: [],
+            aligned: overview || relatedSeam ? undefined : joining,
+            change: shown,
+            pick: tap,
+            handles: (unit) => (
+              <g>
+                {join &&
+                  !overview &&
+                  !relatedSeam &&
+                  joining &&
+                  jointSides?.map((side, i) => (
+                    <g
+                      key={side.pieceId}
                       pointerEvents='none'
-                      points={coords(
-                        material(candidate, focus)
-                          .ring.map((v) => v.pointMm)
-                          .concat([material(candidate, focus).ring[0]!.pointMm]),
+                      transform={
+                        side.pieceId === joining.fixed.id ? undefined : joining.transform.svg
+                      }
+                    >
+                      {tangent !== (i === 0 ? 'keep-a' : 'keep-b') && (
+                        <>
+                          <polyline
+                            data-blend-reach=''
+                            points={coords(side.before)}
+                            fill='none'
+                            stroke={ink}
+                            strokeOpacity={0.18}
+                            strokeWidth={unit * 10}
+                          />
+                          <circle
+                            cx={side.before.at(-1)?.x}
+                            cy={-(side.before.at(-1)?.y ?? 0)}
+                            r={unit * 4}
+                            stroke={ink}
+                            strokeWidth={unit}
+                            fill={paper}
+                          />
+                        </>
                       )}
-                      stroke={ink}
-                      strokeWidth={unit * 1.35}
-                      fill='none'
-                    />
+                    </g>
+                  ))}
+                {join &&
+                  (overview || relatedSeam) &&
+                  endpoints.map(
+                    ({ key, point }) =>
+                      point && (
+                        <g
+                          key={key}
+                          data-endpoint={key}
+                          role='button'
+                          tabIndex={0}
+                          aria-label={'Align at ' + endName(key)}
+                          aria-pressed={end === key}
+                          className='cursor-pointer'
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              pickEnd(key);
+                            }
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            pickEnd(key);
+                          }}
+                        >
+                          <circle cx={point.x} cy={-point.y} r={22 * unit} fill='transparent' />
+                          <circle
+                            cx={point.x}
+                            cy={-point.y}
+                            r={7 * unit}
+                            stroke={ink}
+                            strokeWidth={unit * 2}
+                            fill={end === key ? ink : paper}
+                          />
+                        </g>
+                      ),
                   )}
-                  {shape &&
-                    task === 'waist' &&
-                    candidate.authoredDarts
-                      ?.filter((d) => d.dart.pieceId === focus)
-                      .map((d) => (
-                        <polyline
-                          key={d.dart.id}
-                          fill='none'
-                          pointerEvents='none'
-                          stroke='var(--color-textColor)'
-                          strokeWidth={unit}
-                          points={coords(dartPaths(d))}
-                        />
-                      ))}
-                  {foldOk && (
-                    <polygon
-                      data-folded-cut=''
-                      fill='none'
-                      stroke='var(--color-textColor)'
-                      strokeDasharray={unit * 5}
-                      strokeWidth={unit * 1.5}
-                      points={coords(flat!.outline!)}
-                      pointerEvents='none'
-                    />
-                  )}
-                  {join &&
-                    comb &&
-                    joining?.joint?.sides.map((s) => (
-                      <path
-                        data-curve-comb=''
-                        key={s.pieceId}
-                        pointerEvents='none'
-                        d={combPath(s.before)}
-                        transform={
-                          s.pieceId === joining.fixed.id ? undefined : joining.transform.svg
-                        }
+                {shape && (
+                  <polyline
+                    pointerEvents='none'
+                    points={coords(
+                      material(candidate, focus)
+                        .ring.map((v) => v.pointMm)
+                        .concat([material(candidate, focus).ring[0]!.pointMm]),
+                    )}
+                    stroke={ink}
+                    strokeWidth={unit * 1.35}
+                    fill='none'
+                  />
+                )}
+                {shape &&
+                  task === 'waist' &&
+                  candidate.authoredDarts
+                    ?.filter((d) => d.dart.pieceId === focus)
+                    .map((d) => (
+                      <polyline
+                        key={d.dart.id}
                         fill='none'
-                        stroke={s.pieceId === joining.fixed.id ? 'var(--color-textColor)' : ink}
+                        pointerEvents='none'
+                        stroke='var(--color-textColor)'
                         strokeWidth={unit}
+                        points={coords(dartPaths(d))}
                       />
                     ))}
-                  {shape && firstTap && (
-                    <circle
+                {foldOk && (
+                  <polygon
+                    data-folded-cut=''
+                    fill='none'
+                    stroke='var(--color-textColor)'
+                    strokeDasharray={unit * 5}
+                    strokeWidth={unit * 1.5}
+                    points={coords(flat!.outline!)}
+                    pointerEvents='none'
+                  />
+                )}
+                {join &&
+                  comb &&
+                  joining &&
+                  jointSides?.map((s) => (
+                    <path
+                      data-curve-comb=''
+                      key={s.pieceId}
                       pointerEvents='none'
-                      cx={firstTap.x}
-                      cy={-firstTap.y}
-                      r={unit * 5}
-                      fill={ink}
+                      d={combPath(s.before)}
+                      transform={s.pieceId === joining.fixed.id ? undefined : joining.transform.svg}
+                      fill='none'
+                      stroke={s.pieceId === joining.fixed.id ? 'var(--color-textColor)' : ink}
+                      strokeWidth={unit}
                     />
-                  )}
-                  {shape && span && current && (
-                    <Dimension
-                      unit={unit}
-                      measure={current}
-                      a={span.a}
-                      b={drag ?? span.b}
-                      text={
-                        drag
-                          ? value(base!.value + offset(drag), deg)
-                          : value(
-                              current.spans.length > 1 ? dist(span.a, span.b) : current.value,
-                              deg,
-                            )
-                      }
-                    />
-                  )}
-                  {shape && span && (allowDirect || task === 'waist') && !compare && (
+                  ))}
+                {selecting &&
+                  prominent.map((v) => (
                     <circle
-                      data-fit-grip=''
-                      cx={(drag ?? span.b).x}
-                      cy={-(drag ?? span.b).y}
-                      r={unit * 19}
-                      fill='transparent'
-                      style={{ cursor: 'grab' }}
-                      onPointerDown={(e) => {
-                        if (e.button !== 0 || !e.isPrimary || grip.current) return;
-                        const matrix = e.currentTarget.getScreenCTM();
-                        if (!matrix) return;
-                        const start = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-                          matrix.inverse(),
-                        );
-                        grip.current = {
-                          id: e.pointerId,
-                          start: { x: start.x, y: -start.y },
-                          at: span.b,
-                        };
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                        e.stopPropagation();
-                      }}
-                      onPointerMove={(e) => {
-                        const grab = grip.current,
-                          matrix = e.currentTarget.getScreenCTM();
-                        if (!grab || e.pointerId !== grab.id || !matrix) return;
-                        const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-                          matrix.inverse(),
-                        );
-                        ghost({
-                          x: grab.at.x + (axis === 'y' ? 0 : p.x - grab.start.x),
-                          y: grab.at.y + (axis === 'x' ? 0 : -p.y - grab.start.y),
-                        });
-                      }}
-                      onPointerUp={(e) => {
-                        if (e.pointerId !== grip.current?.id) return;
-                        if (drag && dist(grip.current.at, drag) > unit * 2) {
-                          const next = String(
-                            Number((offset(drag) + (absolute ? base!.value : 0)).toFixed(2)),
-                          );
-                          enter(next);
-                          preview(next);
-                        }
-                        resetTouch();
-                      }}
-                      onPointerCancel={resetTouch}
-                      onLostPointerCapture={resetTouch}
+                      data-fit-station={v.vertexId}
+                      key={v.vertexId}
+                      pointerEvents='none'
+                      cx={v.pointMm.x}
+                      cy={-v.pointMm.y}
+                      r={unit * 2.5}
+                      fill={paper}
+                      stroke={ink}
+                      strokeWidth={unit}
                     />
-                  )}
-                </g>
-              ),
-            })}
-          </div>
-          {mode !== 'Balance' && (
-            <div
-              data-fit-pair={points.length > 1 ? 'both' : undefined}
-              className='flex shrink-0 items-center overflow-x-auto border-t border-borderColor'
-            >
-              {points.length ? (
-                points.map((id) => (
-                  <Command
-                    key={id}
-                    pressed={focus === id}
-                    label={'View ' + name(id)}
-                    onClick={() => {
-                      view(id);
+                  ))}
+                {shape && firstTap && (
+                  <circle
+                    pointerEvents='none'
+                    cx={firstTap.x}
+                    cy={-firstTap.y}
+                    r={unit * 5}
+                    fill={ink}
+                  />
+                )}
+                {shape && span && current && (
+                  <Dimension
+                    unit={unit}
+                    measure={current}
+                    a={span.a}
+                    b={drag ?? span.b}
+                    text={
+                      drag
+                        ? value(base!.value + offset(drag), deg)
+                        : value(
+                            current.spans.length > 1 ? dist(span.a, span.b) : current.value,
+                            deg,
+                          )
+                    }
+                  />
+                )}
+                {shape && span && (allowDirect || task === 'waist') && !compare && (
+                  <circle
+                    data-fit-grip=''
+                    cx={(drag ?? span.b).x}
+                    cy={-(drag ?? span.b).y}
+                    r={unit * 19}
+                    fill='transparent'
+                    style={{ cursor: 'grab' }}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || !e.isPrimary || grip.current) return;
+                      const matrix = e.currentTarget.getScreenCTM();
+                      if (!matrix) return;
+                      const start = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+                        matrix.inverse(),
+                      );
+                      grip.current = {
+                        id: e.pointerId,
+                        start: { x: start.x, y: -start.y },
+                        at: span.b,
+                      };
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      e.stopPropagation();
+                    }}
+                    onPointerMove={(e) => {
+                      const grab = grip.current,
+                        matrix = e.currentTarget.getScreenCTM();
+                      if (!grab || e.pointerId !== grab.id || !matrix) return;
+                      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+                        matrix.inverse(),
+                      );
+                      ghost({
+                        x: grab.at.x + (axis === 'y' ? 0 : p.x - grab.start.x),
+                        y: grab.at.y + (axis === 'x' ? 0 : -p.y - grab.start.y),
+                      });
+                    }}
+                    onPointerUp={(e) => {
+                      if (e.pointerId !== grip.current?.id) return;
+                      if (drag && dist(grip.current.at, drag) > unit * 2) {
+                        const next = String(
+                          Number((offset(drag) + (absolute ? base!.value : 0)).toFixed(2)),
+                        );
+                        enter(next);
+                        preview(next);
+                      }
                       resetTouch();
                     }}
-                  >
-                    <span className='normal-case'>{name(id)}</span>
-                  </Command>
-                ))
-              ) : (
-                <span className='px-2 py-1'>
-                  {name(focus)} · {sewing ? 'Stitch line' : 'Cut line'}
-                </span>
-              )}
-              {shape && base && (
-                <span className='ml-auto whitespace-nowrap px-2 tabular-nums'>
-                  {reading}
-                  {result ? ' → ' + value(result.after, deg) : ''}
-                </span>
-              )}
-              {darts && darts.length > 0 && (
-                <Command pressed={folded} onClick={() => setFolded(!folded)}>
-                  Fold darts
-                </Command>
-              )}
-              {join && result && (
-                <span className='ml-auto whitespace-nowrap px-2'>
-                  {value(result.before, !!result.unit)} → {value(result.after, !!result.unit)}
-                </span>
-              )}
-            </div>
-          )}
+                    onPointerCancel={resetTouch}
+                    onLostPointerCapture={resetTouch}
+                  />
+                )}
+              </g>
+            ),
+          })}
         </div>
-        <div data-fit-pad='' ref={keypad} />
-        <div data-fit-controls='' className='flex shrink-0 flex-col'>
-          <div className='px-2 py-1' role='status'>
-            {modeHelp}
-            {instruction}
-          </div>
-          {!wide && adjustments}
-          {shape &&
-            task === 'waist' &&
-            span &&
-            current &&
-            dist(span.a, span.b) - current.value > 0.01 && (
-              <div className='px-2 py-1'>
-                Dart intake {mm(dist(span.a, span.b) - current.value)} deducted at this level
-              </div>
-            )}
-          {folded && darts && darts.length > 0 && (
-            <div className='px-2 py-1'>
-              {foldOk ? 'Dashed cut · darts closed' : 'Cannot fold all darts here.'}
-            </div>
-          )}
-          {mode === 'Balance' && link && (
-            <>
-              <div
-                data-compare-actions=''
-                className='flex items-center justify-between border-t border-borderColor'
-              >
-                <Command
-                  label='Compare corrections'
-                  pressed={comparing}
-                  disabled={!see?.row}
-                  onClick={() => setComparing(!comparing)}
-                >
-                  {comparing ? 'Hide comparison' : 'Compare fixes'}
-                </Command>
-                <span className='px-2 text-labelColor'>{original.projection.sizeToken} only</span>
-              </div>
-              {comparing && see?.row && (
-                <CorrectionComparison
-                  options={options}
-                  labels={[name(ids[0]!), name(ids[1]!), 'Share']}
-                  choice={choice}
-                  pick={chooseFix}
-                />
-              )}
-              {preferred &&
-                !choice &&
-                !preferred.risk &&
-                !preferred.unverifiedEnds &&
-                !comparing && (
-                  <div className='px-2 py-1 text-labelColor'>
-                    {preferred.newGaps
-                      ? 'Check adjacent seams'
-                      : 'Least impact · ' +
-                        (preferred.choice === 'both'
-                          ? 'Share'
-                          : name(ids[choices.indexOf(preferred.choice)]!))}
-                  </div>
-                )}
-              {result?.correction?.allowanceWarnings.map((label, i) => (
-                <div key={i} className='px-2 py-1 text-error'>
-                  {label}
-                </div>
-              ))}
-              {!!result?.correction?.unverifiedEnds && (
-                <div className='px-2 py-1'>Join angle unavailable · check True seam</div>
-              )}
-              {result?.correction && result.correction.angleIncrease > 0.25 && (
-                <div className='px-2 py-1 text-error'>
-                  Join angle +{value(result.correction.angleIncrease, true)} · check True seam
-                </div>
-              )}
-              {result?.correction &&
-                (result.correction.newGaps > 0 || result.correction.risk > 0) && (
-                  <div className='px-2 py-1 text-error'>
-                    Review {result.correction.newGaps + result.correction.risk} linked changes
-                  </div>
-                )}
-            </>
-          )}
-          {join && link && (
-            <div className='flex overflow-x-auto'>
-              {(['blend', 'keep-a', 'keep-b'] as const).map((v, i) => (
-                <Command
-                  key={v}
-                  pressed={tangent === v}
-                  onClick={() => {
-                    clear();
-                    fix(v);
-                  }}
-                >
-                  {i === 0 ? 'Blend both' : 'Fix ' + name(ids[i - 1]!)}
-                </Command>
-              ))}
-            </div>
-          )}
-          {join && joining?.joint && seam && (
-            <div className='flex items-center overflow-x-auto'>
-              <Command pressed={comb} onClick={() => setComb(!comb)}>
-                Curvature
-              </Command>
-              <Command
-                label='Check folded allowance'
-                onClick={() => {
-                  clear();
-                  setPad(undefined);
-                  try {
-                    show(matchFold(state, seam.id, end, focus));
-                  } catch (e) {
-                    warn(problem(e));
-                  }
+
+        {mode !== 'Balance' && (
+          <div data-fit-actions=''>
+            {phone && points.length ? (
+              <Select
+                native
+                className='text-small'
+                aria-label='View piece'
+                value={focus}
+                onChange={(e) => {
+                  view(e.target.value);
+                  resetTouch();
                 }}
               >
-                Fold corner
+                {points.map((id) => (
+                  <option value={id} key={id}>
+                    {name(id)}
+                  </option>
+                ))}
+              </Select>
+            ) : points.length ? (
+              points.map((id) => (
+                <Command
+                  key={id}
+                  pressed={focus === id}
+                  label={'View ' + name(id)}
+                  onClick={() => {
+                    view(id);
+                    resetTouch();
+                  }}
+                >
+                  <span className='normal-case'>{name(id)}</span>
+                </Command>
+              ))
+            ) : (
+              <span className='px-2 py-1 text-labelColor'>
+                {name(focus)} · {sewing ? 'Stitch line' : 'Cut line'}
+              </span>
+            )}
+            {darts && darts.length > 0 && (
+              <Command pressed={folded} onClick={() => setFolded(!folded)}>
+                Fold darts
               </Command>
+            )}
+            {join &&
+              link &&
+              (phone ? (
+                <Select
+                  native
+                  className='text-small'
+                  aria-label='Adjust join'
+                  value={tangent}
+                  onChange={(e) => setBlend(e.target.value as TrueTangentMode)}
+                >
+                  {blends.map((v, i) => (
+                    <option value={v} key={v}>
+                      {blendTitle(i)}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <div className='flex overflow-x-auto' data-blend-options=''>
+                  {blends.map((v, i) => (
+                    <Command key={v} pressed={tangent === v} onClick={() => setBlend(v)}>
+                      {blendTitle(i)}
+                    </Command>
+                  ))}
+                </div>
+              ))}
+            {shape && split && (
+              <div className='flex overflow-x-auto'>
+                {(['both', 'first', 'second'] as const).map((key, i) => (
+                  <Command
+                    key={key}
+                    pressed={key === share}
+                    onClick={() => {
+                      clear();
+                      distribute(key);
+                    }}
+                  >
+                    {i === 0
+                      ? 'Both'
+                      : task === 'chest'
+                        ? i === 1
+                          ? 'Front'
+                          : 'Back'
+                        : task === 'sleeve'
+                          ? i === 1
+                            ? 'First'
+                            : 'Second'
+                          : i === 1
+                            ? 'Left'
+                            : 'Right'}
+                  </Command>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {mode === 'Balance' && !comparing && adjustments}
+        {((shape && !selecting) || join) && (
+          <AtDrawing
+            kind={join ? 'joint' : 'fit'}
+            target={
+              join
+                ? overview || relatedSeam
+                  ? '[data-endpoint][aria-pressed=true]'
+                  : '[data-joint-guide] circle'
+                : '[data-fit-dimension] circle:last-of-type'
+            }
+            avoid='[data-paper-actions],[data-fit-controls]'
+          >
+            <div data-measure-control=''>
+              <div
+                data-measure-heading=''
+                data-fit-result={result ? '' : undefined}
+                aria-live='polite'
+              >
+                <span>{metric}</span>
+                <span className='tabular-nums'>
+                  {compare && 'Original · '}
+                  {reading === undefined ? <EmptyCell /> : value(reading, angleUnit)}
+                  {result && !compare && (
+                    <span className='text-highlightColor'> → {value(result.after, angleUnit)}</span>
+                  )}
+                </span>
+              </div>
+              <div data-fit-input=''>
+                {shape && !extra && (
+                  <Command
+                    label='Switch change and target'
+                    onClick={() => {
+                      clear();
+                      enter('');
+                      setAbsolute(!absolute);
+                      setPad(undefined);
+                    }}
+                  >
+                    {entryMode}
+                  </Command>
+                )}
+                {join && <span>Blend length</span>}
+                {shape && extra && <span>{smoothing}</span>}
+                <Fields
+                  touch={touch}
+                  items={[
+                    {
+                      label: unitLabel,
+                      unit: unitLabel,
+                      description: join ? 'Blend length' : extra ? 'Smoothing length' : entryMode,
+                      value: join ? reach : extra ? blend : amount,
+                      update: (t) => {
+                        clear();
+                        (join ? length : extra ? influence : enter)(t);
+                      },
+                    },
+                  ]}
+                  pad={pad}
+                  onPad={setPad}
+                  right={side}
+                  flip={() => flip(!side)}
+                  floating
+                />
+                {shape && task !== 'chest' && task !== 'sleeve' && (
+                  <Command
+                    label={extra ? 'Edit ' + entryMode.toLowerCase() : 'Edit smoothing length'}
+                    onClick={() => {
+                      advanced(!extra);
+                      setPad(undefined);
+                    }}
+                  >
+                    {extra ? entryMode : smoothing}
+                    {extra
+                      ? amount && ' ' + amount + (deg ? '°' : ' mm')
+                      : blend && ' ' + blend + ' mm'}
+                  </Command>
+                )}
+
+                {result ? (
+                  <Command onClick={() => originalOnly(!compare)}>
+                    {compare ? showTrial : phone ? 'Original' : 'Show original'}
+                  </Command>
+                ) : (
+                  <Command
+                    disabled={shape ? !base || !amount : !joint || !joining}
+                    onClick={() => preview()}
+                  >
+                    {showTrial}
+                  </Command>
+                )}
+              </div>
+              {shape && extra && <span data-smoothing-hint=''>{smoothHint}</span>}
+              {shape &&
+                !result &&
+                !extra &&
+                base &&
+                task !== 'chest' &&
+                state.plan.geometry &&
+                (manual ||
+                  suggested ||
+                  (task === 'waist' && level !== waistY) ||
+                  (saved && resolved && preset === 0)) && (
+                  <div
+                    data-fit-reference=''
+                    className='flex items-center justify-between border-t border-borderColor'
+                  >
+                    {manual || suggested || (task === 'waist' && level !== waistY) ? (
+                      <>
+                        <span>
+                          {suggested
+                            ? 'Suggested points'
+                            : task === 'waist'
+                              ? 'Waist level'
+                              : 'Selected points'}
+                        </span>
+                        <Command label='Save fit reference' onClick={() => setReference()}>
+                          {suggested ? 'Confirm points' : 'Remember'}
+                        </Command>
+                      </>
+                    ) : saved && resolved && preset === 0 ? (
+                      <>
+                        <span>Saved reference</span>
+                        <Command label='Remove fit reference' onClick={() => setReference(true)}>
+                          Forget
+                        </Command>
+                      </>
+                    ) : null}
+                  </div>
+                )}
             </div>
-          )}
-          {shape && split && (
-            <div className='flex overflow-x-auto'>
-              {(['both', 'first', 'second'] as const).map((key, i) => (
+          </AtDrawing>
+        )}
+        <div data-paper-tools=''>
+          <div data-paper-actions=''>
+            <Command label='Fit drawing' onClick={resetView}>
+              <EnterFullScreenIcon />
+            </Command>
+            {alignmentButton}
+            {join &&
+              endpoints.map(({ key }) => (
                 <Command
                   key={key}
-                  pressed={key === share}
-                  onClick={() => {
-                    clear();
-                    distribute(key);
-                  }}
+                  label={'Join at ' + endName(key)}
+                  pressed={key === end}
+                  onClick={() => pickEnd(key)}
                 >
-                  {i === 0
-                    ? 'Both'
-                    : task === 'chest'
-                      ? i === 1
-                        ? 'Front'
-                        : 'Back'
-                      : task === 'sleeve'
-                        ? i === 1
-                          ? 'First'
-                          : 'Second'
-                        : i === 1
-                          ? 'Left'
-                          : 'Right'}
+                  <span aria-hidden='true'>{key === end ? '●' : '○'}</span>
+                  {endName(key)}
                 </Command>
               ))}
-            </div>
-          )}
-          {(shape || join) && (
-            <div data-fit-input='' className='flex items-center gap-1 px-1'>
-              {shape && !extra && (
+            {join && joining?.joint && seam && (
+              <div className='flex items-center overflow-x-auto'>
+                <Command pressed={comb} onClick={() => setComb(!comb)}>
+                  Curvature
+                </Command>
                 <Command
-                  label='Switch change and target'
-                  pressed={absolute}
+                  label='Check folded allowance'
                   onClick={() => {
                     clear();
-                    enter('');
-                    setAbsolute(!absolute);
                     setPad(undefined);
+                    try {
+                      show(matchFold(state, seam.id, end, focus));
+                    } catch (e) {
+                      warn(problem(e));
+                    }
                   }}
                 >
-                  {absolute ? 'Target' : 'Change'}
-                </Command>
-              )}
-              <Fields
-                touch={touch}
-                items={[
-                  {
-                    label: shape && !extra ? (deg ? '°' : 'mm') : 'mm',
-                    unit: shape && !extra && deg ? '°' : 'mm',
-                    description:
-                      shape && !extra ? (absolute ? 'Target' : 'Change') : 'Blend distance',
-                    value: join ? reach : extra ? blend : amount,
-                    update: (t) => {
-                      clear();
-                      (join ? length : extra ? influence : enter)(t);
-                    },
-                  },
-                ]}
-                pad={pad}
-                onPad={setPad}
-                right={side}
-                flip={() => flip(!side)}
-                keypadHost={keypad.current}
-              />
-              {shape && task !== 'chest' && task !== 'sleeve' && (
-                <Command
-                  label='Switch change and reach'
-                  pressed={extra}
-                  onClick={() => {
-                    advanced(!extra);
-                    setPad(undefined);
-                  }}
-                >
-                  {extra ? (absolute ? 'Target ' : 'Change ') + (amount || '—') : 'Reach ' + blend}
-                </Command>
-              )}
-              {join && <span className='text-labelColor'>Blend length</span>}
-              <div className='ml-auto'>
-                <Command
-                  label='Preview fitting'
-                  disabled={shape ? !base || !amount : !joint || !joining}
-                  onClick={() => preview()}
-                >
-                  Preview
+                  Fold corner
                 </Command>
               </div>
-            </div>
-          )}
-          {(error || message) && (
-            <div className='px-2 py-1 text-error' role='alert'>
-              {error || message}
-            </div>
-          )}
-          {result && (
-            <div
-              className='flex items-center justify-between border-t border-borderColor'
-              data-fit-result=''
-            >
-              <span className='px-2 py-1 text-highlightColor'>
-                {compare ? 'Original · ' : ''}
-                {result.description} {value(result.before, !!result.unit)} →{' '}
-                {value(result.after, !!result.unit)}
-              </span>
+            )}
+          </div>
+          <div data-fit-controls=''>
+            {((!seam && !shape) ||
+              (shape && !base) ||
+              (join && !joint) ||
+              (mode === 'Balance' && !see?.row)) && (
+              <div className='px-2 py-1' role='status'>
+                {instruction}
+              </div>
+            )}
+            {shape &&
+              task === 'waist' &&
+              span &&
+              current &&
+              dist(span.a, span.b) - current.value > 0.01 && (
+                <div className='px-2 py-1'>
+                  Dart intake {mm(dist(span.a, span.b) - current.value)} deducted at this level
+                </div>
+              )}
+            {folded && darts && darts.length > 0 && (
+              <div className='px-2 py-1'>
+                {foldOk ? 'Dashed cut · darts closed' : 'Cannot fold all darts here.'}
+              </div>
+            )}
+            {mode === 'Balance' && link && (
+              <>
+                <div
+                  data-compare-actions=''
+                  className='flex items-center justify-between border-t border-borderColor'
+                >
+                  <Command
+                    label='Compare corrections'
+                    pressed={comparing}
+                    disabled={!see?.row}
+                    onClick={() => setComparing(!comparing)}
+                  >
+                    {comparing ? 'hide comparison' : 'compare fixes'}
+                  </Command>
+                  {shown?.row && (
+                    <span role='status' className='pr-2 text-labelColor'>
+                      {original.projection.sizeToken} ·{' '}
+                      {seamWithinTolerance(shown, tolerance) ? 'Within' : 'Outside'} ±
+                      {tolerance.limit} {tolerance.unit}
+                    </span>
+                  )}
+                </div>
+                {comparing && see?.row && (
+                  <CorrectionComparison
+                    options={options}
+                    labels={[name(ids[0]!), name(ids[1]!), 'Share']}
+                    choice={choice}
+                    pick={chooseFix}
+                  />
+                )}
+                {preferred &&
+                  !choice &&
+                  !preferred.risk &&
+                  !preferred.unverifiedEnds &&
+                  !comparing && (
+                    <div className='px-2 py-1 text-labelColor'>
+                      {preferred.newGaps
+                        ? 'Check adjacent seams'
+                        : 'Least impact · ' +
+                          (preferred.choice === 'both'
+                            ? 'Share'
+                            : name(ids[choices.indexOf(preferred.choice)]!))}
+                    </div>
+                  )}
+                {result?.correction?.allowanceWarnings.map((label, i) => (
+                  <div key={i} className='px-2 py-1 text-error'>
+                    {label}
+                  </div>
+                ))}
+                {!!result?.correction?.unverifiedEnds && (
+                  <div className='px-2 py-1'>Join angle unavailable · check True seam</div>
+                )}
+                {result?.correction && result.correction.angleIncrease > 0.25 && (
+                  <div className='px-2 py-1 text-error'>
+                    Join angle +{value(result.correction.angleIncrease, true)} · check True seam
+                  </div>
+                )}
+                {result?.correction &&
+                  (result.correction.newGaps > 0 || result.correction.risk > 0) && (
+                    <div className='px-2 py-1 text-error'>
+                      Review {result.correction.newGaps + result.correction.risk} linked changes
+                    </div>
+                  )}
+              </>
+            )}
+            {(error || message) && (
+              <div className='px-2 py-1 text-error' role='alert'>
+                {error || message}
+              </div>
+            )}
+          </div>
+          {(result || chain) && (
+            <div data-fit-consequences=''>
+              {mode === 'Balance' && summary}
+              {result &&
+                hints.map((hint, i) => {
+                  if (i !== readout) return null;
+                  const related = impacts[i];
+                  const follow = related && seams.find((s) => s.id === related.id);
+                  return (
+                    <div
+                      key={i}
+                      data-fit-impact=''
+                      className='flex items-center justify-between border-t border-borderColor px-1'
+                    >
+                      {follow && !compare ? (
+                        <Command
+                          label={'Show linked seam ' + seamLabel(follow.name)}
+                          pressed={linked === follow.id}
+                          onClick={() => showLinked(linked === follow.id ? undefined : follow.id)}
+                        >
+                          <span className={related?.warning ? 'text-error' : undefined}>
+                            {linked === follow.id ? '− ' : '+ '}
+                            {hint}
+                          </span>
+                        </Command>
+                      ) : (
+                        <span className={related?.warning ? 'text-error' : undefined}>{hint}</span>
+                      )}
+                    </div>
+                  );
+                })}
               {hints.length > 1 && (
                 <Command
                   label='Next consequence'
@@ -1093,88 +1471,45 @@ export function FitBoard({
                   {readout + 1}/{hints.length} →
                 </Command>
               )}
-            </div>
-          )}
-          {result && !compare && (chain || impacts.some((i) => i.worsened)) && (
-            <div
-              data-fit-linked=''
-              className='flex items-center overflow-x-auto border-t border-borderColor'
-            >
-              <Command
-                label='Preview linked fixes'
-                onClick={() => {
-                  warn('');
-                  index(0);
-                  showLinked(undefined);
-                  if (chain) {
-                    show(chain.prior);
-                    restore(undefined);
-                    return;
-                  }
-                  try {
-                    const group = cascade(
-                      state,
-                      result.next,
-                      focus,
-                      skipped,
-                      tolerance,
-                      result.seam,
-                    );
-                    restore({ prior: result, labels: group.changes });
-                    show({ ...result, next: group.next });
-                  } catch (e) {
-                    warn(problem(e));
-                  }
-                }}
-              >
-                {chain ? 'Undo linked fixes' : 'Preview linked fixes'}
-              </Command>
-              {chain && <span className='whitespace-nowrap'>{chain.labels.join(' · ')}</span>}
-            </div>
-          )}
-          {result &&
-            hints.map((hint, i) => {
-              if (i !== readout) return null;
-              const related = impacts[i];
-              const follow = related && seams.find((s) => s.id === related.id);
-              return (
+              {result && !compare && (chain || impacts.some((i) => i.worsened)) && (
                 <div
-                  key={i}
-                  data-fit-impact=''
-                  className='flex items-center justify-between border-t border-borderColor px-1'
+                  data-fit-linked=''
+                  className='flex items-center overflow-x-auto border-t border-borderColor'
                 >
-                  {follow && !compare ? (
-                    <Command
-                      label={'Show linked seam ' + seamLabel(follow.name)}
-                      pressed={linked === follow.id}
-                      onClick={() => showLinked(linked === follow.id ? undefined : follow.id)}
-                    >
-                      <span className={related?.warning ? 'text-error' : undefined}>
-                        {linked === follow.id ? '− ' : '+ '}
-                        {hint}
-                      </span>
-                    </Command>
-                  ) : (
-                    <span className={related?.warning ? 'text-error' : undefined}>{hint}</span>
-                  )}
-                  {follow && !compare && follow.id !== result.seam && (
-                    <Command
-                      label={wide ? 'Keep & check ' + seamLabel(follow.name) : undefined}
-                      onClick={() =>
-                        keep(
-                          result.next,
-                          [follow.sideA, follow.sideB].find((s) => s.pieceId === focus)?.pieceId ??
-                            follow.sideA.pieceId,
-                          follow.id,
-                        )
+                  <Command
+                    label='Preview linked fixes'
+                    onClick={() => {
+                      warn('');
+                      index(0);
+                      showLinked(undefined);
+                      if (chain) {
+                        show(chain.prior);
+                        restore(undefined);
+                        return;
                       }
-                    >
-                      Keep &amp; check
-                    </Command>
-                  )}
+                      try {
+                        const group = cascade(
+                          state,
+                          result.next,
+                          focus,
+                          skipped,
+                          tolerance,
+                          result.seam,
+                        );
+                        restore({ prior: result, labels: group.changes });
+                        show({ ...result, next: group.next });
+                      } catch (e) {
+                        warn(problem(e));
+                      }
+                    }}
+                  >
+                    {chain ? 'Undo linked fixes' : phone ? 'Fix preview' : 'Preview linked fixes'}
+                  </Command>
+                  {chain && <span className='whitespace-nowrap'>{chain.labels.join(' · ')}</span>}
                 </div>
-              );
-            })}
+              )}
+            </div>
+          )}
         </div>
       </div>
       <footer className='flex shrink-0 items-center border-t border-borderColor'>
@@ -1182,8 +1517,23 @@ export function FitBoard({
         {!shape && seam && !result && (
           <Command onClick={() => keep(state, focus, seam.id)}>Edit together</Command>
         )}
-        {wide && adjustments}
-        <div className='ml-auto'>
+        <div className='ml-auto flex items-center gap-1'>
+          {' '}
+          {result && follow && !compare && follow.id !== result.seam && (
+            <Command
+              label={wide ? 'Keep & check ' + seamLabel(follow.name) : undefined}
+              onClick={() =>
+                keep(
+                  result.next,
+                  [follow.sideA, follow.sideB].find((s) => s.pieceId === focus)?.pieceId ??
+                    follow.sideA.pieceId,
+                  follow.id,
+                )
+              }
+            >
+              keep &amp; check
+            </Command>
+          )}
           <Command
             label='Keep fitting'
             main

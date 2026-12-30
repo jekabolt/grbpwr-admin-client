@@ -8,11 +8,16 @@ import { ArchiveOutlines, previewOnly, type ArchivePreview } from './archive-pre
 import { reuseSeams } from './reuse-seams';
 import { importReview } from './import-review';
 import { ZodError } from 'zod';
-import { reverseGrade } from './contour-storage';
+import { recoverRange, reverseGrade } from './contour-storage';
 import { v4 as uuidv4 } from 'uuid';
+import { captureRange } from './grading/range-storage';
+import { captureGradeSource } from './grading/source-guard';
+import { GradeBackups, GradeRecovery, useGradeBackup } from './grading/recovery';
+import { parameters as curveParameters } from './contour-cubic';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { wsLocal } from 'lib/workspace/storage';
 import { useSnackBarStore } from 'lib/stores/store';
+import { patternStep, placementKey } from './linked-storage';
 import {
   FinishNumberSetting,
   FinishSettingsDialog,
@@ -59,11 +64,13 @@ import {
 } from 'ui';
 import { BezierCurveIcon } from 'components/managers/lekalo/vendor/ui/icons/bezier-curve';
 
-import type {
-  common_BodyMeasurementName,
-  common_Model,
-  PatternProject,
-} from 'api/proto-http/admin';
+import type { PatternProject } from 'api/proto-http/admin';
+import {
+  localFitProfile as model,
+  localFitMeasurements as measurements,
+  poseKey,
+  restoreMannequinPose,
+} from './fit-profile';
 import { adminService } from 'api/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -111,7 +118,6 @@ import type {
 } from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
 import {
   encodeModelMannequinPoseDocumentV2,
-  parseModelMannequinPoseDocumentV2,
   type ModelMannequinPoseDocumentV2,
 } from 'lib/cloth/body/model-mannequin-pose-document-v2';
 import {
@@ -141,8 +147,6 @@ import {
   captureSizeRange,
   installArchiveEntries,
   activeSizeEntries,
-  placementKey as storageKey,
-  placementModel,
   colorwaysStorageKey,
 } from './grading/size-archive';
 import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
@@ -202,11 +206,12 @@ import { ShirtPieceHandles } from './contour-editor';
 import type { ContourPlan, Proposal } from './contour-review';
 import type { Repair } from './contour-seams';
 import { materialMotion, motionPoints, stitchPiece, stitchStations } from './contour-stitch';
+import {shapeStations} from './hand-geometry';
+import {assertRules} from './desk-rules';
 import { appendContourMove, contourMove } from './contour-geometry';
 import { allowanceProfileSchema } from './seam-allowance';
 import { contourDependencies } from './contour-dependencies';
-import { assertRules } from './desk-rules';
-import { contourWriter, type RangeChange } from './contour-storage';
+import { contourBackup, contourWriter, type RangeChange } from './contour-storage';
 import { insertContourStations, removeContourInsertion } from './contour-insert';
 import {
   authoredPrecisionDivision,
@@ -235,6 +240,8 @@ import {
 } from './shoulder-balance';
 import { useShoulderBalanceTool, type ShoulderBalanceDraft } from './shoulder-balance-tool';
 import { chestPomId, planChestWidth, readShirtChest } from './chest-adjustment';
+import { chestDrawing } from './grading/chest-drawing';
+import { blockedChestShare, chestProtection, chestShares, chestWidths, verifyChestWidths } from './grading/chest-review';
 import { ChestAdjustmentOverlay, ChestAdjustmentPanel } from './chest-adjustment-panel';
 import {
   collarLeafId,
@@ -277,6 +284,7 @@ import { ShirtGraphicPlacement } from './graphic-placement';
 import { useCanvasSpecs, type CanvasSpecMode } from './canvas-specs';
 import {
   fitPatternImportDxfPhaseECadTablePieceBoundsV1,
+  displayedPatternImportDxfPhaseECadTablePieceBoundsV1,
   patternImportDxfPhaseECadTablePieceKeyV1,
   selectPatternImportDxfPhaseECadTablePiecesV1,
   cadTablePieceRigidTransformV1,
@@ -285,6 +293,7 @@ import {
   hasSheetSelectionModifier,
   inside,
   ptsAttr,
+  sheetCameraBounds,
   type SheetKeyboardView,
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { ShirtSewingEditor, type SewingMode } from './sewing-editor';
@@ -597,9 +606,12 @@ import {
   type SnapPointer,
 } from './drawing-snap';
 import { ShirtMarkOverlay, ShirtPatternMarkEditor } from './pattern-mark-editor';
+import { prepareDrawingEdit } from './linked-drawing';
+import type { PairOrigins } from './internal-pairs';
+import { useStationTable } from './station-table';
 import {
   applyShirtDrawnMarks,
-  canLinkPatternMark,
+  canPositionMark,
   constructionMarkModes,
   internalMarkModes,
   maximumPatternMarkPoints,
@@ -658,6 +670,7 @@ import {
   continuesPatternProject,
   readActivePatternSource,
   readDraftProjects,
+  rememberDraft,
   writeActivePatternSource,
   type ActivePatternSource,
 } from './source-storage';
@@ -666,7 +679,6 @@ import {
   readShirtDraftProject,
   type ShirtDraftProject,
 } from './draft-project';
-import {shapeStations} from './hand-geometry';
 import {HandGuide} from './hand-guide';
 import { useDrawPatternOutline } from './draw-outline';
 import {
@@ -778,6 +790,10 @@ import {
 } from './fasteners';
 import { neighboringButtonSpacing, prepareFastenerSlide } from './fastener-slide';
 import { readShirtPatternSource, type PatternSourceFiles } from './pattern-source';
+import { gradingBaseFor, localFittingCuts, projectFittingGrade, readDeskPattern } from './grading/fitting';
+import { sizeOffsetProject } from './grading/offset-project';
+import type { BeginOffset } from './grading/seam-offset';
+import { fittingIssue, type FitEntry, type FitFocus, type CompareGrading } from './grading/comparison';
 import { ShirtMannequinSilhouette } from './mannequin-silhouette';
 import { assertInternalGeometry, useInternalDrawing } from './internal-drawing';
 import { validateInternal } from './internal-model';
@@ -830,6 +846,23 @@ import {
   type CurveEnd,
 } from './canvas-curves';
 import { GradeCanvasHandles, ShirtGradeFields, type GradeTarget } from './grade-fields';
+import { GradeStudio, GradeStudioIcon } from './grading/studio';
+import { contourRuleLabels, resolveContourPoint, type GradeContourView } from './grading/contour-jump';
+import type { ContourRuler, RulerReading } from './grading/contour-ruler';
+import { measuredNotch, prepareRulerNotch } from './grading/ruler-notch';
+import { moveMeasuredNotch } from './grading/measured-notch';
+import { keepContourNotches, keepGradedNotches, keepGradedLines } from './grading/measured-rules';
+import { assertContourPreview, saveContourChange } from './grading/contour-change';
+import { workingAllowance } from './grading/contour-allowance';
+import { readPieceGrading } from './grading/operations';
+import { preserveGradeDrawing, reviewGradeDrawing } from './grading/internal-frame';
+import { placeDrawing } from './grading/edge-position';
+import { deskGrades, type GradeSelection, type GradeStyle } from './grading/view';
+import { GradeDestination, GradeOverlay, PieceContext } from './grading/drawing';
+import { otherHalf } from './grading/layers';
+import { applyGradeOverlays } from './grading/document';
+import { checkChangedHardwareCuts } from './grading/hardware';
+import { checkGradeDependencies } from './grading/inheritance';
 import {
   GradeLengthCanvasValue,
   GradeLengthIcon,
@@ -837,6 +870,10 @@ import {
   type GradeLengthDisplay,
 } from './grade-length-panel';
 import { SizeRangePanel, type SizeRangeChange, type SizeRangeRow } from './size-range-panel';
+import { HistoryExchange } from './grading/history-exchange';
+import { collectSizeRange } from './grading/grade-archive';
+import { FitHistory } from './grading/fit-history';
+import { chestFit } from './grading/chest-fit';
 import { SizeRangeCompare } from './size-range-compare';
 import {
   checkShirtSize,
@@ -874,6 +911,7 @@ import {
   editWorkspaceOutline,
   editWorkspaceCurve,
   readWorkspacePattern,
+  workspacePatternSchema,
   replaceWorkspaceArc,
   sampleWorkspaceCubic,
   workspaceCutPiece,
@@ -899,35 +937,6 @@ import { tableStitches } from './sheet-stitch-preview';
 import { checkedSeamBounds, useCheckLengthTable } from './seam-check-focus';
 import '../../../global.css';
 import './canvas-seam-style.css';
-
-const measurements = (
-  [
-    ['BODY_MEASUREMENT_NAME_HEIGHT', 1720],
-    ['BODY_MEASUREMENT_NAME_ACROSS_SHOULDER', 422],
-    ['BODY_MEASUREMENT_NAME_CHEST', 936],
-    ['BODY_MEASUREMENT_NAME_WAIST', 778],
-    ['BODY_MEASUREMENT_NAME_HIP', 958],
-    ['BODY_MEASUREMENT_NAME_SLEEVE_LENGTH', 595],
-    ['BODY_MEASUREMENT_NAME_INSEAM', 786],
-  ] satisfies readonly (readonly [common_BodyMeasurementName, number])[]
-).map(([name, valueMm]) => ({ name, valueMm, metadata: undefined }));
-
-const model: common_Model = {
-  ...placementModel,
-  createdAt: placementModel.updatedAt,
-  thumbnail: undefined,
-  media: [],
-  model: {
-    name: 'Lekalo · M',
-    comment: 'Local measurement profile',
-    gender: 'GENDER_ENUM_MALE',
-    bodyMeasurementSchemaVersion: 1,
-    measurements,
-    defaultSizeIds: [],
-    thumbnailId: undefined,
-    mediaIds: [],
-  },
-};
 
 const unsized: MannequinSizes = {};
 
@@ -1017,6 +1026,22 @@ function fittingGeometry(pieces: ShirtFixture['pieces']): SavedGenericObservedSo
   };
 }
 
+// A local dart edit must not acknowledge an unrelated remote change to the
+// outline. Keep the disk version of each record with its own in-memory value.
+function useGradeRecord(key: string, value: unknown, source: ShirtFixture) {
+  return useMemo(() => {
+    try {
+      return [key, wsLocal.getItem(key)] as const;
+    } catch {
+      return;
+    }
+  }, [key, value, source]);
+}
+
+function storageKey(fixture: ShirtFixture) {
+  return placementKey(shirtWorkspaceIdentity(fixture));
+}
+
 function restore(fixture: ShirtFixture): readonly ShirtPlacement[] {
   const initial = initialShirtPlacements(fixture);
   try {
@@ -1049,15 +1074,6 @@ const fittingEngineItems = Object.entries(SHIRT_FITTING_ENGINES).map(([value, { 
   label,
   disabled: value === 'seamstress',
 }));
-const poseKey = (modelId: number) => `lekalo:shirt-mannequin-pose:${modelId}`;
-function restoreMannequinPose(modelId: number) {
-  try {
-    const saved = wsLocal.getItem(poseKey(modelId));
-    return saved ? parseModelMannequinPoseDocumentV2(saved) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 const fittingCameraPresets = new Map<string, MeasurementSurfaceViewPreset>([
   ['2', 'front'],
   ['3', 'left-front'],
@@ -1537,7 +1553,7 @@ function ShirtWorkbench({
   );
   const [sizeRangeOpen, setSizeRangeOpen] = useState(false);
   const [sizeRangeSources, setSizeRangeSources] = useState(() => new Map<string, ShirtFixture>());
-  const [sizeRangeInitial, setSizeRangeInitial] = useState<{ delta: number; frontShare: number }>();
+  const [sizeRangeInitial, setSizeRangeInitial] = useState<{ delta: number; frontShare: number; only?: string; origin?: string }>();
   const [sizeRangeEdits, setSizeRangeEdits] = useState<ShirtSizeRangeEdits>(() =>
     readSizeRangeEdits(initialFixture),
   );
@@ -1546,14 +1562,24 @@ function ShirtWorkbench({
   const [sizeRangePreview, setSizeRangePreview] = useState<{
     source: ShirtFixture;
     base?: ReturnType<typeof prepareChestChange>;
-    rows: readonly { size: string; fixture: ShirtFixture }[];
-    updates: readonly (readonly [string, unknown])[];
+    rows: readonly { size: string; fixture: ShirtFixture; geometry?: WorkspacePatternGeometry }[];
+    write: (forward: boolean) => void;
+    check: () => void;
     saved: ShirtSizeRangeEdits;
-    poms: readonly ShirtPom[];
+    poms?: readonly ShirtPom[];
   }>();
   const [sizeRangeError, setSizeRangeError] = useState<string>();
+  const fitHistory = useMemo(() => new FitHistory(sourceFixture), [sourceFixture]);
+  const draftHistory = useMemo(() => new FitHistory(), [sizeRangePreview]);
   const [sizeRangeFits, setSizeRangeFits] =
-    useState<readonly { size: string; fixture: ShirtFixture }[]>();
+    useState<{
+      sizes: FitEntry[];
+      owner: ShirtFixture;
+      focus?: FitFocus;
+      preview?: typeof sizeRangePreview;
+      poms?: readonly ShirtPom[];
+      previousView?: PatternImportDxfPhaseECadWorkbenchViewModeV1;
+    }>();
   const sizeRangeButton = useRef<HTMLButtonElement>(null);
   const sizeRangePreviousView = useRef<PatternImportDxfPhaseECadWorkbenchViewModeV1 | undefined>(
     undefined,
@@ -1570,6 +1596,22 @@ function ShirtWorkbench({
       new Map([...sizeRangeSources].map(([size, raw]) => [size, readShirtSizeState(raw)] as const)),
     [sizeRangeSources, sizeRangeEdits],
   );
+  // Capture storage together with the drawings, not at the later Apply click.
+  const rangeVersion = useMemo(() => {
+    if (!sizeRangeOpen) return;
+    try {
+      return captureRange(
+        { identity: shirtWorkspaceIdentity(sourceFixture), size: sourceFixture.projection.sizeToken },
+        [...sizeRangeDocuments].flatMap(([size, doc]) =>
+          sizeRangeInitial?.only && sizeRangeInitial.only !== size
+            ? []
+            : [{ identity: shirtWorkspaceIdentity(doc.raw), size }],
+        ),
+      );
+    } catch {
+      return;
+    }
+  }, [sourceFixture, sizeRangeOpen, sizeRangeDocuments, sizeRangeInitial?.only]);
   const gradeSizeViews = useMemo(
     () => new Map([...sizeRangeDocuments].map(([size, state]) => [size, state.fixture] as const)),
     [sizeRangeDocuments],
@@ -1728,7 +1770,8 @@ function ShirtWorkbench({
   });
   const [finishMessage, setFinishMessage] = useState('');
   const [finishError, setFinishError] = useState(false);
-  const [gradeSelection, setGradeSelection] = useState<readonly string[] | null>([]);
+  const [gradeSelection, setGradeSelection] = useState<GradeSelection>(undefined);
+  const [gradeStyles, setGradeStyles] = useState(new Map<string, GradeStyle>());
   const allowanceButton = useRef<HTMLButtonElement>(null);
   const [allowanceTool, setAllowanceTool] = useState<{
     pieceId?: string;
@@ -1739,6 +1782,17 @@ function ShirtWorkbench({
   const [allowanceDraft, setAllowanceDraft] = useState<AllowanceProfile>();
   const [allowanceMessage, setAllowanceMessage] = useState<string>();
   const [gradeLengthsOpen, setGradeLengthsOpen] = useState(false);
+  const [gradePiece, setGradePiece] = useState<string>();
+  const [gradeHistoryError, setGradeHistoryError] = useState('');
+  const [gradeReturn, setGradeReturn] = useState<{ id: string; size: string; point?: string; view?: GradeContourView }>();
+  const [contourOrigin, setContourOrigin] = useState<ReturnType<typeof resolveContourPoint> & { view: GradeContourView }>();
+  const [contourLine, setContourLine] = useState<ContourRuler>();
+  const pendingGradeFocus = useRef<string | undefined>(undefined);
+  const gradeInProgress = useRef<(() => void) | null>(null);
+  const [historyExchange, setHistoryExchange] = useState(false);
+  // Supplier reviews also commit grade edits, even with the grading desk closed.
+  const gradingActive = !!gradePiece || historyExchange;
+  const gradeStudioButton = useRef<HTMLButtonElement>(null);
   const [gradeLengthPanelHeight, setGradeLengthPanelHeight] = useState(defaultCanvasPanelHeight);
   const [gradeLengthChoice, setGradeLengthChoice] = useState<{
     pieceId: string;
@@ -1818,9 +1872,9 @@ function ShirtWorkbench({
     };
     return (sourceFixture.canonicalShirt || sourceFixture.gradedShirt) &&
       sourceFixture.sizeOptions.length > 1
-      ? withGradeSizeGeometry(ordinary, gradeSizeViews)
+      ? applyGradeOverlays(withGradeSizeGeometry(ordinary, gradeSizeViews), workspacePattern)
       : ordinary;
-  }, [plainFixture, sourceFixture, gradeSizeViews]);
+  }, [plainFixture, sourceFixture, gradeSizeViews, workspacePattern]);
   const canvasFasteners = useMemo(
     () => (finishing ? effectiveShirtFasteners(fixture) : fixture.authoredFasteners),
     [finishing, fixture],
@@ -2340,7 +2394,7 @@ function ShirtWorkbench({
       .find((piece) => piece.pieceId === pieceId)
       ?.contours[0].vertices.map(({ pointMm }) => pointMm) ??
     [];
-  const artwork = useShirtArtwork(fixture);
+  const artwork = useShirtArtwork(fixture, sourceFixture);
   const patternToolLabels = useMemo(
     () => new Map(artwork.pieces.map(({ pieceId, label }) => [pieceId, label])),
     [artwork.pieces],
@@ -2549,19 +2603,18 @@ function ShirtWorkbench({
   const previewGradeLength = gradeLengths.find(
     (row) => row.size === gradeLengthPreview && row.mm !== undefined,
   );
-  const visibleGrades = gradeOptions.filter(
-    (size) => gradeSelection === null || gradeSelection.includes(size),
-  );
+  const visibleGrades = deskGrades(gradeOptions, gradeSelection);
   function toggleGrades() {
     setGradeSelection(visibleGrades.length ? [] : null);
   }
   function showGrade(size: string) {
     setGradeSelection((prior) =>
-      prior === null || prior.includes(size) ? prior : [...prior, size],
+      prior === null || prior?.includes(size) ? prior : [...(prior ?? [fixture.projection.sizeToken]), size],
     );
   }
   const gradeColors = ['#7150a2', '#137195', '#202020', '#a34028', '#34744a'];
-  const gradeColor = (size: string) => gradeColors[gradeSizes.indexOf(size) % gradeColors.length];
+  const gradeColor = (size: string) =>
+    gradeStyles.get(size)?.color ?? gradeColors[gradeSizes.indexOf(size) % gradeColors.length] ?? gradeColors[2];
   const fastenerTool = useFastenerTool(fixture, (fastener) =>
     updateFasteners([...fasteners, fastener]),
   );
@@ -2788,6 +2841,10 @@ function ShirtWorkbench({
   const shoulderBalanceCheckEntry = useRef<HTMLButtonElement>(null);
   const editPointBindingButton = useRef<HTMLButtonElement>(null);
   const pointBindingEntry = useRef<'precision' | 'mark'>('precision');
+  const bindingReturn = useRef<{
+    id: string; mark: string; size: string; point: string; view: GradeContourView;
+    version: ReturnType<typeof captureGradeSource>;
+  } | null>(null);
   const addPointButton = useRef<HTMLButtonElement>(null);
   const precisionEntry = useRef<{ source: 'precision' | 'point'; focusPending: boolean }>({
     source: 'precision',
@@ -2848,7 +2905,9 @@ function ShirtWorkbench({
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [shapeHelp, setShapeHelp] = useState<CanvasShape | 'pen'>();
   const [curvePieceId, setCurvePieceId] = useState<string>();
-  const beforeContour = useRef<SheetKeyboardView['bounds']>(undefined);
+  const beforeContour = useRef<{ bounds: SheetKeyboardView['bounds']; grading: boolean }>({
+    bounds: undefined, grading: false,
+  });
   const canvasSurface = useRef<HTMLDivElement>(null);
   const fittingPlayButton = useRef<HTMLButtonElement>(null);
   const fittingViewport = useRef<HTMLDivElement>(null);
@@ -2924,6 +2983,7 @@ function ShirtWorkbench({
   const [activeDocument, setActiveDocument] = useState(initialDocument);
   const draftProject = isShirtDraftProject(activeDocument) ? activeDocument : undefined;
   const sourceFiles = 'file' in activeDocument ? activeDocument : undefined;
+  const gradingBase = gradingBaseFor(sourceFixture, workspacePattern);
   const [newProjectFields, setNewProjectFields] = useState<{ name: string; size: string }>();
   const [projectChoices, setProjectChoices] = useState<ShirtDraftProject[]>();
   const [projectChoice, setProjectChoice] = useState('');
@@ -3019,7 +3079,7 @@ function ShirtWorkbench({
       const [file, ...sheets] = files.filter(({ name }) => /\.dxf$/i.test(name));
       const rul = files.find(({ name }) => /\.rul$/i.test(name));
       if (file) void openDocument({ file, sheets: sheets.length ? sheets : undefined, rul });
-      else if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, size: undefined });
+      else if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, gradingBase: undefined, size: undefined });
     },
   });
   const modelCatalog = useAllModels();
@@ -3089,6 +3149,43 @@ function ShirtWorkbench({
   const [priorPose, setPriorPose] = useState<ModelMannequinPoseDocumentV2>();
   const poseEditing = Boolean(priorPose);
   const [placement, setPlacement] = useState(() => restore(fixture));
+  const gradeOutline = useGradeRecord(workspacePatternKey(sourceFixture), workspacePattern, sourceFixture);
+  const [gradeRecovery, setGradeRecovery] = useState<{ open: () => void }>();
+  const gradePieceEdits = useGradeRecord(shirtPieceStorageKey(baseFixture), pieceEdits, sourceFixture);
+  const gradeMarks = useGradeRecord(patternMarksKey(baseFixture), patternMarks, sourceFixture);
+  const gradeDarts = useGradeRecord(shirtDartsKey(shirtWorkspaceIdentity(sourceFixture)), darts, sourceFixture);
+  const gradePlacement = useGradeRecord(storageKey(baseFixture), placement, sourceFixture);
+  const gradeSeams = useGradeRecord(shirtSeamStorageKey(baseFixture), customSeams, sourceFixture);
+  const gradeFasteners = useGradeRecord(fastenersKey(baseFixture), fasteners, sourceFixture);
+  const gradeMeasures = useGradeRecord(shirtPomsKey(baseFixture), pointsOfMeasure, sourceFixture);
+  const checkDrawing = gradingActive || !!curvePieceId || !!workspacePattern.grading?.sheets.some(s=>s.marks?.some(m=>m.kind==='internal'));
+  const gradeVersion = useMemo(() => {
+    if (!checkDrawing || !gradeOutline || !gradePieceEdits || !gradeMarks || !gradeDarts || !gradePlacement ||
+      !gradeSeams || !gradeFasteners || !gradeMeasures) return;
+    try {
+      return captureGradeSource(
+        { identity: shirtWorkspaceIdentity(sourceFixture), size: sourceFixture.projection.sizeToken },
+        gradePlacement[0],
+        wsLocal,
+        [gradeOutline, gradePieceEdits, gradeMarks, gradeDarts, gradePlacement, gradeSeams, gradeFasteners, gradeMeasures],
+      );
+    } catch {
+      return;
+    }
+  }, [checkDrawing, sourceFixture, gradeOutline, gradePieceEdits, gradeMarks, gradeDarts, gradePlacement,
+    gradeSeams, gradeFasteners, gradeMeasures]);
+  const contourRules = useMemo(() => {
+    if (!curvePieceId || sourceFixture.gradingOrigin) return;
+    const id = contourOrigin?.pieceId ?? curvePieceId;
+    const piece = fixture.pieces.find(p => p.pieceId === id);
+    if (!piece) return;
+    try {
+      return contourRuleLabels(readPieceGrading(baseFixture, workspacePattern, id), piece);
+    } catch {
+      // An ungraded drawing is still fully editable.
+      return;
+    }
+  }, [curvePieceId, contourOrigin, sourceFixture, fixture, baseFixture, workspacePattern]);
   const [referencePose, setReferencePose] = useState(() => readShirtReference(fixture));
   const [selectedBackPleatId, setSelectedBackPleatId] = useState<string>();
   const pleats = useMemo(() => (finishing ? canvasPleats(fixture) : []), [finishing, fixture]);
@@ -3153,6 +3250,21 @@ function ShirtWorkbench({
   const [fileIssue, setFileIssue] = useState('');
   const [flatIssue, setFlatIssue] = useState<FlatDrawingIssue>();
   const [previewArchive, setPreviewArchive] = useState<ArchivePreview>();
+  const [doneRefusal, setDoneRefusal] = useState('');
+  const hasDraftPieces = workspacePattern.pieces.length > 0;
+  useEffect(() => {
+    if (!draftProject || !hasDraftPieces) return;
+    const url = new URL(window.location.href);
+    if (['project', 'techCard', 'entry', 'import'].some((key) => url.searchParams.has(key))) return;
+    const history = window.history;
+    if (history.state?.lekaloDraft?.id === draftProject.id) return;
+    url.searchParams.delete('new');
+    history.replaceState({ ...history.state, lekaloDraft: draftProject }, '', url);
+    void rememberDraft(draftProject).catch(() => {
+      setError(true);
+      setMessage('Could not add the drawing to local drafts. Save a project copy.');
+    });
+  }, [draftProject, hasDraftPieces]);
   const run = useRef<AbortController | null>(null);
   const closeFitting = useCallback(() => {
     const active = run.current;
@@ -3239,6 +3351,12 @@ function ShirtWorkbench({
   }
 
   const tablePieces = table?.session.layout.pieces;
+  const gradeBounds = useMemo(() => {
+    const piece = gradePiece && tablePieces?.find((p) => p.identity.pieceId === gradePiece);
+    if (!piece) return;
+    const b = displayedPatternImportDxfPhaseECadTablePieceBoundsV1(piece);
+    return { width: b.maxX - b.minX, height: b.maxY - b.minY };
+  }, [gradePiece, tablePieces]);
   const canvasTable = useCheckLengthTable(
     table,
     canvasSurface,
@@ -4212,10 +4330,11 @@ function ShirtWorkbench({
     [editingCurve, curvePieceId, lockedPieceIds],
   );
   useEffect(() => {
-    if (editingCurve)
-      canvasSurface.current
-        ?.querySelector<SVGElement>('[data-contour-point]')
-        ?.focus({ preventScroll: true });
+    if (!editingCurve) return;
+    const root = canvasSurface.current;
+    const point = root?.querySelector<SVGElement>('[data-contour-point][aria-pressed=true]') ??
+      root?.querySelector<SVGElement>('[data-contour-point]');
+    point?.focus({ preventScroll: true });
   }, [editingCurve]);
   const selectedPieceLabel =
     artwork.pieces.find(({ pieceId }) => pieceId === selectedPieceId)?.label ?? selectedPieceId;
@@ -4224,6 +4343,9 @@ function ShirtWorkbench({
     ({ pieceId }) => pieceId === focusedPiece?.pieceId,
   );
   const focusedDraftGrade = workspacePattern.pieces.find(({ id }) => id === focusedPiece?.pieceId);
+  const fixedGrade = workspacePattern.grading?.sheets.some(
+    (sheet) => sheet.pieceId === focusedDraftGrade?.id && sheet.constant,
+  );
   const focusedEdit =
     originalFocusedPiece &&
     (pieceEdits[originalFocusedPiece.pieceId] ??
@@ -5185,10 +5307,12 @@ function ShirtWorkbench({
       editable: {
         draftName: draftProject?.name,
         geometry: workspacePattern,
+        gradingOrigin: sourceFixture.gradingOrigin,
         edits: pieceEdits,
         seams: customSeams,
       },
       gradingRules: sourceFiles?.rul,
+      collectSizeRange: sourceFiles?.rul ? () => collectSizeRange(sourceFiles, sourceFixture) : undefined,
       skippedSeamIds: skippedSeams.size ? [...skippedSeams] : undefined,
     }),
     [
@@ -5214,15 +5338,29 @@ function ShirtWorkbench({
       callouts,
       draftProject?.name,
       workspacePattern,
+      sourceFixture.gradingOrigin,
       pieceEdits,
       customSeams,
-      sourceFiles?.rul,
+      sourceFiles,
+      sourceFixture,
       skippedSeams,
     ],
   );
   // Keep the receipt attached to the document that actually made it to the
   // server. A later contour edit (including one made during the request) is local.
   const [savedSnapshot, setSavedSnapshot] = useState<ShirtProjectState>();
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const entryProject = entryParams.current.get('project');
+  const localDesk = !remoteProject && !techCardEntry && (!entryProject || entryProject === sampleProject);
+  const backupStatus = useGradeBackup({
+    local: localDesk,
+    ready: artwork.status === 'ready' && !artwork.error && !importing,
+    current: sourceFixture, fixture, source, files: sourceFiles,
+    project: draft.placements ? { ...project, placements: placement } : project,
+    range: sizeRangeEdits,
+    records: [gradeOutline, gradePieceEdits, gradeMarks, gradeDarts, gradePlacement,
+      gradeSeams, gradeFasteners, gradeMeasures],
+  });
   const fittingAdvancing = !playbackPaused && (running || settlingCloth);
   const canDrag = Boolean(!running && !settlingCloth && !playbackPaused && clothView?.grab);
   const pointTool = Boolean(fitMapKind || measuringSurface || movingPom || calloutPlacement);
@@ -5795,6 +5933,19 @@ function ShirtWorkbench({
     onCommit: commitPointBinding,
     onClose: restorePointBindingFocus,
   });
+  const beforeStation = useRef<SheetKeyboardView['bounds']>(undefined);
+  const drawingTable = useStationTable(canvasTable, bindingTool.pairPieceIds, bindingTool.focusedSide, setKeyboardView);
+  const bindingPieceFeatures = useMemo(() => {
+    if (!bindingTool.active) return displayedPieceFeatures;
+    const named = new Map(displayedPieceFeatures);
+    for (const { pieceId, pieceLineKey } of fixture.pieces) {
+      const key = patternImportDxfPhaseECadTablePieceKeyV1(pieceId, pieceLineKey);
+      const features = named.get(key);
+      const pieceLabel = patternToolLabels.get(pieceId);
+      if (features && pieceLabel) named.set(key, { ...features, pieceLabel });
+    }
+    return named;
+  }, [bindingTool.active, displayedPieceFeatures, fixture.pieces, patternToolLabels]);
   const selectedBindings =
     !bindingTool.active && selectedPatternMark?.pointBindings?.length
       ? patternMarkControls(fixture, selectedPatternMark).results
@@ -5972,7 +6123,7 @@ function ShirtWorkbench({
       current.sizeOptions
         .filter((size) => size !== current.projection.sizeToken)
         .map(async (size) => {
-          const { fixture: grade } = await readShirtPatternSource(files, size);
+          const { fixture: grade } = await readDeskPattern({ ...files, gradingBase }, size);
           if (!grade.gradedShirt && !grade.canonicalShirt)
             throw new Error('Size ' + size + ' has no verified assembly from the source RUL.');
           readShirtSizeState(grade);
@@ -6015,6 +6166,7 @@ function ShirtWorkbench({
   const sizeRangeRows = useMemo((): SizeRangeRow[] => {
     if (!sizeRangeOpen || (!sizeRangeDocuments.size && !sizeRangeError)) return [];
     return sourceFixture.sizeOptions.flatMap((size) => {
+      if (sizeRangeInitial?.only && size !== sizeRangeInitial.only) return [];
       const current =
         size === fixture.projection.sizeToken ? fixture : sizeRangeDocuments.get(size)?.fixture;
       if (!current) return [];
@@ -6025,6 +6177,15 @@ function ShirtWorkbench({
         {
           size,
           chestMm: before.front + before.back,
+          fixture: current,
+          panels: chestWidths(before).map((part) => ({
+            ...part,
+            protection: chestProtection(workspacePattern, size, part.pieceId),
+          })),
+          measured: after && chestWidths(after),
+          drawing: sizeRangeInitial?.only === size ? chestDrawing(current, before, change?.fixture, after) : undefined,
+          previousChecks: sizeRangeInitial?.only && after ? checkShirtSize(current, seamLengthUnit,
+            validSeamLengthLimit ? seamLengthLimit : Number(defaultSeamLengthLimits[seamLengthUnit])) : undefined,
           projectedMm: after && after.front + after.back,
           checks: checkShirtSize(
             change?.fixture ?? current,
@@ -6038,9 +6199,11 @@ function ShirtWorkbench({
     });
   }, [
     sizeRangeOpen,
+    sizeRangeInitial,
     sizeRangeDocuments,
     sizeRangeError,
     sizeRangePreview,
+    workspacePattern,
     fixture,
     sourceFixture,
     seamLengthUnit,
@@ -6048,12 +6211,12 @@ function ShirtWorkbench({
     validSeamLengthLimit,
   ]);
 
-  function beginSizeRange(initial?: { delta: number; frontShare: number }) {
+  function beginSizeRange(initial?: { delta: number; frontShare: number; only?: string; origin?: string }) {
     if (!sizeRangeAvailable || !sourceFiles || running || importing) return;
     const files = sourceFiles;
     if (sourceFixture.gradedShirt) {
       sizeRangeReturnToBase.current = true;
-      void openDocument({ ...files, size: 'M' });
+      void openDocument({ ...files, gradingBase, size: 'M' });
       return;
     }
     const base = sourceFixture;
@@ -6090,8 +6253,14 @@ function ShirtWorkbench({
     setSizeRangeError(undefined);
     if (restoreView && sizeRangePreviousView.current) setViewMode(sizeRangePreviousView.current);
     sizeRangePreviousView.current = undefined;
-    if (restoreView)
+    if (restoreView && sizeRangeInitial?.only && sizeRangeInitial.origin) {
+      const id = sizeRangeInitial.origin;
+      setGradeReturn({id, size: sizeRangeInitial.only});
+      pendingGradeFocus.current = id;
+      setGradePiece(id);
+    } else if (restoreView)
       requestAnimationFrame(() => sizeRangeButton.current?.focus({ preventScroll: true }));
+    setSizeRangeInitial(undefined);
   }
 
   function previewSizeRange(entries: readonly SizeRangeChange[], frontShare: number) {
@@ -6099,6 +6268,22 @@ function ShirtWorkbench({
     const changes = entries.filter(({ delta }) => Math.abs(delta) >= 0.02);
     try {
       if (!changes.length) throw new Error('Enter a change for at least one size.');
+      if (!rangeVersion) throw Error('Browser storage is unavailable. Reopen this project.');
+      rangeVersion.check();
+      if (
+        JSON.stringify(workspacePatternSchema.parse(readWorkspacePattern(sourceFixture))) !==
+          JSON.stringify(workspacePatternSchema.parse(workspacePattern)) ||
+        (!sizeRangeInitial?.only &&
+          JSON.stringify(shirtPomsSchema.parse(readShirtPoms(sourceFixture))) !==
+            JSON.stringify(shirtPomsSchema.parse(pointsOfMeasure)))
+      )
+        throw Error('Pattern changed in another tab. Reopen the project before applying.');
+      for (const { size, delta } of changes) {
+        const row = sizeRangeRows.find((r) => r.size === size);
+        if (!row) throw Error('Review the selected sizes.');
+        const conflict = blockedChestShare(row.panels, delta, frontShare);
+        if (conflict) throw Error(size + ' · ' + conflict.blocked.map((p) => p.pieceId + ' · ' + p.protection).join(', '));
+      }
       const current = changes.find(({ size }) => size === fixture.projection.sizeToken);
       const base =
         current &&
@@ -6109,8 +6294,9 @@ function ShirtWorkbench({
       const updates: Array<readonly [string, unknown]> = [];
       const saved = { ...sizeRangeEdits };
       const rows = changes.map(({ size, delta, independent }) => {
-        if (independent) saved[size] = { independent: true };
-        else delete saved[size];
+        // Shared changes have native per-size boundaries too. Remember them
+        // for project export without excluding them from later batch edits.
+        saved[size] = { independent };
         if (base && size === fixture.projection.sizeToken) return { size, fixture: base.candidate };
         const state = sizeRangeDocuments.get(size);
         if (!state) throw new Error('Size ' + size + ' is unavailable.');
@@ -6119,15 +6305,25 @@ function ShirtWorkbench({
           updates.push(
             [workspacePatternKey(state.raw), next.geometry],
             [shirtPieceStorageKey(state.fixture), next.edits],
-            [shirtPomsKey(state.fixture), next.poms],
           );
-          return { size, fixture: next.fixture };
+          if (!sizeRangeInitial?.only) updates.push([shirtPomsKey(state.fixture), next.poms]);
+          return { size, fixture: next.fixture, geometry: next.geometry };
         } catch (reason) {
           throw new Error(
             'Size ' + size + '. ' + (reason instanceof Error ? reason.message : String(reason)),
           );
         }
       });
+      updates.push([sizeRangeKey(sourceFixture), saved]);
+      const check = () => rangeVersion.check();
+      if (sizeRangeInitial?.only) {
+        // This is a local shape change from Grading. The reference spec is
+        // independent of the width that the resulting assembly measures.
+        if (base || rows.length !== 1 || rows[0]?.size !== sizeRangeInitial.only)
+          throw Error('Review the selected size.');
+        setSizeRangePreview({ source: fixture, rows, write: rangeVersion.plan(updates), check, saved });
+        return;
+      }
       const originalPoms = base?.poms ?? pointsOfMeasure;
       const previousPom = originalPoms.find(({ id }) => id === chestPomId);
       const chest = previousPom ?? shirtChestPom(fixture, originalPoms);
@@ -6145,7 +6341,20 @@ function ShirtWorkbench({
           ? originalPoms.map((pom) => (pom === previousPom ? updatedPom : pom))
           : [...originalPoms, updatedPom],
       );
-      setSizeRangePreview({ source: fixture, base, rows, updates, saved, poms });
+      updates.push([shirtPomsKey(baseFixture), poms]);
+      if (base) {
+        updates.push([workspacePatternKey(sourceFixture), base.plan.next]);
+        if (base.plan.nextSeams !== customSeams)
+          updates.push([shirtSeamStorageKey(baseFixture), base.plan.nextSeams]);
+        if (base.plan.nextPieceEdits !== pieceEdits)
+          updates.push([shirtPieceStorageKey(baseFixture), base.plan.nextPieceEdits]);
+        if (base.marks !== patternMarks) updates.push([patternMarksKey(baseFixture), base.marks]);
+        if (base.nextFasteners !== fasteners)
+          updates.push([fastenersKey(baseFixture), base.nextFasteners]);
+      }
+      setSizeRangePreview({
+        source: fixture, base, rows, write: rangeVersion.plan(updates), check, saved, poms,
+      });
     } catch (reason) {
       setSizeRangePreview(undefined);
       setSizeRangeError(reason instanceof Error ? reason.message : String(reason));
@@ -6158,45 +6367,118 @@ function ShirtWorkbench({
       setSizeRangeError('The pattern changed. Preview the size range again.');
       return;
     }
-    const { base, updates, saved, poms } = sizeRangePreview;
+    const { base, write, saved, poms } = sizeRangePreview;
     try {
-      const plan =
-        base?.plan ??
-        prepareWorkspaceGeometry(workspacePattern, customSeams, fasteners, pieceEdits);
-      commitWorkspacePattern(
-        plan,
-        base?.marks,
-        base?.nextFasteners,
-        undefined,
-        undefined,
-        undefined,
-        poms,
-        undefined,
-        { saved, updates },
-      );
-      setSizeRangePreview(undefined);
+      // Width changes keep all piece IDs and table placements. A local size
+      // must not run the base lock solver or rewrite the base workspace.
+      recordChange(false, true, (forward) => {
+        write(forward);
+        discardFitting();
+        if (base) {
+          setWorkspacePattern(forward ? base.plan.next : workspacePattern);
+          setCustomSeams(forward ? base.plan.nextSeams : customSeams);
+          setPieceEdits(forward ? base.plan.nextPieceEdits : pieceEdits);
+          setPatternMarks(forward ? base.marks : patternMarks);
+          setFasteners(forward ? base.nextFasteners : fasteners);
+        }
+        if (poms) setPointsOfMeasure(forward ? [...poms] : pointsOfMeasure);
+        setSizeRangeEdits(forward ? saved : sizeRangeEdits);
+        setSizeRangeInitial(undefined);
+        setSizeRangePanelRevision((version) => version + 1);
+        setSizeRangePreview(undefined);
+      });
+      if (sizeRangeInitial?.only) closeSizeRange();
     } catch (reason) {
       setSizeRangeError(reason instanceof Error ? reason.message : String(reason));
     }
   }
 
   function beginSizeRangeFit() {
-    const first = sourceFixture.sizeOptions[0];
-    const last = sourceFixture.sizeOptions.at(-1);
-    if (!first || !last || first === last) return;
-    const extremes = [first, last].flatMap((size) => {
-      const current =
-        size === fixture.projection.sizeToken ? fixture : sizeRangeDocuments.get(size)?.fixture;
-      return current ? [{ size, fixture: current }] : [];
+    const size = sizeRangeInitial?.only;
+    if (size) {
+      const current = sizeRangeDocuments.get(size);
+      const draft = sizeRangePreview?.rows.find((item) => item.size === size);
+      if (!current || !draft?.geometry || sizeRangePreview?.source !== fixture) {
+        setSizeRangeError('Preview this size again before fitting.');
+        return;
+      }
+      try {
+        sizeRangePreview.check();
+        const comparison = chestFit(
+          fixture, workspacePattern, size, current,
+          { fixture: draft.fixture, geometry: draft.geometry },
+          pointsOfMeasure, sizeRangeInitial?.origin,
+        );
+        setSizeRangeError(undefined);
+        setSizeRangeFits({ ...comparison, owner: fixture, preview: sizeRangePreview, previousView: viewMode });
+      } catch (reason) {
+        setSizeRangeError(reason instanceof Error ? reason.message : String(reason));
+      }
+      return;
+    }
+    const sizes = sourceFixture.sizeOptions.flatMap((size) => {
+      if (size === fixture.projection.sizeToken) return [{ size, fixture }];
+      const doc = sizeRangeDocuments.get(size);
+      if (!doc) return [];
+      const issue = fittingIssue(fixture, workspacePattern, size, doc.fixture, doc.geometry);
+      return [{size, fixture:doc.fixture, issue}];
     });
-    if (extremes.length !== 2) return;
+    if (sizes.length < 2) return;
     setViewMode('split');
-    setSizeRangeFits(extremes);
+    setSizeRangeFits({ sizes, owner:fixture });
   }
+
+  const loadGradeSize = useCallback(async (size: string): Promise<FitEntry> => {
+    if (!sourceFiles?.rul || !sizeRangeAvailable || !sourceFixture.sizeOptions.includes(size))
+      throw Error('Missing source size ' + size + '.');
+    const base = fixture.projection.sizeToken;
+    if (size === base) return {size, fixture};
+    // Keep the 2D sheet and its native bindings stable. Only the inspection
+    // copy needs the extra stations of the assembly and its local edits.
+    const {fixture: raw} = await readShirtPatternSource(sourceFiles, size);
+    if ((!raw.gradedShirt && !raw.canonicalShirt) || raw.projection.sizeToken !== size)
+      throw Error('No verified assembly for ' + size + '.');
+    const projected = projectFittingGrade(raw, {base, geometry:workspacePattern});
+    const doc = readShirtSizeState(projected);
+    const issue = fittingIssue(fixture, workspacePattern, size, doc.fixture, doc.geometry);
+    return {size, fixture:doc.fixture, issue, document:doc, independent:sizeRangeEdits[size]?.independent};
+  }, [sourceFiles, sourceFixture, sizeRangeAvailable, fixture, workspacePattern, sizeRangeEdits]);
+
+  const beginGradeOffset: BeginOffset = (assembly, piece, doc) => {
+    if (running || importing || lockedPieceIds.has(piece))
+      throw Error('Finish the current operation or unlock the piece first.');
+    if (assembly === fixture) {
+      const backup=contourBackup(shirtWorkspaceIdentity(fixture)+':'+fixture.projection.sizeToken);
+      if (backup.read()) throw Error('Finish the open contour draft first.');
+      return { root:contourPlan(applyShirtPieceEdits(baseFixture,pieceEdits),pieceEdits,patternMarks,piece), check:backup.check };
+    }
+    if (!doc || assembly !== doc.fixture) throw Error('Reopen the seam to review updated marks.');
+    const save = sizeOffsetProject(sourceFixture,doc,sizeRangeEdits,recordChange,(edits)=>{
+      discardFitting();
+      setSizeRangeEdits(edits);
+      setSizeRangeSources((prev)=>new Map(prev).set(doc.fixture.projection.sizeToken,doc.raw));
+    });
+    return {doc,save,locked:lockedPieceIds};
+  };
+
+  const compareGrading: CompareGrading = async (from, to, focus, signal) => {
+    if (!sizeRangeAvailable || from === to || running || importing)
+      throw Error('Review the source sizes before comparing.');
+    const sizes: FitEntry[] = [];
+    for (const size of [from, to]) {
+      if (signal.aborted) return;
+      sizes.push(await loadGradeSize(size));
+    }
+    if (signal.aborted) return;
+    // A compact split replaces the drawing with the mannequin and destroys
+    // the grade selection and its seam callbacks. The mannequin stays mounted.
+    setSizeRangeFits({sizes, owner:fixture, focus, previousView:viewMode});
+    setViewMode('desktop-only');
+  };
 
   function closeSizeRangeFit() {
     setSizeRangeFits(undefined);
-    setViewMode('desktop-only');
+    setViewMode(sizeRangeFits?.previousView ?? 'desktop-only');
   }
 
   function openSizeRangeSeam(size: string, seamId: string) {
@@ -6207,7 +6489,7 @@ function ShirtWorkbench({
     } else if (sourceFiles) {
       sizeRangeSeam.current = pending;
       closeSizeRange(false);
-      void openDocument({ ...sourceFiles, size });
+      void openDocument({ ...sourceFiles, gradingBase, size });
     }
   }
 
@@ -6400,6 +6682,7 @@ function ShirtWorkbench({
   }
 
   function stepHistory(direction: -1 | 1) {
+    setGradeHistoryError('');
     dartTool.clearRotationDraft();
     setSymmetryFeedback(undefined);
     if (!canStep(direction)) return;
@@ -6418,6 +6701,10 @@ function ShirtWorkbench({
       if (backWidth.active) backWidth.close();
       if (trueCurveDraft?.applied) setTrueCurveDraft({ ...trueCurveDraft, applied: undefined });
     } catch (reason) {
+      if (gradePiece) {
+        setGradeHistoryError(reason instanceof Error ? reason.message : String(reason));
+        return;
+      }
       setError(true);
       setMessage(reason instanceof Error ? reason.message : String(reason));
     }
@@ -7157,8 +7444,7 @@ function ShirtWorkbench({
     const delta = target - before.front - before.back;
     if (Math.abs(delta) < 0.02)
       throw new Error('Enter a target different from the current half chest.');
-    const front = (frontShare * delta) / 100;
-    const amounts = [front, front, 2 * (delta - front)];
+    const { front, widths: amounts } = chestShares(delta, frontShare);
     const changes = before.frames.flatMap((frame, index) => {
       const amount = amounts[index]!;
       if (Math.abs(amount) < 1e-7) return [];
@@ -7172,6 +7458,7 @@ function ShirtWorkbench({
     });
     const result = prepareWidthChange(changes);
     const after = readShirtChest(result.candidate);
+    verifyChestWidths(before, after, delta, frontShare);
     const impact = comparePrecisionEdit(fixture, result.candidate, before.frames[0].pieceId, {
       pieceLabels: patternToolLabels,
     });
@@ -7227,6 +7514,7 @@ function ShirtWorkbench({
       const reasons = [
         (pieceEdits[id]?.moves.length || movedSize(id) ||
           workspacePattern.boundaryEdits?.some(({pieceId}) => pieceId === id) ||
+          workspacePattern.editablePaths?.some(({pieceId}) => pieceId === id) ||
           workspacePattern.outlineInsertions?.some(({pieceId}) => pieceId === id)) && 'shape',
         pieceEdits[id]?.allowanceProfile && 'seam allowance',
         patternMarks.some(({pieceId}) => pieceId === id) && 'marks',
@@ -7493,7 +7781,7 @@ function ShirtWorkbench({
     if (baseFixture.authoredLayers?.some(l => l.sourceId === pieceId || l.pieceId === pieceId) ||
       JSON.stringify([customSeams, patternMarks, pointsOfMeasure, fasteners, darts, elasticOperations]).includes(JSON.stringify(key)))
       throw new Error('Detach the layer, seam or mark using this point first.');
-    const plan = prepareWorkspaceGeometry(next,customSeams,fasteners,pieceEdits,context);
+    const plan = prepareWorkspaceGeometry(next,customSeams,fasteners,pieceEdits,false,context);
     const updated=plan.edited.pieces.find(p=>p.pieceId===pieceId)!;
     const ring=(sewing?stitchPiece(plan.edited,updated):updated)?.contours[0].vertices;
     const before = (sewing?stitch!:piece).contours[0].vertices.filter(v => v.vertexId !== key);
@@ -7523,7 +7811,7 @@ function ShirtWorkbench({
     if(!shown)throw new Error('The stitch contour is unavailable.');
     const change = insertContourStations(sourceFixture, baseFixture, workspacePattern, shown, edit, index, action,sewing,seed);
     const plan = prepareWorkspaceGeometry(change.nextState, customSeams, fasteners,
-      change.edit === edit ? pieceEdits : { ...pieceEdits, [pieceId]: change.edit },context);
+      change.edit === edit ? pieceEdits : { ...pieceEdits, [pieceId]: change.edit },false,context);
     const updated = plan.edited.pieces.find((p) => p.pieceId === pieceId)!;
     const ring = (sewing?stitchPiece(plan.edited,updated)!:updated).contours[0].vertices;
     const reference=plan.updated.pieces.find(p=>p.pieceId===pieceId)!;
@@ -9802,17 +10090,49 @@ function ShirtWorkbench({
     }
   }
 
-  function commitPointBinding(mark: PatternMark) {
+  function commitPointBinding(mark: PatternMark, disconnectGroup?: string, origins?: PairOrigins) {
     if (running || importing) throw new Error('Wait for the current operation to finish.');
-    const next = patternMarks.some(({ id }) => id === mark.id)
-      ? patternMarks.map((entry) => (entry.id === mark.id ? mark : entry))
-      : [...patternMarks, mark];
-    writePatternMarks(next);
+    const origin = bindingReturn.current;
+    if (origin && (origin.id !== mark.pieceId || origin.mark !== mark.id ||
+      patternMarks.filter(m => m.id === mark.id && m.pieceId === mark.pieceId).length !== 1))
+      throw Error('The drawing changed. Select the shape again.');
+    const updated = disconnectGroup
+      ? patternMarks.map(m => m.stationPair?.group === disconnectGroup ? { ...m, stationPair: undefined } : m)
+      : patternMarks.some(({ id }) => id === mark.id)
+        ? patternMarks.map((entry) => (entry.id === mark.id ? mark : entry))
+        : [...patternMarks, mark];
+    if (origins && (disconnectGroup || mark.stationPair?.group !== origins.group))
+      throw Error('The pair changed. Select the marks again.');
+    const next = prepareDrawingEdit(fixture, patternMarks, updated, origins);
+    let geometry = workspacePattern;
+    if (workspacePattern.grading?.sheets.find(s => s.pieceId === mark.pieceId)?.marks?.some(m => m.kind === 'internal')) {
+      const edited = applyShirtPieceEdits(baseFixture, pieceEdits);
+      geometry = keepGradedLines(readPieceGrading(baseFixture, workspacePattern, mark.pieceId),
+        previewPrecisionFixture(edited, customSeams, patternMarks), previewPrecisionFixture(edited, customSeams, next));
+    }
+    if (origin || geometry !== workspacePattern) saveGradeMarks(next, origin?.version, geometry, origins);
+    else writePreparedMarks(next);
+    if (origin) {
+      const {display} = origin.view;
+      if (display?.layers.internal === 'off')
+        origin.view = { ...origin.view, display: { ...display, layers: { ...display.layers, internal: 'pick' } } };
+    }
     selectPiece(mark.pieceId);
     setSelectedMarkId(mark.id);
   }
 
   function writePatternMarks(next: readonly PatternMark[]) {
+    try {
+      next = prepareDrawingEdit(fixture, patternMarks, next);
+    } catch (reason) {
+      setError(true);
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+      return;
+    }
+    writePreparedMarks(next);
+  }
+
+  function writePreparedMarks(next: readonly PatternMark[]) {
     for (const id of fixture.allowanceProfiles?.keys() ?? []) {
       const fold = (marks: readonly PatternMark[]) =>
         marks.find((mark) => mark.pieceId === id && mark.mode === 'cut-fold');
@@ -9995,6 +10315,7 @@ function ShirtWorkbench({
     nextSeams = customSeams,
     nextFasteners = fasteners,
     requestedEdits = pieceEdits,
+    gradingOnly = false,
     context = contourContext(),
   ) {
     const { baseFixture: priorBase, workspacePattern: priorPattern, customSeams: priorSeams, pieceEdits: previousEdits } = context;
@@ -10012,6 +10333,8 @@ function ShirtWorkbench({
       next = mirrored;
       updated = applyWorkspacePattern(sourceFixture, next);
     }
+    checkChangedHardwareCuts(priorBase, updated, next);
+    checkGradeDependencies(updated, next);
     const linksChanged = next.symmetryLinks !== priorPattern.symmetryLinks;
     const visited = new Set(links.flatMap(({ a, b }) => [a, b]));
     for (const pieceId of visited) {
@@ -10048,15 +10371,23 @@ function ShirtWorkbench({
       const prior = priorPattern.pieces.find(({ id }) => id === piece.id);
       return prior && prior.outline !== piece.outline;
     })?.id;
-    const linkedEdits = syncSymmetryEdits(updated, links, previousEdits, requestedEdits);
-    const equalized = equalizeShirtLockedSeams(updated, linkedEdits, nextSeams, modified);
-    const nextPieceEdits = syncSymmetryEdits(updated, links, linkedEdits, equalized);
+    // Grading only changes size rows and stations. Re-solving old locks here
+    // can move base vertices on an unrelated grade edit or even a size lock.
+    let nextPieceEdits = previousEdits;
+    if (gradingOnly) {
+      if (modified || linksChanged || nextSeams !== priorSeams || requestedEdits !== previousEdits)
+        throw new Error('Review the base pattern before grading.');
+    } else {
+      const linkedEdits = syncSymmetryEdits(updated, links, previousEdits, requestedEdits);
+      const equalized = equalizeShirtLockedSeams(updated, linkedEdits, nextSeams, modified);
+      nextPieceEdits = syncSymmetryEdits(updated, links, linkedEdits, equalized);
+    }
     const edited = applyShirtPieceEdits(updated, nextPieceEdits);
     const updatedAssembly = applyShirtFasteners(
       applyShirtCustomSeams(edited, nextSeams),
       nextFasteners,
     );
-    return { next, nextSeams, updated, nextPieceEdits, edited, updatedAssembly };
+    return { next, nextSeams, updated, nextPieceEdits, edited, updatedAssembly, gradingOnly };
   }
 
   function commitWorkspacePattern(
@@ -10066,6 +10397,8 @@ function ShirtWorkbench({
       updated,
       nextPieceEdits,
       updatedAssembly,
+      edited,
+      gradingOnly,
     }: ReturnType<typeof prepareWorkspaceGeometry>,
     nextMarks = patternMarks,
     nextFasteners = fasteners,
@@ -10074,10 +10407,14 @@ function ShirtWorkbench({
     construction?: { darts: ShirtDart[]; elastic: Elastic[] },
     nextPoms?: readonly ShirtPom[],
     placementSources?: ReadonlyMap<string, { pieceId: string; depthM: number }>,
-    sizeRange?: { saved: ShirtSizeRangeEdits; updates: readonly (readonly [string, unknown])[] },
   ) {
     if (splitSource)
       assertCutSewingPreserved(fixture, updatedAssembly, splitSource.pieceId, splitSource.children);
+    const drawing = gradingOnly && (nextMarks.length || darts.length)
+      ? preserveGradeDrawing(applyShirtPieceEdits(baseFixture, pieceEdits), edited, nextMarks, darts)
+      : undefined;
+    if (drawing) nextMarks = drawing.marks;
+    const nextDarts = construction?.darts ?? drawing?.darts ?? darts;
     const existing = new Map(
       (draft.placements ?? placement).map((value) => [value.pieceId, value]),
     );
@@ -10146,16 +10483,14 @@ function ShirtWorkbench({
     });
     const cutLayoutKeys = new Set([...cutLayoutBefore, ...cutLayoutAfter].map(({ key }) => key));
     const key = workspacePatternKey(sourceFixture);
-    const seamKey = shirtSeamStorageKey(baseFixture);
     const identity = shirtWorkspaceIdentity(sourceFixture);
-    const rangeKey = sizeRange && sizeRangeKey(sourceFixture);
-    const rangeBefore = sizeRange && {
-      saved: sizeRangeEdits,
-      updates: sizeRange.updates.map(([key]) => {
-        const stored = wsLocal.getItem(key);
-        return [key, stored === null ? undefined : JSON.parse(stored)] as const;
-      }),
-    };
+    // The first grade edit can create records. Undo must also restore
+    // their absence, without materialising the in-memory defaults on disk.
+    let writeGrade: ((forward: boolean) => void) | undefined;
+    const writePattern = patternStep(identity, gradeOutline, wsLocal, [
+      gradePieceEdits, gradeMarks, gradeDarts, gradePlacement, gradeSeams, gradeFasteners, gradeMeasures,
+    ]);
+    const seamKey = shirtSeamStorageKey(baseFixture);
     const referenceChanged = referencePose?.some(({ pieceId }) => replacedPieces.has(pieceId));
     const referenceKey = shirtReferenceKey(fixture);
     const colorwaysChanged =
@@ -10183,6 +10518,7 @@ function ShirtWorkbench({
     recordChange(
       {
         geometry: workspacePattern,
+        forward: false,
         placements: draft.placements ?? placement,
         seams: customSeams,
         marks: patternMarks,
@@ -10194,22 +10530,21 @@ function ShirtWorkbench({
         reference: referencePose,
         colorways,
         poms: pointsOfMeasure,
-        sizeRange: rangeBefore,
       },
       {
         geometry: next,
+        forward: true,
         placements,
         seams: nextSeams,
         marks: nextMarks,
         fasteners: nextFasteners,
         edits: nextPieceEdits,
         cutLayout: cutLayoutAfter,
-        darts: construction?.darts ?? darts,
+        darts: nextDarts,
         elastic: construction?.elastic ?? elasticOperations,
         reference: referenceChanged ? undefined : referencePose,
         colorways: cutColors,
         poms: nextPoms ?? pointsOfMeasure,
-        sizeRange,
       },
       (value) => {
         const entries: [string, unknown][] = [
@@ -10230,52 +10565,35 @@ function ShirtWorkbench({
           entries.push([shirtPieceStorageKey(baseFixture), value.edits]);
         if (nextFasteners !== fasteners) entries.push([fastenersKey(baseFixture), value.fasteners]);
         if (nextPoms) entries.push([shirtPomsKey(baseFixture), value.poms]);
-        if (rangeKey && value.sizeRange) {
-          entries.push([rangeKey, value.sizeRange.saved]);
-          for (const [name, data] of value.sizeRange.updates) entries.push([name, data]);
-        }
         if (referenceChanged) entries.push([referenceKey, value.reference]);
         if (colorwaysChanged) entries.push([colorwaysStorageKey(fixture), value.colorways]);
-        if (construction) {
-          entries.push(
-            [shirtDartsKey(identity), value.darts],
-            [elasticKey(identity), value.elastic],
-          );
-        }
-        const saved = entries.map(([name]) => [name, wsLocal.getItem(name)] as const);
-        try {
-          for (const [name, data] of entries) {
-            if (data === undefined) wsLocal.removeItem(name);
-            else wsLocal.setItem(name, JSON.stringify(data));
-          }
-        } catch (reason) {
-          saved.forEach(([name, data]) => {
-            if (data === null) wsLocal.removeItem(name);
-            else wsLocal.setItem(name, data);
-          });
-          throw reason;
+        if (construction || nextDarts !== darts) entries.push([shirtDartsKey(identity), value.darts]);
+        if (construction) entries.push([elasticKey(identity), value.elastic]);
+        if (gradingOnly) {
+          if (!gradeVersion) throw Error('Reopen the project before grading.');
+          writeGrade ??= gradeVersion(entries);
+          writeGrade(value.forward);
+          setGradeHistoryError('');
+        } else {
+          writePattern(entries, value.forward);
         }
         discardFitting();
         draft.clear();
         setPlacement(value.placements);
         setWorkspacePattern(value.geometry);
+        if (next.grading !== workspacePattern.grading) {
+          sizeRangeLoad.current++;
+          setSizeRangeSources(new Map());
+        }
         if (nextSeams !== customSeams) setCustomSeams(value.seams);
         if (nextMarks !== patternMarks) setPatternMarks(value.marks);
         if (nextPieceEdits !== pieceEdits) setPieceEdits(value.edits);
         if (nextFasteners !== fasteners) setFasteners(value.fasteners);
         if (nextPoms) setPointsOfMeasure([...value.poms]);
-        if (value.sizeRange) {
-          setSizeRangeEdits(value.sizeRange.saved);
-          setSizeRangeInitial(undefined);
-          setSizeRangePanelRevision((version) => version + 1);
-          setSizeRangePreview(undefined);
-        }
         if (referenceChanged) setReferencePose(value.reference);
         if (colorwaysChanged) setColorways(value.colorways);
-        if (construction) {
-          setDarts(value.darts);
-          setElasticOperations(value.elastic);
-        }
+        if (construction || nextDarts !== darts) setDarts(value.darts);
+        if (construction) setElasticOperations(value.elastic);
       },
     );
   }
@@ -10891,6 +11209,27 @@ function ShirtWorkbench({
 
   // Use the current UI writer on Undo without retaining an entire workbench
   // render and its fitting meshes for each contour revision.
+  const recordGradeMarks = useValueHistory<{
+    marks: typeof patternMarks;
+    geometry?: WorkspacePatternGeometry;
+    forward: boolean;
+    save: (forward: boolean) => void;
+  }>(designHistory.record, (_, value) => {
+    value.save(value.forward);
+    setPatternMarks(value.marks);
+    if (value.geometry) setWorkspacePattern(value.geometry);
+    discardFitting();
+    setGradeHistoryError('');
+  });
+  function saveGradeMarks(marks: typeof patternMarks, version = gradeVersion, geometry = workspacePattern, origins?: PairOrigins) {
+    if (!version || draft.dirty) throw Error('Reopen the working pattern before adding a mark.');
+    marks = prepareDrawingEdit(fixture, patternMarks, marks, origins);
+    const key = patternMarksKey(baseFixture);
+    const update = geometry !== workspacePattern;
+    const save = version(update ? [[key, marks], [workspacePatternKey(sourceFixture), geometry]] : [[key, marks]]);
+    recordGradeMarks(key, { marks: patternMarks, geometry: update ? workspacePattern : undefined, forward: false, save },
+      { marks, geometry: update ? geometry : undefined, forward: true, save });
+  }
   const recordContour = useValueHistory<{
     edits: typeof pieceEdits;
     marks?: typeof patternMarks;
@@ -10900,6 +11239,7 @@ function ShirtWorkbench({
     darts?: typeof darts;
     skipEdits?: boolean;
     write: ReturnType<typeof contourWriter>;
+    restore?: boolean;
   }>(designHistory.record, (_, value) => {
     value.write(
       value.skipEdits ? undefined : value.edits,
@@ -11021,11 +11361,15 @@ function ShirtWorkbench({
       return next[id] ?? defaultPieceEdit(source, candidate.pieceDisplayNames.get(id) ?? id);
     };
     const propose: NonNullable<ContourPlan['propose']> = (id, step) => {
-      const result = prepareContourMotion(id, currentEdit(id), step, next, candidate, snapshot);
-      return contourPlan(
+        const result = prepareContourMotion(id, currentEdit(id), step, next, candidate,snapshot);
+        let drawing = step.preserveDrawing && marks.length
+          ? preserveGradeDrawing(candidate, result.edited, marks, []).marks
+          : marks;
+        if (step.positions?.length) drawing = placeDrawing(result.edited, drawing, id, step.positions);
+        return contourPlan(
         result.edited,
         result.next,
-        marks,
+        drawing,
         id,
         step.repair,
         write,
@@ -11052,13 +11396,20 @@ function ShirtWorkbench({
         const data=prepareDartRotation(dart,op.at,{fraction:op.fraction,fixed:op.fixed},op.seed,false,{...snapshot,draftDarts,current:candidate}).rotation;
         return contourPlan(data.edited,data.edits,data.marks,id,undefined,write,{...snapshot,baseFixture:data.updated,workspacePattern:data.geometry,customSeams:data.seams},data.darts);
       }
-      if (op.kind === 'notch' || op.kind === 'remove-notch') {
-        let updated: typeof marks;
-        if (op.kind === 'notch') {
-          const mark = notchNear(piece, op.at);
-          if (!mark || marks.some((m) => m.id === op.id))
-            throw new Error('Choose a new position on the cutting line.');
-          updated = [...marks, { ...mark, id: op.id }];
+      if(op.kind==='notch'||op.kind==='remove-notch'||op.kind==='revise-notch'){
+        let updated:typeof marks;
+        if(op.kind==='revise-notch'){
+          const prior=marks.find(m=>m.id===op.id && m.pieceId===id && m.mode==='notch');
+          if(!prior || prior.notchDistance?.mm!==op.previous || op.reference.distance.mm<=0 ||
+            patternMarks.some(m=>m.id===op.id) || shirtConstructionFeatures(candidate,id)?.notches.some(n=>
+              n.markId!==op.id && Math.hypot(n.at.x-op.at.x,n.at.y-op.at.y)<=0.05))
+            throw Error('Check the new position of the draft notch.');
+          const mark=measuredNotch(candidate,id,op.at,op.reference,op.id);
+          updated=marks.map(m=>m===prior ? {...m,...mark} : m);
+        } else if(op.kind==='notch'){
+          const mark=op.reference ? measuredNotch(candidate,id,op.at,op.reference,op.id) : notchNear(piece,op.at);
+          if(!mark||marks.some(m=>m.id===op.id))throw new Error('Choose a new position on the cutting line.');
+          updated=[...marks,{...mark,id:op.id}];
         } else {
           if (!marks.some((m) => m.id === op.id && m.pieceId === id && m.mode === 'notch'))
             throw new Error('Only drawn notches can be removed.');
@@ -11076,6 +11427,13 @@ function ShirtWorkbench({
           updated = marks.filter((m) => m.id !== op.id);
         }
         return contourPlan(edited, next, updated, id, undefined, write, snapshot, draftDarts);
+      }
+      if(op.kind==='edge-allowance'){
+        const edge = workingAllowance(candidate, id, op);
+        const change = edge.change(op.delta);
+        const plan = propose(id, { move: change.move, preserveDrawing: true });
+        edge.verify(plan.candidate, change.outline);
+        return plan;
       }
       if (op.kind === 'allowance') {
         if (candidate.authoredFinishes?.has(id) || candidate.authoredDartCuts?.has(id))
@@ -11176,7 +11534,8 @@ function ShirtWorkbench({
       apply: (options) => {
         const rules = options?.rules ?? workspacePattern.contourRules;
         assertRules(candidate, rules, pointsOfMeasure);
-        const updated = options?.geometry ?? geometry;
+        const input = options?.geometry ?? geometry;
+        const updated = options?.fitLandmarks ? { ...input, fitLandmarks: options.fitLandmarks } : input;
         const committed =
           rules === workspacePattern.contourRules ? updated : { ...updated, contourRules: rules };
         const range = options?.range;
@@ -11184,6 +11543,78 @@ function ShirtWorkbench({
         const includeMarks = marks !== patternMarks;
         const structure = committed !== workspacePattern;
         const links = seams !== customSeams;
+        const linked = options?.draft !== undefined ? options : undefined;
+        if (linked) {
+          if (!gradeVersion || (!contourOrigin && !linked.draft) || draft.dirty || input !== workspacePattern || links)
+            throw Error('Finish the current edit before applying.');
+          return gradeVersion.withContourDraft(linked.draft, () => {
+            // A notch does not change the outline. Writing even an empty
+            // piece-edits record here invalidates an otherwise unchanged size.
+            if (next === pieceEdits && (includeMarks || structure)) {
+              saveGradeMarks(marks, gradeVersion, committed);
+              return;
+            }
+            let state = committed;
+            const previous = applyShirtPieceEdits(baseFixture, pieceEdits);
+            const resolved = { ...pieceEdits };
+            const linkedNotches: string[] = [];
+            const linkedLines: string[] = [];
+            for (const piece of edited.pieces) {
+              const id = piece.pieceId;
+              const prior = previous.pieces.find(p => p.pieceId === id);
+              if (!prior || (id !== pieceId && next[id] === pieceEdits[id] &&
+                !symmetryContourChanged(prior.contours[0].vertices, piece.contours[0].vertices))) continue;
+              const updated = saveContourChange(baseFixture, state, edited, id);
+              if (updated === state) continue;
+              if (workspacePattern.grading?.sheets.some(s => s.pieceId === id && s.marks?.some(m => m.kind === 'notches')))
+                linkedNotches.push(id);
+              if (workspacePattern.grading?.sheets.some(s => s.pieceId === id && s.marks?.some(m => m.kind === 'internal')))
+                linkedLines.push(id);
+              state = updated;
+              if (resolved[id]) resolved[id] = { ...resolved[id], ...shirtPieceDimensions(piece), moves: [] };
+            }
+            if (state === committed) throw Error('Move the selected contour before applying.');
+            const edits = Object.keys(resolved).some(id => resolved[id] !== pieceEdits[id]) ? resolved : pieceEdits;
+            const plan = prepareWorkspaceGeometry(state, customSeams, fasteners, edits, true, {
+              ...context, pieceEdits: edits,
+            });
+            for (const piece of edited.pieces) {
+              const saved = plan.edited.pieces.find(p => p.pieceId === piece.pieceId);
+              if (!saved || symmetryContourChanged(saved.contours[0].vertices, piece.contours[0].vertices))
+                throw Error('Review the linked contours before applying this change.');
+            }
+            assertContourPreview(edited, plan.edited);
+            let preserved = plan.next;
+            if (includeMarks || linkedNotches.length || linkedLines.length) {
+              const adjusted = linkedLines.length ? preserveGradeDrawing(previous, plan.edited, marks, darts).marks : marks;
+              const saved = previewPrecisionFixture(plan.edited, customSeams, adjusted);
+              if (linkedNotches.length || linkedLines.length) {
+                const original = previewPrecisionFixture(previous, customSeams, patternMarks);
+                for (const id of linkedNotches) {
+                  preserved = keepContourNotches(
+                    readPieceGrading(baseFixture, workspacePattern, id), original,
+                    readPieceGrading(plan.updated, preserved, id), saved,
+                  );
+                }
+                for (const id of linkedLines) {
+                  preserved = keepGradedLines(
+                    readPieceGrading(baseFixture, workspacePattern, id), original, saved,
+                    readPieceGrading(plan.updated, preserved, id),
+                  );
+                }
+              }
+              for (const mark of marks) {
+                if (!mark.notchDistance) continue;
+                const stroke = (drawing: ShirtFixture) => shirtConstructionFeatures(drawing, mark.pieceId)
+                  ?.notches.find(n => n.markId === mark.id)?.seg;
+                const before = stroke(candidate), after = stroke(saved);
+                if (!before || !after || before.some((p, i) => Math.hypot(p.x - after[i]!.x, p.y - after[i]!.y) > 1e-5))
+                  throw Error('Check the notch at ' + mark.notchDistance.mm + ' mm before applying this change.');
+              }
+            }
+            commitWorkspacePattern({ ...plan, next: preserved }, marks);
+          });
+        }
         recordContour(
           shirtPieceStorageKey(baseFixture),
           {
@@ -11663,13 +12094,15 @@ function ShirtWorkbench({
           selectPiece(pieceId);
           return;
         }
-        const { startId, endId, startControl, endControl } = drafted.outlineCurves![existing]!;
+        const curve = drafted.outlineCurves![existing]!;
+        const { startId, endId, startControl, endControl } = curve;
         const ids = drafted.outlineVertexIds!;
         const i = ids.indexOf(startId);
         const j = ids.indexOf(endId);
         const count = ids.length;
-        const fraction =
-          (((start.index - i + count) % count) + bend.ratio) / ((j - i + count) % count);
+        const step = (start.index - i + count) % count;
+        const times = curveParameters(curve, (j - i + count) % count);
+        const fraction = times[step]! + (times[step + 1]! - times[step]!) * bend.ratio;
         const t = Math.max(0.08, Math.min(0.92, fraction));
         const source = sampleWorkspaceCubic(
           drafted.outline[i]!,
@@ -12187,6 +12620,7 @@ function ShirtWorkbench({
       ...workspacePattern,
       removed: [...new Set([...workspacePattern.removed, pieceId])],
       pieces: [...workspacePattern.pieces.filter(({ id }) => id !== pieceId), ...parts],
+      editablePaths: workspacePattern.editablePaths?.filter((path) => path.pieceId !== pieceId),
       boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
       outlineInsertions: workspacePattern.outlineInsertions?.filter(
         (edit) => edit.pieceId !== pieceId,
@@ -12470,6 +12904,7 @@ function ShirtWorkbench({
             ? {
                 ...copy,
                 id: pieceId,
+                grades: layer.grades,
                 sourceCenterMm: visible.sourceCenterMm,
                 outlineVertexIds: visible.contours[0].vertices.map(({ vertexId }) => vertexId),
               }
@@ -12487,6 +12922,11 @@ function ShirtWorkbench({
   }
 
   function pieceDeleteReason(pieceId: string) {
+    if (workspacePattern.grading?.sheets.some((s) => s.rows.some((r) =>
+      r.facing && r.facing.sourceId === pieceId && r.facing.state !== 'detached',
+    ))) return 'Unlink the graded facing in Layers → Pieces before removing its source.';
+    if (workspacePattern.grading?.dependencies?.some(({ lead, follow }) => lead.pieceId === pieceId || follow.pieceId === pieceId))
+      return 'Remove grading links in Layers → Pieces before deleting this piece.';
     if (linkedPartner(workspacePattern.symmetryLinks ?? [], pieceId))
       return 'Unlink the mirrored piece before deleting it.';
     if (!draftProject && fixture.pieces.length <= 1)
@@ -12538,6 +12978,7 @@ function ShirtWorkbench({
         ),
       boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
       outlineInsertions: workspacePattern.outlineInsertions?.filter((edit) => edit.pieceId !== pieceId),
+      editablePaths: workspacePattern.editablePaths?.filter((path) => path.pieceId !== pieceId),
       layerGuides: workspacePattern.layerGuides?.filter(
         ({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId,
       ),
@@ -13137,7 +13578,15 @@ function ShirtWorkbench({
     if (viewMode === 'desktop-only') useSnackBarStore.getState().showMessage(text, 'error');
   }
 
+  function blockedByGrading() {
+    if (historyExchange) return true;
+    if (!gradeInProgress.current) return false;
+    gradeInProgress.current();
+    return true;
+  }
+
   async function openArchive(file: File, acceptReplay = false) {
+    if (blockedByGrading()) return;
     setImporting(true);
     try {
       const archive = await readShirtProjectArchive(file);
@@ -13156,6 +13605,7 @@ function ShirtWorkbench({
     archiveFile?: File,
     acceptReplay = false,
   ) {
+    if (blockedByGrading()) return false;
     setImporting(true);
     setError(false);
     setMessage('');
@@ -13164,13 +13614,15 @@ function ShirtWorkbench({
       await serverWrites.current;
       const loaded = isShirtDraftProject(next)
         ? await readShirtDraftProject(next)
-        : await readShirtPatternSource(next, next.size);
+        : await readDeskPattern(next, next.size, archive?.editable.gradingOrigin);
+      if (blockedByGrading()) return false;
       const imported: ShirtFixture = loaded.fixture;
       if (!archive && supportOnly(imported)) throw Error('add fabric sheets');
       const loadedSource = loaded.source;
       const expandedSha256 = archive?.project.source.expandedSha256;
       if (expandedSha256 && imported.sha256 !== expandedSha256)
         throw new Error('The saved grading rules did not rebuild the archived pattern.');
+      if (!archive && !imported.gradeSource) recoverRange(shirtWorkspaceIdentity(imported));
       const savedGeometry = archive?.editable.geometry ?? readWorkspacePattern(imported);
       const replacement = applyWorkspacePattern(imported, savedGeometry);
       const edits = !archive
@@ -13208,6 +13660,9 @@ function ShirtWorkbench({
         installArchiveEntries([
           ...activeSizeEntries(replacement, snapshot, edits),
           [colorwaysStorageKey(replacement), snapshot.colorways],
+          ...(archive.editable.gradingOrigin && 'originKey' in loaded && typeof loaded.originKey === 'string'
+            ? [[loaded.originKey, archive.editable.gradingOrigin.geometry] satisfies [string, unknown]]
+            : []),
           ...archive.rangeEntries,
         ]);
       }
@@ -13279,10 +13734,17 @@ function ShirtWorkbench({
         // The import, new and staged entry actions have been consumed. Reload
         // this tab into the same local source without changing a fresh visit.
         for (const key of ['new', 'entry', 'import']) url.searchParams.delete(key);
-        window.history.replaceState({ ...window.history.state, lekaloSourceId: resumeId }, '', url);
+        window.history.replaceState({
+          ...window.history.state,
+          lekaloSourceId: resumeId,
+          lekaloDraft: isShirtDraftProject(active) ? active : undefined,
+        }, '', url);
       }
       discardFitting();
-      if (sourceFixture.sha256 !== imported.sha256) setGradeSelection([]);
+      if (sourceFixture.sha256 !== imported.sha256 || sourceFixture.archiveId !== imported.archiveId) {
+        setGradeSelection(undefined);
+        setGradeStyles(new Map());
+      }
       sizeRangeLoad.current++;
       setSizeRangeSources(new Map());
       setSourceFixture(imported);
@@ -13365,7 +13827,7 @@ function ShirtWorkbench({
       draft.dirty
     )
       return;
-    void openDocument({ ...sourceFiles, size });
+    void openDocument({ ...sourceFiles, gradingBase, size });
   }
 
   async function openSample() {
@@ -14041,6 +14503,10 @@ function ShirtWorkbench({
   }
 
   function inspectExportIssue(target: ShirtExportTarget) {
+    if (target.kind === 'grade') {
+      openGrading(target.pieceId, target.size, target.point);
+      return;
+    }
     if (target.kind === 'fitting') {
       setTechPackOpen(false);
       if (viewMode === 'desktop-only')
@@ -14390,8 +14856,17 @@ function ShirtWorkbench({
     function handleKeyDown(event: KeyboardEvent) {
       if (editingCurve) return;
       if (event.defaultPrevented || event.isComposing || event.altKey) return;
+      if (gradeInProgress.current) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('dialog[open]')) return;
+      if (target?.closest('dialog[open], [role="dialog"][data-grade-review]')) return;
+      if (gradePiece && target?.matches('input[data-grade-axis]') && (event.metaKey || event.ctrlKey)) {
+        const key = event.key.toLowerCase();
+        if (key === 'z' || key === 'y') {
+          event.preventDefault();
+          stepHistory(key === 'y' || event.shiftKey ? 1 : -1);
+          return;
+        }
+      }
       if (
         target?.closest(
           'input,textarea,select,[contenteditable="true"],[role="combobox"][aria-expanded="true"],[role="listbox"],[role="menu"]',
@@ -15051,6 +15526,11 @@ function ShirtWorkbench({
 
   function selectCanvasTool() {
     setStartInternal(false);
+    bindingReturn.current = null;
+    setContourLine(undefined);
+    setGradePiece(undefined);
+    setGradeReturn(undefined);
+    setContourOrigin(undefined);
     pieceMesh.close();
     iron.close();
     preFold.close();
@@ -15166,6 +15646,16 @@ function ShirtWorkbench({
   }
 
   function restorePointBindingFocus() {
+    const origin = bindingReturn.current;
+    const bounds = beforeStation.current;
+    beforeStation.current = undefined;
+    if (origin) {
+      bindingReturn.current = null;
+      openGrading(origin.id, origin.size, origin.point, origin.view);
+      return;
+    }
+    if (bindingTool.pairPieceIds.length)
+      setKeyboardView(prev => ({ action: 'focus', bounds, paddingRatio: 0, sequence: (prev?.sequence ?? 0) + 1 }));
     requestAnimationFrame(() => {
       const entry =
         pointBindingEntry.current === 'mark' ? editPointBindingButton.current : undefined;
@@ -15173,22 +15663,33 @@ function ShirtWorkbench({
     });
   }
 
+  function editMatchedMark(mark: PatternMark) {
+    if (!mark.stationPair || !canPositionMark(mark) || !inspectSeams || pickingGeometry ||
+        finishing || chestActive || gradePiece || sizeRangeOpen || collarUnitOpen ||
+        seamLengthCheckOpen || draft.dirty || dockedTechPack) return false;
+    beginPointBinding(mark, 'mark');
+    return true;
+  }
+
   function beginPointBinding(
     mark = selectedPatternMark,
     entry: 'precision' | 'mark' = 'precision',
+    origin?: NonNullable<typeof bindingReturn.current>,
   ) {
-    const target = mark && canLinkPatternMark(mark) ? mark : undefined;
+    const target = mark && canPositionMark(mark) ? mark : undefined;
     const pieceId = target?.pieceId ?? selectedPieceId ?? fixture.pieces[0]?.pieceId;
     if (!pieceId || toolUnavailable) return;
     enteringPointBinding.current = precisionMenuOpen;
+    beforeStation.current = sheetCameraBounds(canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]'));
     pointBindingEntry.current = entry;
     selectCanvasTool();
     setTechPackOpen(false);
     setViewMode('desktop-only');
     selectPiece(pieceId);
-    bindingTool.begin(pieceId, target);
+    bindingReturn.current = origin ?? null;
+    bindingTool.begin(pieceId, target, origin?.size);
     requestAnimationFrame(() => {
-      focusPattern(false, pieceId, true);
+      if (!target?.stationPair) focusPattern(false, pieceId, true);
       bindingTool.focus();
     });
   }
@@ -15608,19 +16109,21 @@ function ShirtWorkbench({
 
   function activateCurveTool() {
     if (!focusedPiece) return;
+    focusContour(focusedPiece.pieceId);
+  }
+
+  function focusContour(id: string) {
     selectCanvasTool();
-    beginPieceDesk(focusedPiece.pieceId,false);
+    beginPieceDesk(id,false);
   }
 
   function beginPieceDesk(id: string, internal: boolean) {
     setStartInternal(internal);
-    const box = canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]')
-      ?.viewBox.baseVal;
-    beforeContour.current = box && {
-      minX: box.x,
-      maxX: box.x + box.width,
-      minY: -box.y - box.height,
-      maxY: -box.y,
+    beforeContour.current = {
+      bounds: sheetCameraBounds(
+        canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]'),
+      ),
+      grading: gradePiece === id,
     };
     setCurvePieceId(id);
     fitContour(id);
@@ -15683,6 +16186,136 @@ function ShirtWorkbench({
       }}
     />
   );
+
+  function chooseGradedPiece(id: string) {
+    if (gradeInProgress.current) return;
+    selectPiece(id);
+    setGradePiece(id);
+    focusPattern(false, id, true);
+  }
+  useEffect(() => {
+    const id = pendingGradeFocus.current;
+    if (!id || id !== gradePiece || importing || !table) return;
+    pendingGradeFocus.current = undefined;
+    if (!baseFixture.pieces.some(p => p.pieceId === id)) {
+      setGradePiece(undefined);
+      setError(true);
+      setMessage('This piece is missing from the grading base.');
+      return;
+    }
+    chooseGradedPiece(id);
+  }, [gradePiece, importing, table, baseFixture]);
+  function linkedPoint(id: string, size: string, selection: { point: string } | { vertex: string }, measurement?: ContourRuler) {
+    if (toolUnavailable || (gradeInProgress.current && !measurement) || draft.dirty)
+      throw Error('Finish the current edit before switching.');
+    const piece = fixture.pieces.find(p => p.pieceId === id);
+    if (!piece || !gradeVersion || sourceFixture.gradingOrigin)
+      throw Error('Reopen the original pattern before switching.');
+    gradeVersion.check();
+    if ((fixture.authoredAllowances?.has(id) || fixture.authoredFinishes?.has(id)) && stitchPiece(fixture, piece))
+      throw Error('Check the stitch line and cut separately on this piece.');
+    const target = resolveContourPoint(readPieceGrading(baseFixture, workspacePattern, id), piece, size, selection);
+    if (measurement && (size !== target.projectSize ||
+      target.vertex !== (measurement.fromEnd ? measurement.end : measurement.start).vertex))
+      throw Error('Review the start of this line on the working piece.');
+    return target;
+  }
+
+  function editLinkedContour(size: string, point: string, view: GradeContourView, line?: ContourRuler) {
+    if (!gradePiece) return;
+    const target = linkedPoint(gradePiece, size, { point }, line);
+    focusContour(gradePiece);
+    selectPiece(gradePiece);
+    setContourLine(line);
+    setContourOrigin({ ...target, view });
+  }
+
+  function previewGradeNotch(size: string, point: string, line: ContourRuler, original?: import('./pattern-marks').PatternMark) {
+    if (!gradePiece) throw Error('Select the working piece.');
+    linkedPoint(gradePiece, size, { point }, line);
+    const edited = applyShirtPieceEdits(baseFixture, pieceEdits);
+    const root = contourPlan(edited, pieceEdits, patternMarks, gradePiece);
+    if (original) {
+      const { updated, stroke } = moveMeasuredNotch(root.candidate, gradePiece, original, line);
+      const next = patternMarks.map(mark => mark.id === original.id ? updated : mark);
+      const { candidate } = contourPlan(edited, pieceEdits, next, gradePiece);
+      const placed = shirtConstructionFeatures(candidate, gradePiece)?.notches.filter(n => n.markId === original.id);
+      if (placed?.length !== 1 || placed[0].seg.some((p,i) => Math.hypot(p.x-stroke[i].x,p.y-stroke[i].y) > 1e-5))
+        throw Error('The notch moved away from the measured position. Check the line again.');
+      const state = keepGradedNotches(readPieceGrading(baseFixture, workspacePattern, gradePiece), root.candidate, candidate, original.id);
+      return { stroke, apply: () => {
+        if (state === workspacePattern) saveGradeMarks(next);
+        else commitWorkspacePattern(prepareWorkspaceGeometry(state, customSeams, fasteners, pieceEdits, true), next);
+      } };
+    }
+    const { marks, stroke } = prepareRulerNotch(root, gradePiece, line, crypto.randomUUID());
+    // Keep the source check from preview time, including the contour draft.
+    return { stroke, apply: () => saveGradeMarks([...marks]) };
+  }
+
+  function resumeGradeContour(origin: NonNullable<typeof contourOrigin>, raw: string) {
+    const piece = fixture.pieces.find(p => p.pieceId === origin.pieceId);
+    if (!gradeVersion || !piece || draft.dirty || sourceFixture.gradingOrigin)
+      throw Error('Reopen the original pattern to resume this draft.');
+    const target = resolveContourPoint(readPieceGrading(baseFixture, workspacePattern, origin.pieceId), piece, origin.size, {point: origin.point});
+    if (target.vertex !== origin.vertex || target.projectSize !== origin.projectSize)
+      throw Error('Review the grading point on the working piece before resuming.');
+    gradeVersion.resumeContour(raw);
+    setContourLine(undefined);
+    setContourOrigin({ ...target, view:origin.view });
+  }
+
+  function gradeContourPoint(id: string, vertex: string, reading?: RulerReading) {
+    const origin = contourOrigin?.pieceId === id ? contourOrigin : undefined;
+    const size = origin?.size ?? baseFixture.projection.sizeToken;
+    const target = linkedPoint(id, size, { vertex });
+    const view = origin && { ...origin.view, ruler: reading ?? (vertex === origin.vertex ? origin.view.ruler : undefined) };
+    openGrading(id, size, target.point, view);
+    // On resume the previous camera belongs to the whole cutting table.
+    // Keep openGrading's fit to the recovered piece in that case.
+    const { bounds, grading } = beforeContour.current;
+    if (origin && grading && bounds) setKeyboardView(previous => ({
+      action: 'focus', bounds, paddingRatio: 0, sequence: (previous?.sequence ?? 0) + 1,
+    }));
+  }
+
+  function openGrading(id = focusedPieceId ?? fixture.pieces[0]?.pieceId, checkedSize?: string, point?: string, view?: GradeContourView) {
+    if (!id || toolUnavailable) return;
+    if (sourceFiles && sourceFixture.gradingOrigin && !workspacePattern.pieces.some(p => p.id === id)) {
+      if (draft.dirty) {
+        setError(true);
+        setMessage('Apply or cancel the placement before returning to grading.');
+        return;
+      }
+      const sourceSize = fixture.projection.sizeToken;
+      const size = sourceFixture.gradingOrigin.geometry.grading?.sheets
+        .find((sheet) => sheet.pieceId === id)
+        ?.rows.find((row) => row.sourceSize === sourceSize)?.size ?? sourceSize;
+      void openDocument({ ...sourceFiles, size: sourceFixture.gradingOrigin.base }).then(ok => {
+        if (!ok) return;
+        setTechPackOpen(false);
+        setViewMode('desktop-only');
+        setGradeReturn({ id, size: checkedSize ?? size, point });
+        pendingGradeFocus.current = id;
+        setGradePiece(id);
+      });
+      return;
+    }
+    selectCanvasTool();
+    setSeamMode('none');
+    setTechPackOpen(false);
+    setViewMode('desktop-only');
+    if (checkedSize) setGradeReturn({ id, size: checkedSize, point, view });
+    if (view?.display) setGradeSelection(view.display.shown);
+    chooseGradedPiece(id);
+  }
+  function closeGrading() {
+    setGradeHistoryError('');
+    if (gradeInProgress.current) return;
+    setGradeReturn(undefined);
+    setGradePiece(undefined);
+    requestAnimationFrame(() => gradeStudioButton.current?.focus({ preventScroll: true }));
+  }
 
   const gradeLengthTool = (
     <ShirtCanvasTool
@@ -16710,6 +17343,16 @@ function ShirtWorkbench({
         }
         onClick={() => beginMeasure()}
       />
+      <ShirtCanvasTool
+        triggerRef={gradeStudioButton}
+        label='Grading'
+        help={sourceFixture.gradingOrigin ? 'Return to grading on base ' + sourceFixture.gradingOrigin.base : undefined}
+        icon={GradeStudioIcon}
+        panelId='lekalo-grade-studio'
+        active={Boolean(gradePiece)}
+        disabled={toolUnavailable || !fixture.pieces.length}
+        onClick={() => (gradePiece ? closeGrading() : openGrading())}
+      />
       {gradeLengthTool}
       {sizeRangeAvailable && (
         <ShirtCanvasTool
@@ -17304,7 +17947,7 @@ function ShirtWorkbench({
   const movablePiece = !keyboardHints && canEditSheet && (!touchToolActive || togglePick)
     ? pieceRows.find(({identity}) => selectedKeys.includes(identity.key) && !tableMovementLocks.has(identity.pieceId))
     : undefined;
-  const canvasTools = (finishing || !gradeLengthsOpen) && (
+  const canvasTools = !gradePiece && (finishing || !gradeLengthsOpen) && (
     <div
       role='toolbar'
       aria-label={finishing ? 'Finishing tools' : 'Canvas tools'}
@@ -17639,6 +18282,7 @@ function ShirtWorkbench({
   const adjustingPattern =
     collarUnitOpen || sizeRangeOpen || chestActive || shoulderBalance.active || backWidth.active;
   const bottomPanelOpen = Boolean(
+    gradePiece ||
     dartTool.inspector ||
     showSeamActions ||
     gradeLengthsOpen ||
@@ -17666,6 +18310,7 @@ function ShirtWorkbench({
     !movingPom &&
     !(display.measurements && activePom);
   const pieceActions = pieceCommandsAvailable &&
+    !gradePiece &&
     !finishing &&
     !allowanceOpen &&
     !gradeLengthsOpen &&
@@ -17803,7 +18448,7 @@ function ShirtWorkbench({
   );
   const documentTitle = techCardEntry
     ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
-    : `${designName} · ${fixture.projection.sizeToken}`;
+    : designName;
   const savedDocument = serverState === 'saved' && savedSnapshot === project;
   const compactStatus = serverState === 'saving' ? 'saving' : savedDocument ? 'saved' : '';
   const documentStatus = (
@@ -17856,7 +18501,7 @@ function ShirtWorkbench({
       )}
     </>
   );
-  const exportMenu = (
+  const exportMenu = (onInspect = inspectExportIssue) => (
     <ShirtExportMenu
       inFileMenu={compactCommands}
       fixture={fixture}
@@ -17867,7 +18512,7 @@ function ShirtWorkbench({
       flatFitting={running ? undefined : acceptedCloth}
       fittingRunning={running}
       hasSewing={hasSewing}
-      onInspect={inspectExportIssue}
+      onInspect={onInspect}
       captureImage={
         body && viewMode !== 'desktop-only'
           ? async (request) => {
@@ -17893,6 +18538,9 @@ function ShirtWorkbench({
       }}
       className='flex h-[calc(100dvh-var(--shell-offset,0rem))] flex-col overflow-hidden bg-pageBg [&>section]:h-auto [&>section]:flex-1'
       data-lekalo-local-shirt=''
+      data-grade-backup={backupStatus}
+      data-grading-open={gradePiece ? '' : undefined}
+      data-station-pair={bindingTool.pairPieceIds.length ? '' : undefined}
       data-fitting-engine={engine}
     >
       {fileIssue && (
@@ -17905,11 +18553,59 @@ function ShirtWorkbench({
           </Button>
         </div>
       )}
+      {gradeOutline && (workspacePattern.grading || sourceFixture.gradingOrigin ||
+        workspacePattern.pieces.some((piece) => piece.facing)) && (
+        <GradeRecovery
+          key={sourceFixture.gradingOriginKey ?? gradeOutline[0]}
+          onAvailable={setGradeRecovery}
+          record={gradeOutline}
+          current={sourceFixture}
+          fixture={fixture}
+          source={source}
+          project={project}
+          files={sourceFiles}
+          range={sizeRangeEdits}
+        />
+      )}
+      {backupsOpen && (
+        <GradeBackups
+          status={backupStatus}
+          onClose={() => setBackupsOpen(false)}
+          onOpen={localDesk ? async (file) => {
+            if (blockedByGrading() || importing || running || draft.dirty) return false;
+            const archive = await readShirtProjectArchive(file);
+            return openDocument(archive.document, archive);
+          } : undefined}
+        />
+      )}
+      {historyExchange && (
+        <HistoryExchange
+          fixture={baseFixture}
+          workspace={workspacePattern}
+          onClose={() => setHistoryExchange(false)}
+          onApply={(next) =>
+            commitWorkspacePattern(
+              prepareWorkspaceGeometry(next, customSeams, fasteners, pieceEdits, true),
+            )
+          }
+        />
+      )}
       {sizeRangeFits && (
         <SizeRangeCompare
-          sizes={sizeRangeFits}
+          history={sizeRangeFits.preview ? draftHistory : fitHistory}
+          draft={!!sizeRangeFits.preview}
+          sizes={sizeRangeFits.sizes}
+          focus={sizeRangeFits.focus}
+          stale={sizeRangeFits.owner !== fixture || (!!sizeRangeFits.preview && sizeRangeFits.preview !== sizeRangePreview)}
+          poms={sizeRangeFits.poms ?? pointsOfMeasure}
           body={body}
           mannequinName={selectedModel.model?.name ?? 'Lekalo M'}
+          catalog={{
+            models,
+            activeId: modelId,
+            loading: modelCatalog.isFetching,
+            error: modelCatalog.isError,
+          }}
           options={{
             cotton: drapeFabrics.get(fabric.id)?.id ?? 'cotton',
             materialId: fabric.id,
@@ -17932,7 +18628,7 @@ function ShirtWorkbench({
           const [file, ...sheets] = files.filter(({ name }) => /\.dxf$/i.test(name));
           const rul = files.find(({ name }) => /\.rul$/i.test(name));
           if (file) void openDocument({ file, sheets: sheets.length ? sheets : undefined, rul });
-          else if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, size: undefined });
+          else if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, gradingBase: undefined, size: undefined });
         }}
       />
       <input
@@ -17954,7 +18650,7 @@ function ShirtWorkbench({
         onChange={(event) => {
           const rul = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
-          if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, size: undefined });
+          if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, gradingBase: undefined, size: undefined });
         }}
       />
       {flatIssue && (
@@ -18844,6 +19540,7 @@ function ShirtWorkbench({
           onSelectPiece: (key, { toggle }) => {
             const row = pieceRows.find(({ identity }) => identity.key === key);
             if (!row) return;
+            if (gradePiece) return chooseGradedPiece(row.identity.pieceId);
             if (seamActionsOpen && !finishing) clearSeamFocus();
             selectPiece(row.identity.pieceId, toggle);
           },
@@ -19215,12 +19912,13 @@ function ShirtWorkbench({
                 part='file'
                 desktop={!compactCommands}
                 fileTitle={compactCommands && compactStatus ? compactStatus + ' · ' + documentTitle : documentTitle}
-                fileAction={compactCommands && (
+                patternSize={techCardEntry ? undefined : fixture.projection.sizeToken}
+                fileAction={compactCommands && ((leave) => (
                   <>
                     {documentStatus}
-                    {exportMenu}
+                    {exportMenu((target) => leave(() => inspectExportIssue(target)))}
                   </>
-                )}
+                ))}
                 file={[
                   ...(techCardEntry
                     ? [
@@ -19267,6 +19965,17 @@ function ShirtWorkbench({
                     label: 'Import DXF / RUL',
                     run: () => inputRef.current?.click(),
                     disabled: importing || running || draft.dirty,
+                  },
+                  {
+                    label: 'History & exchange',
+                    run: () => setHistoryExchange(true),
+                    disabled: importing || running || draft.dirty || !!gradeInProgress.current || !!sourceFixture.gradingOrigin,
+                  },
+                  {
+                    label: backupStatus === 'failed' ? 'grading backups · save failed' :
+                      backupStatus === 'saving' ? 'grading backups · saving' : 'grading backups',
+                    run: () => setBackupsOpen(true),
+                    disabled: importing || running || draft.dirty || !!gradeInProgress.current,
                   },
                   {
                     label: 'Open project ZIP',
@@ -19335,7 +20044,7 @@ function ShirtWorkbench({
           actions: (
             <>
               {documentStatus}
-              {exportMenu}
+              {exportMenu()}
             </>
           ),
         }}
@@ -19853,7 +20562,18 @@ function ShirtWorkbench({
                     }}
                   />
                 )}
-                {!finishing && focusedDraftGrade && (
+                {!finishing && (
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='secondary'
+                    disabled={toolUnavailable}
+                    onClick={() => openGrading(focusedPiece.pieceId)}
+                  >
+                    GRADING
+                  </Button>
+                )}
+                {!finishing && !gradePiece && focusedDraftGrade && !fixedGrade && (
                   <ShirtGradeFields
                     key={'grading:' + focusedDraftGrade.id}
                     baseSize={fixture.projection.sizeToken}
@@ -20095,9 +20815,11 @@ function ShirtWorkbench({
           onMeasurementUnitChange: setCanvasUnits,
           rulerInCanvasTools: true,
           onViewModeChange: (mode) => {
+            if (mode === 'mannequin-only' && gradeInProgress.current) return;
             if (mode === 'desktop-only' && insideAssembly) setInsideAssembly(undefined);
             if (mode === 'mannequin-only') setSeamWalk(undefined);
             if (mode === 'mannequin-only' && gradeLengthsOpen) closeGradeLengths();
+            if (mode === 'mannequin-only') setGradePiece(undefined);
             if (mode === 'mannequin-only') facingTool.cancel();
             if (mode === 'mannequin-only') {
               shoulderBalance.cancel();
@@ -20131,6 +20853,7 @@ function ShirtWorkbench({
                 onChange={updateColorways}
                 sizes={fixture.sizeOptions}
                 onSizeChange={chooseSize}
+                localCuts={localFittingCuts(sourceFixture, workspacePattern)}
                 disabled={running || importing}
                 sizeDisabled={draft.dirty}
                 grades={
@@ -20140,11 +20863,10 @@ function ShirtWorkbench({
                         shown: visibleGrades,
                         onToggleAll: toggleGrades,
                         onChange: (size, shown) =>
-                          setGradeSelection(
-                            shown
-                              ? [...visibleGrades, size]
-                              : visibleGrades.filter((token) => token !== size),
-                          ),
+                          setGradeSelection([
+                            fixture.projection.sizeToken,
+                            ...(shown ? [...visibleGrades, size] : visibleGrades.filter((token) => token !== size)),
+                          ]),
                       }
                     : undefined
                 }
@@ -20290,7 +21012,85 @@ function ShirtWorkbench({
             )
           ) : (
             <div className='@container flex h-full min-h-0 min-w-0'>
-              <div
+              <GradeStudio
+                sourceFixture={sourceFixture}
+                onRecover={gradeRecovery?.open}
+                backupStatus={backupStatus}
+                measurements={pointsOfMeasure}
+                onChest={sizeRangeAvailable && sourceFixture.canonicalShirt && gradePiece
+                  ? (size) => {
+                      if (gradeInProgress.current || size === sourceFixture.projection.sizeToken) return;
+                      beginSizeRange({ only: size, origin: gradePiece, frontShare: 50, delta: 0 });
+                    }
+                  : undefined}
+                onCompareFit={sizeRangeAvailable ? compareGrading : undefined}
+                beginOffset={beginGradeOffset}
+                loadGradeSize={sizeRangeAvailable ? loadGradeSize : undefined}
+                measurementSpec={measurementSpec}
+                canUndo={canStep(-1)}
+                canRedo={canStep(1)}
+                onHistory={stepHistory}
+                historyError={gradeHistoryError}
+                bounds={gradeBounds}
+                onZoom={(action) => setKeyboardView((prior) => ({ action, sequence: (prior?.sequence ?? 0) + 1 }))}
+                pieceId={gradePiece}
+                initialSize={gradeReturn?.id === gradePiece ? gradeReturn?.size : undefined}
+                initialPoint={gradeReturn?.id === gradePiece ? gradeReturn?.point : undefined}
+                initialView={gradeReturn?.id === gradePiece ? gradeReturn?.view : undefined}
+                onContourPoint={sourceFixture.gradingOrigin ? undefined : editLinkedContour}
+                onPosition={sourceFixture.gradingOrigin || !gradeVersion ? undefined : (id, size, point, view) => {
+                  const target = patternMarks.find(m => m.id === id && m.pieceId === gradePiece);
+                  if (!target || !canPositionMark(target) || toolUnavailable || draft.dirty)
+                    throw Error('Finish the current edit and select the drawing again.');
+                  gradeVersion.check();
+                  beginPointBinding(target, 'mark', {id:target.pieceId, mark:id, size, point, view, version:gradeVersion});
+                }}
+                onPreviewNotch={sourceFixture.gradingOrigin || !gradeVersion ? undefined : previewGradeNotch}
+                reviewDrawing={patternMarks.some(m => m.pointBindings?.length) ? next => {
+                  const plan = prepareWorkspaceGeometry(next, customSeams, fasteners, pieceEdits, true);
+                  return reviewGradeDrawing(applyShirtPieceEdits(baseFixture, pieceEdits), plan.edited, patternMarks, darts);
+                } : undefined}
+                onLandmark={sourceFixture.gradingOrigin || !gradeVersion ? undefined : mark =>
+                  saveGradeMarks([...patternMarks, { ...mark, id: crypto.randomUUID() }])}
+                onRelink={sourceFixture.gradingOrigin || !gradeVersion ? undefined : mark => {
+                  const matched = patternMarks.filter(m => m.id === mark.id);
+                  if (matched.length !== 1 || matched[0]?.pieceId !== mark.pieceId || matched[0]?.placementKind !== 'landmark')
+                    throw Error('The point changed. Select it again.');
+                  saveGradeMarks(patternMarks.map(m => m.id === mark.id ? { ...m, pointBindings: mark.pointBindings } : m));
+                }}
+                shown={gradeSelection}
+                setShown={setGradeSelection}
+                styles={gradeStyles}
+                setStyles={setGradeStyles}
+                fixture={baseFixture}
+                artworkFixture={fixture}
+                graphic={gradePiece ? artwork.images.get(gradePiece) : undefined}
+                loadingGraphic={artwork.status === 'loading'}
+                workspace={workspacePattern}
+                color={(s, index) => gradeColors[index % gradeColors.length] ?? gradeColor(s)}
+                onChange={(next) =>
+                  commitWorkspacePattern(
+                    prepareWorkspaceGeometry(next, customSeams, fasteners, pieceEdits, true),
+                  )
+                }
+                onClose={closeGrading}
+                onPiece={chooseGradedPiece}
+                inProgress={gradeInProgress}
+                opening={importing}
+                onFit={(ids, preview) => {
+                  if (preview && ids?.length === 1) {
+                    const item = tablePieces?.find(({ identity }) => identity.pieceId === ids[0]);
+                    if (item) {
+                      const frame = cadTablePieceRigidTransformV1(item);
+                      focusConnection(preview.map((p) => frame.toDisplay(p)));
+                      return;
+                    }
+                  }
+                  if (ids) focusPatternPieces(new Set(ids), 0.1);
+                  else focusPattern(false, gradePiece, true);
+                }}
+                busy={toolUnavailable}
+                pan={canvasPan}
                 className={`flex w-full min-h-0 min-w-0 flex-col ${markTool.mode === 'notch' ? 'relative' : ''} ${seamLengthCheckOpen || gradeLengthsOpen || allowanceOpen || connectionCard || dockFastenerPair || bindingTool.active || facingTool.active || shoulderBalance.active || backWidth.active || chestActive || sizeRangeOpen || collarUnitOpen || markTool.mode === 'notch' ? '' : '@min-[40rem]:flex-row'}`}
               >
                 <div
@@ -20372,7 +21172,7 @@ function ShirtWorkbench({
                   }
                   onClickCapture={(event) => {
                     if (
-                      (precision.mode || bindingTool.active || facingTool.drafting) &&
+                      (gradePiece || precision.mode || bindingTool.active || facingTool.drafting) &&
                       !canvasPan &&
                       !hasSheetSelectionModifier(event) &&
                       event.target instanceof Element &&
@@ -20477,7 +21277,8 @@ function ShirtWorkbench({
                   onDoubleClickCapture={(event) => {
                     // Contour insertion is handled on pointer-up. A double tap on
                     // the keypad must not reset the sheet camera or close the tool.
-                    if (editingCurve) {
+                    if (editingCurve || gradePiece) {
+                      if (gradePiece) event.preventDefault();
                       event.stopPropagation();
                       return;
                     }
@@ -20692,6 +21493,8 @@ function ShirtWorkbench({
                       (facingTool.pick(event) || bindingTool.pick(event) || precision.pick(event))
                     )
                       return;
+                    if (bindingTool.pairPieceIds.length && event.target instanceof Element &&
+                        event.target.closest('svg[data-sheet-viewport]')) return;
                     if (
                       (bindingTool.active || facingTool.drafting) &&
                       !canvasPan &&
@@ -20918,7 +21721,7 @@ function ShirtWorkbench({
                         (!compactTruing || !curveTruingPanel) &&
                         canvasTools}
                       {!narrowViewport && precision.controls}
-                      {selectedBindings && !finishing && !precision.mode && !trueCurveDraft && (
+                      {selectedBindings && !gradePiece && !finishing && !precision.mode && !trueCurveDraft && (
                         <div className='pointer-events-auto flex flex-wrap items-center gap-1 border border-borderColor bg-bgColor py-0.5 pl-1'>
                           <Button
                             ref={editPointBindingButton}
@@ -21561,11 +22364,11 @@ function ShirtWorkbench({
                   <PatternImportDxfPhaseECadTableZeroConnectCanvasV1
                     catalog={catalog}
                     projection={fixture.tableProjection}
-                    tableSessionOwner={canvasTable ?? undefined}
+                    tableSessionOwner={drawingTable ?? undefined}
                     compactReview
                     showRulers={false}
                     directManipulation
-                    onPieceMove={moveTablePiece}
+                    onPieceMove={bindingTool.pairPieceIds.length ? undefined : moveTablePiece}
                     onDirectDragPreview={(svg, keys) => {
                       const previewSeams = previewCanvasSeamConnections(svg, keys);
                       return (delta) => {
@@ -21619,6 +22422,14 @@ function ShirtWorkbench({
                         if (fusingPieceId && inspectSeams) {
                           openFusingFromCanvas(fusingPieceId);
                           return true;
+                        }
+                        // The table owns the pointer through pointer-up. Handle a tap
+                        // here, after it has excluded drags and multi-touch gestures.
+                        const landmark = pressedTarget.closest('[data-workbench-landmark]')
+                          ?.getAttribute('data-cad-pattern-mark');
+                        if (landmark && !hasSheetSelectionModifier(event)) {
+                          const station = patternMarks.find(m => m.id === landmark);
+                          if (station && editMatchedMark(station)) return true;
                         }
                         const mark = pressedTarget.closest('[data-pattern-mark-piece-drag]');
                         const markId = mark?.getAttribute('data-cad-pattern-mark');
@@ -21679,9 +22490,16 @@ function ShirtWorkbench({
                       finishingPick.clear();
                       return false;
                     }}
-                    directPan={canvasPan || editingCurve}
+                    directPan={canvasPan || editingCurve || Boolean(gradePiece) || !!bindingTool.pairPieceIds.length}
                     additiveSelection={togglePick}
                     pieceForeground={(pieceId, unit, layer, zoom, labelBox) => {
+                      if (gradePiece && layer !== 'labels') return undefined;
+                      if (gradePiece)
+                        return gradePiece === pieceId ? (
+                          <GradeOverlay unit={unit} />
+                        ) : (
+                          <GradeDestination pieceId={pieceId} unit={unit} />
+                        );
                       const fall = layer === 'labels' ? collarFall.overlay(pieceId, unit) : null;
                       const buttons =
                         finishing && layer === 'labels' ? (
@@ -21853,8 +22671,9 @@ function ShirtWorkbench({
                     keyboardView={keyboardView}
                     backdrop={
                       <>
-                        {display.form && !editingCurve &&
+                        {display.form && !editingCurve && !bindingTool.pairPieceIds.length &&
                           table &&
+                          !gradePiece &&
                           !dockedTechPack &&
                           !allowancePieceId &&
                           !checkedSeam &&
@@ -21955,9 +22774,10 @@ function ShirtWorkbench({
                         )}
                       </>
                     }
-                    pieceFeatures={allowancePieceId ? undefined : displayedPieceFeatures}
+                    pieceFeatures={allowancePieceId ? undefined : bindingPieceFeatures}
                     lockedPieceIds={tableMovementLocks}
                     showPieceQuantity={
+                      !bindingTool.active &&
                       !editingCurve &&
                       !chestActive &&
                       !finishing &&
@@ -21997,7 +22817,7 @@ function ShirtWorkbench({
                       ])
                     }
                     pieceSeamHighlights={
-                      finishing || chestActive || allowancePieceId || walkSeam || capTrace
+                      gradePiece || finishing || chestActive || allowancePieceId || walkSeam || capTrace
                         ? undefined
                         : (pieceId) =>
                             visibleSeams.flatMap((item) =>
@@ -22018,6 +22838,14 @@ function ShirtWorkbench({
                             )
                     }
                     pieceAppearance={(pieceId, unit, zoom) => {
+                      if (gradePiece) {
+                        const partner = otherHalf(workspacePattern.symmetryLinks, gradePiece);
+                        const context = gradePiece === pieceId ? 'active' : partner === pieceId ? 'pair' : 'other';
+                        return {
+                          dimmed: context !== 'active',
+                          overlay: <PieceContext pieceId={pieceId} partner={partner} active={context === 'active'} />,
+                        };
+                      }
                       // The focused editor hides the rest of the sheet, including every annotation.
                       if (editingCurve && pieceId !== curvePieceId) return {};
                       if (chestActive && chestMeasure)
@@ -22177,6 +23005,8 @@ function ShirtWorkbench({
                         : undefined;
                       const dartOutline = dartPreview?.outline;
                       const showMeasurements =
+                        !gradePiece &&
+                        !bindingTool.active &&
                         !dockedTechPack &&
                         !walkSeam &&
                         !seamLengthCheckOpen &&
@@ -22208,7 +23038,9 @@ function ShirtWorkbench({
                         fillCss: 'var(--lekalo-pattern-fill)',
                         fillOpacity: 0.42,
                         showAllowance: showCut,
-                        dimmed: backWidth.active
+                        dimmed: bindingTool.pairPieceIds.length
+                          ? !!bindingTool.focusedSide && bindingTool.focusedSide !== pieceId
+                          : backWidth.active
                           ? pieceId !== backWidth.pieceId
                           : gradeLengthsOpen && gradeLengthChoice?.pieceId
                             ? gradeLengthChoice.pieceId !== pieceId
@@ -22437,7 +23269,6 @@ function ShirtWorkbench({
                             })}
                             {addPoint.active && addPoint.cueFor(pieceId, unit)}
                             {precision.cueFor(pieceId, unit)}
-                            {bindingTool.overlay(pieceId, unit)}
                             {facingTool.overlay(pieceId, unit)}
                             {shoulderBalance.overlay(pieceId, unit)}
                             {backWidth.overlay(pieceId, unit)}
@@ -22769,7 +23600,8 @@ function ShirtWorkbench({
                             {elastic.edgeHint?.piece.pieceId === pieceId && (
                               <EdgeAlignment hit={elastic.edgeHint} />
                             )}
-                            {!gradeLengthsOpen &&
+                            {!gradePiece &&
+                              !gradeLengthsOpen &&
                               fixture.gradeContours.get(pieceId) &&
                               Array.from(fixture.gradeContours.get(pieceId)!)
                                 .filter(([size]) => visibleGrades.includes(size))
@@ -22780,6 +23612,7 @@ function ShirtWorkbench({
                                     points={points.map(({ x, y }) => `${x},${-y}`).join(' ')}
                                     fill='none'
                                     stroke={gradeColor(size)}
+                                    opacity={gradeStyles.get(size)?.opacity}
                                     strokeWidth={1.2}
                                     vectorEffect='non-scaling-stroke'
                                     pointerEvents='none'
@@ -22910,6 +23743,9 @@ function ShirtWorkbench({
                                     !facingTool.drafting &&
                                     !mark.internalSource &&
                                     !mark.pointBindings?.length &&
+                                    !mark.internalRecipe &&
+                                    !mark.linkedMirror &&
+                                    !mark.internalSource &&
                                     !mark.waistband &&
                                     !mark.reinforcement &&
                                     ['line', 'curve', 'polygon'].includes(mark.mode),
@@ -23064,6 +23900,17 @@ function ShirtWorkbench({
                                   }};
                                 }}
                                 projectName={documentTitle}
+                                origin={contourOrigin}
+                                initialLine={contourOrigin?.pieceId === pieceId ? contourLine : undefined}
+                                onGradeRuler={origin => {
+                                  setContourLine(undefined);
+                                  setContourOrigin(origin);
+                                }}
+                                resumeGrade={resumeGradeContour}
+                                initialVertex={contourOrigin?.pieceId === pieceId ? contourOrigin.vertex : undefined}
+                                gradeSize={contourOrigin?.pieceId === pieceId ? contourOrigin.size : baseFixture.projection.sizeToken}
+                                gradeLabels={contourRules}
+                                onGradePoint={contourRules?.size ? (vertex, reading) => gradeContourPoint(pieceId, vertex, reading) : undefined}
                                 key={pieceId}
                                 pieces={pieceRows.flatMap(({ identity }) => {
                                   const id = identity.pieceId;
@@ -23072,15 +23919,19 @@ function ShirtWorkbench({
                                     : [];
                                 })}
                                 onPiece={(id) => {
+                                  setContourOrigin(previous => previous?.pieceId === id ? previous : undefined);
+                                  setContourLine(undefined);
                                   selectPiece(id);
                                   setCurvePieceId(id);
                                   fitContour(id);
                                 }}
                                 onExit={() => {
-                                  const bounds = beforeContour.current;
+                                  const { bounds } = beforeContour.current;
                                   setKeyboardView((previous) => ({
                                     action: 'focus', bounds, paddingRatio: 0, sequence: (previous?.sequence ?? 0) + 1,
                                   }));
+                                  setContourOrigin(undefined);
+                                  setContourLine(undefined);
                                   setCurvePieceId(undefined);
                                 }}
                                 undo={canStep(-1) ? () => stepHistory(-1) : undefined}
@@ -23218,6 +24069,7 @@ function ShirtWorkbench({
                               .filter(
                                 (mark) =>
                                   mark.pieceId === pieceId &&
+                                  !bindingTool.previewedPair?.has(mark.id) &&
                                   mark.mode !== 'notch' &&
                                   mark.mode !== 'callout' &&
                                   (display.measurements || !mark.mode.startsWith('measure-')) &&
@@ -23250,11 +24102,11 @@ function ShirtWorkbench({
                                   radius={14}
                                   unit={unit}
                                   onBeginLabelTurn={
-                                    mark.garmentLabel
+                                    mark.garmentLabel && !bindingTool.pairPieceIds.length
                                       ? (event) => beginLabelTurn(event, mark)
                                       : undefined
                                   }
-                                  selected={selectedMarkId === mark.id}
+                                  selected={!bindingTool.active && selectedMarkId === mark.id}
                                   allowPieceDrag={
                                     !finishing &&
                                     !editingCurve &&
@@ -23263,18 +24115,22 @@ function ShirtWorkbench({
                                       mark.mode,
                                     )
                                   }
-                                  showText={display.text}
+                                  showText={display.text && !(bindingTool.active && mark.stationPair)}
                                   onSelect={
                                     canvasPan ||
+                                    bindingTool.pairPieceIds.length > 0 ||
                                     internalDrawing.mode ||
                                     canvasSpecs.mode ||
                                     running ||
-                                    selectedMarkId === mark.id
+                                    (selectedMarkId === mark.id && !mark.stationPair)
                                       ? undefined
-                                      : () => selectWorkbenchMark(pieceId, mark.id)
+                                      : () => {
+                                          if (!editMatchedMark(mark)) selectWorkbenchMark(pieceId, mark.id);
+                                        }
                                   }
                                 />
                               ))}
+                            {bindingTool.overlay(pieceId, unit)}
                             {gradeLengthsOpen && !canvasPan && (
                               <g data-graded-length-lines='' fill='none'>
                                 {gradeLengthPieces
@@ -23415,6 +24271,7 @@ function ShirtWorkbench({
                   {viewMode === 'desktop-only' &&
                     selectionNavigation &&
                     !addPoint.active &&
+                    !gradePiece &&
                     !adjustingPattern &&
                     !bindingTool.active &&
                     !facingTool.active &&
@@ -23476,12 +24333,21 @@ function ShirtWorkbench({
                   <SizeRangePanel
                     key={sizeRangePanelRevision}
                     rows={sizeRangeRows}
+                    series={sizeRangeInitial?.only ? {
+                      base: fixture,
+                      sizes: sourceFixture.sizeOptions,
+                      views: gradeSizeViews,
+                      stepInputs: { documents: sizeRangeDocuments, workspace: workspacePattern, visible: gradeSelection },
+                      pom: pointsOfMeasure.find(({ id }) => id === chestPomId),
+                      unit: seamLengthUnit,
+                      limit: validSeamLengthLimit ? seamLengthLimit : Number(defaultSeamLengthLimits[seamLengthUnit]),
+                    } : undefined}
                     baseSize={sourceFixture.projection.sizeToken}
                     saved={sizeRangeEdits}
                     initial={sizeRangeInitial}
                     expanded={sizeRangeDetail}
                     onExpanded={setSizeRangeDetail}
-                    ready={sizeRangeRows.length === sourceFixture.sizeOptions.length}
+                    ready={sizeRangeRows.length === (sizeRangeInitial?.only ? 1 : sourceFixture.sizeOptions.length)}
                     preview={Boolean(sizeRangePreview)}
                     error={sizeRangeError}
                     onClear={() => {
@@ -23539,7 +24405,7 @@ function ShirtWorkbench({
                   </div>
                 )}
                 {(bindingTool.active || facingTool.active) && (
-                  <div className={canvasToolPanelClass}>
+                  <div className={canvasToolPanelClass + (bindingTool.active ? ' max-h-[min(50%,22rem)]!' : '')}>
                     {facingTool.active ? facingTool.controls : bindingTool.controls}
                   </div>
                 )}
@@ -23736,7 +24602,7 @@ function ShirtWorkbench({
                     }}
                   />
                 )}
-              </div>
+              </GradeStudio>
             </div>
           ),
           mannequin: (
@@ -24444,8 +25310,10 @@ async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<L
   // A direct sample link leaves the last active project untouched.
   const openSampleLink =
     new URLSearchParams(window.location.search).get('project') === sampleProject;
-  const saved =
-    fresh || openSampleLink ? undefined : await readActivePatternSource(resumeId).catch(() => undefined);
+  const tabDraft = window.history.state?.lekaloDraft;
+  const saved = fresh || openSampleLink ? undefined
+    : isShirtDraftProject(tabDraft) ? tabDraft
+    : await readActivePatternSource(resumeId).catch(() => undefined);
   const document: ActivePatternSource = openSampleLink
     ? { ...(await loadShirtSampleFiles()), archiveId: sampleProject }
     : saved ?? {
@@ -24456,7 +25324,8 @@ async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<L
       };
   const loaded = isShirtDraftProject(document)
     ? await readShirtDraftProject(document)
-    : await readShirtPatternSource(document, document.size);
+    : await readDeskPattern(document, document.size);
+  if (!loaded.fixture.gradeSource) recoverRange(shirtWorkspaceIdentity(loaded.fixture));
   const base = applyWorkspacePattern(loaded.fixture, readWorkspacePattern(loaded.fixture));
   const construction = readShirtConstructionEdits(
     applyShirtPieceEdits(base, readShirtPieceEdits(base)),
@@ -24499,7 +25368,7 @@ export function LekaloWorkbench() {
     const id = window.history.state?.lekaloSourceId;
     const resumeId = typeof id === 'string' && id ? id : undefined;
     const fresh =
-      (!resumeId && params.size === 0) ||
+      (!resumeId && params.size === 0 && !isShirtDraftProject(window.history.state?.lekaloDraft)) ||
       ['new', 'project', 'entry', 'import', 'techCard'].some((key) => params.has(key));
     void loadInitialWorkbench(fresh, resumeId)
       .then((value) => {

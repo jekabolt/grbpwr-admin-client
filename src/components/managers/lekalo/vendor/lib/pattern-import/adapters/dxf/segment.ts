@@ -1232,6 +1232,7 @@ function dedupeNotches(
   keep: 'cut' | 'seam',
   staleCut: boolean,
   allowanceMm: number,
+  drawnSlits?: ReadonlySet<number>,
 ): void {
   const { piece } = w;
   const raw = w.raw.filter(({ authoredGroup }) => !authoredGroup);
@@ -1347,7 +1348,20 @@ function dedupeNotches(
       continue;
     }
     const inw = inwardAt(n.at, target);
-    const proj: DxfNotch = { ...n, at: inw.at, dir: inw.n, angleDeg: deg(inw.n), on, distMm: 0 };
+    // A single, inward LINE on the cut carries its own direction. Keep it in
+    // Lekalo, including when reopening a graded DXF. Points, twins and slits
+    // transferred from another contour still need the local normal.
+    const retain =
+      on === 'cut' &&
+      d <= 0.001 &&
+      n.paths.length === 1 &&
+      drawnSlits?.has(n.paths[0]) &&
+      pointInPolygon(
+        { x: n.at.x + n.dir.x * n.depthMm, y: n.at.y + n.dir.y * n.depthMm },
+        target.pts,
+      );
+    const dir = retain ? n.dir : inw.n;
+    const proj: DxfNotch = { ...n, at: inw.at, dir, angleDeg: deg(dir), on, distMm: 0 };
     const twin = out.find(
       (o) => o.on === on && Math.hypot(o.at.x - proj.at.x, o.at.y - proj.at.y) <= 1.5,
     );
@@ -1492,7 +1506,10 @@ function transferNotches(sample: DxfBlockPiece, target: DxfBlockPiece): number {
 
 // ── public ──────────────────────────────────────────────────────────────────────────────────
 
-export function segmentDxf(read: DxfRead): DxfSegmentation {
+export function segmentDxf(
+  read: DxfRead,
+  options?: { retainNotchDirection?: true },
+): DxfSegmentation {
   const warnings: string[] = [];
   const page = read.doc.pages[0];
   const pathById = new Map(page.paths.map((p) => [p.id, p]));
@@ -1710,6 +1727,13 @@ export function segmentDxf(read: DxfRead): DxfSegmentation {
   if (sizes.length === 1)
     warnings.push(`single-size file (${sizes[0].token}) — grading cannot be measured`);
 
+  const drawnSlits = options?.retainNotchDirection
+    ? new Set(
+        page.paths
+          .filter((p) => p.pts.length === 2 && read.meta.pathEntity[p.id] === 'LINE')
+          .map((p) => p.id),
+      )
+    : undefined;
   // notches: dedupe per block with the mode's representative, then transfer R12 sample notches
   for (const id of identities) {
     for (const i of id.pieces) {
@@ -1720,6 +1744,7 @@ export function segmentDxf(read: DxfRead): DxfSegmentation {
         id.mode === 'A' ? 'seam' : 'cut',
         id.mode === 'A' && !isSample,
         allowance?.allowanceMm ?? PATIMPORT.defaultAllowanceMm,
+        drawnSlits,
       );
     }
     if (sampleSize) {
