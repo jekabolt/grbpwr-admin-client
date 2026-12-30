@@ -1,3 +1,5 @@
+import { deskVersion, type GradeOrigin } from './contour-session';
+import { draftRuler } from './grading/draft-ruler';
 import { AlignIcon } from './canvas-input';
 import { EnterFullScreenIcon } from 'ui';
 import { checkChangedPieces } from './studio-check';
@@ -75,7 +77,8 @@ export type DeskBinding = {
   accept: { current: (() => void) | undefined };
   pending: { current: (() => Proposal | undefined | false) | undefined };
   preview: (review: ReturnType<typeof reviewContour> | undefined) => void;
-  stage: (steps: DeskCommand[], peer?: string) => void;
+  ruler?: ReturnType<typeof draftRuler>;
+  stage: (steps: DeskCommand[], peer?: string, returnTo?: GradeOrigin) => void;
   interrupt: { current: (() => void) | undefined };
 };
 type Camera = { x: number; y: number; zoom: number; unit?: number };
@@ -628,6 +631,10 @@ type Binding = DeskBinding & {
   redo?: () => void;
 };
 type Props = {
+  origin?: GradeOrigin;
+
+  resumeGrade?: (link: GradeOrigin, raw: string) => void;
+  returnToPiece: (id: string) => void;
   dxfSource?: import('./export-project').ShirtDxfSource;
   initialInternal?: boolean;
   first: string;
@@ -647,6 +654,9 @@ type Props = {
 const restoringPreview = (panel?: string) =>
   panel === 'restore' || panel === 'conflict' || panel === 'forget';
 export function ContourDesk({
+  origin,
+  resumeGrade,
+  returnToPiece,
   initialInternal = false,
   first,
   canvas,
@@ -870,6 +880,7 @@ export function ContourDesk({
     watches = pins,
     lines = internal,
     focus: string | undefined = active === id && internal === lines ? markId : undefined,
+    returnTo = origin,
   ) {
     backup.check();
     setEnterEdge(undefined);
@@ -914,7 +925,8 @@ export function ContourDesk({
         watches,
         savedAt: Date.now(),
         outlines,
-        version: version(next.root),
+        origin: returnTo,
+        version: deskVersion(version(next.root), returnTo),
         result: draftResult(next.plan),
         active: id,
         internal: lines,
@@ -938,6 +950,10 @@ export function ContourDesk({
       backup.check();
       const saved = restoreDesk(backup.read()!, current, root, version(root));
       if (!labels.some((p) => p.id === saved.active)) throw new Error('Piece unavailable.');
+      if (saved.origin) {
+        if (!resumeGrade) throw Error('Open the graded piece to resume.');
+        resumeGrade(saved.origin, backup.read()!);
+      }
       setPins(saved.watches ?? []);
       setState(saved.state);
       setActive(saved.active);
@@ -972,9 +988,10 @@ export function ContourDesk({
     showTable(undefined);
     table.clear();
     if (alignment.on) alignment.toggle();
+    if (origin && origin.pieceId !== first) returnToPiece(origin.pieceId);
   }
-  function stage(steps: DeskCommand[], peer?: string) {
-    save(stageDesk(state, steps), peer);
+  function stage(steps: DeskCommand[], peer?: string, returnTo = origin) {
+    save(stageDesk(state, steps), peer, selected, pins, internal, undefined, returnTo);
   }
   function join(entry: Entry) {
     save(stageDesk(state, entry.steps), entry.first, entry.change.id);
@@ -1087,6 +1104,7 @@ export function ContourDesk({
     seamId: selected,
     aligned: alignment.on,
     peerPreview: setPeer,
+    ruler: origin?.view.ruler && active === origin.pieceId ? draftRuler(state, origin) : undefined,
     session,
     join,
     linked: !solo,
@@ -1186,10 +1204,16 @@ export function ContourDesk({
       }
       setPanel(undefined);
       backup.check();
+      if (origin && range?.rows.length)
+        throw Error('Apply this grading change before transferring other sizes.');
       commitDesk(
         next,
         current,
-        range?.rows.length ? gradeCommit(next.plan.geometry!, range.rows) : undefined,
+        origin
+          ? backup.read()
+          : range?.rows.length
+            ? gradeCommit(next.plan.geometry!, range.rows)
+            : undefined,
       );
       close();
       if (launch) {

@@ -6,6 +6,7 @@
 // our own kombinezon export refuses with the piece that is not point-for-point.
 import { existsSync, readFileSync } from 'node:fs';
 import { PATIMPORT } from 'lib/pattern-import/types';
+import { waitsUnchecked } from 'lib/pattern-import/pieces/unchecked';
 import { basename } from 'node:path';
 import type {
   CardSize,
@@ -462,10 +463,28 @@ export async function sectionShapeKink(o: { check: Check; pdf: string | null }) 
   const api = () => k.get();
   // the operator's answers the autopilot leaves (as the e2e operator gives them): "looked at the
   // outlines set aside", and the outline is the seam line (+ the default allowance)
-  for (let t = 0; t < 4 && stop; t++) {
+  for (let t = 0; t < 6 && stop; t++) {
     const step = api().session.step;
     if (step === 'pieces' && /set aside/.test(stop)) api().reviewAsides();
-    else if (step === 'meaning' && /which back: high \/ low\?/.test(stop)) {
+    else if (step === 'pieces' && /not checked against the print/.test(stop)) {
+      // Only this fixture simulates the operator explicitly accepting the eight
+      // printed sizes as drawn. Keep the wizard's review gate in the test path.
+      const ranks = new Set(
+        api().session.pieces?.families.flatMap((f) =>
+          f.candidates.filter(waitsUnchecked).map((c) => c.rank),
+        ),
+      );
+      check(
+        'K',
+        'Style A stops for review before the operator accepts eight sizes as drawn',
+        ranks.size === 8,
+        { ranks: [...ranks], stop },
+      );
+      if (ranks.size !== 8) break;
+      await api().editPieces(
+        [...ranks].map((rank) => ({ kind: 'as-drawn' as const, rank, on: true })),
+      );
+    } else if (step === 'meaning' && /which back: high \/ low\?/.test(stop)) {
       const i = api().inputs;
       const overrides = { ...i.overrides };
       for (const ask of api().session.semantics?.notchVariantAsks ?? []) {

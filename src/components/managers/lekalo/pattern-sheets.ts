@@ -172,6 +172,7 @@ function combineSheets(
     sha256,
     sizeOptions,
     gradeContours: new Map(),
+    gradeArtwork: new Map(),
     gradeDimensions: new Map(),
     gradedFusingSources: new Map(),
     authoredPieces: new Map(),
@@ -238,7 +239,12 @@ function combineSheets(
         });
       if (id !== p.identity && !native?.savedDisplayName) names.set(id, p.identity);
       catalog.segmentation.pieces.push({ ...p, block, identity: id });
-      for (const key of ['gradeDimensions', 'gradeContours', 'gradedFusingSources'] as const) {
+      for (const key of [
+        'gradeDimensions',
+        'gradeContours',
+        'gradedFusingSources',
+        'gradeArtwork',
+      ] as const) {
         const grades = source[key].get(p.identity);
         if (grades) (catalog[key] as Map<string, typeof grades>).set(id, grades);
       }

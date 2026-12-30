@@ -14,6 +14,7 @@ import { ShirtCalloutTable, type CalloutPlacement } from './callout-table';
 import type { ShirtCallout } from './callouts';
 import { BodyMeasurementChart } from './body-measurement-chart';
 import { ShirtPomTable } from './pom-table';
+import { measurementLabels } from './pom-revision';
 import { chestPomId } from './chest-adjustment';
 import { emptyMeasurementSpec, shirtDemoPoms, type ShirtMeasurementSpec, type ShirtPom } from './points-of-measure';
 
@@ -79,6 +80,7 @@ export function ShirtTechPackSheet({
   const measurement = usePatternImportDxfPhaseECadWorkbenchMeasurementUnitV1();
   const unit = measurement?.unit ?? 'cm';
   const data = useMemo(() => shirtTechPackData(fixture, project, unit), [fixture, project, unit]);
+  const sizeLabels = measurementLabels(data.pomGrades, project.editable?.geometry.grading?.sheets);
   const { placements, shirtReference } = project;
   const flats = useMemo(() => sheet === 'flats' ? techPackFlats(fixture, { placements, shirtReference }, flatFitting) : undefined,
     [sheet, fixture, placements, shirtReference, flatFitting]);
@@ -184,7 +186,7 @@ export function ShirtTechPackSheet({
             spec={project.measurementSpec ?? emptyMeasurementSpec} onChange={onChangeMeasurementSpec} />
         )}
         {sheet === 'measurements' && (
-          <ShirtPomTable rows={data.poms} sizes={data.pomGrades} base={data.sampleSize} fitSize={data.size}
+          <ShirtPomTable rows={data.poms} sizes={data.pomGrades} labels={sizeLabels} base={data.sampleSize} fitSize={data.size}
             unit={unit} grading={grading} onGradingChange={setGrading} spec={project.measurementSpec ?? emptyMeasurementSpec}
             activeId={activePomId} measured3D={measured3D} onShow={onShowPom} onAdjustChest={onAdjustChest}
             onDraw={onMeasure} onMeasure3D={onMeasure3D} canMeasure3D={canMeasure3D} measuring3D={measuring3D}

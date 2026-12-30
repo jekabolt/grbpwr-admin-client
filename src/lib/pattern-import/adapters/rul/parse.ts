@@ -93,6 +93,7 @@ export function parseRul(bytes: ArrayBuffer, name = 'the RUL'): RulTable {
   let sizeList: string[] | null = null;
   const rules = new Map<number, RulDelta[]>();
   const warnings: string[] = [];
+  const breakLabels: string[] = [];
   let ended = false;
   let cur: { id: number; nums: number[]; line: number } | null = null;
   const closeRule = () => {
@@ -144,6 +145,7 @@ export function parseRul(bytes: ArrayBuffer, name = 'the RUL'): RulTable {
     if (kv) {
       const key = kv[1].trim().toUpperCase().replace(/\s+/g, ' ');
       if (key === 'SIZE LIST') sizeList = kv[2].trim().split(/\s+/).filter(Boolean);
+      else if (key === 'BREAK') breakLabels.push(...kv[2].trim().split(/\s+/).filter(Boolean));
       else head[key] = kv[2].trim();
       continue;
     }
@@ -235,6 +237,14 @@ export function parseRul(bytes: ArrayBuffer, name = 'the RUL'): RulTable {
     );
   }
   const sampleIndex = sizeList.findIndex((s) => canon(s) === sampleKey);
+  // BREAK references size labels. An unmatched number is not a column index.
+  const columns = new Map(sizeList.map((size, index) => [canon(size), index]));
+  const breaks = new Set<number>();
+  for (const label of new Set(breakLabels)) {
+    const index = columns.get(canon(label));
+    if (index === undefined) warnings.push('Unknown BREAK size ' + label);
+    else breaks.add(index);
+  }
   return {
     version: banner,
     product: head['PRODUCT'] ?? null,
@@ -247,7 +257,7 @@ export function parseRul(bytes: ArrayBuffer, name = 'the RUL'): RulTable {
     ...(sampleIndices.length > 1 ? { declaredSizes } : {}),
     sample: sizeList[sampleIndex],
     sampleIndex,
-    breaks: [],
+    breaks: [...breaks].sort((a, b) => a - b),
     rules,
     warnings,
   };

@@ -80,6 +80,8 @@ export type RulGradedEntity = {
   closed: boolean;
   /** Per coordinate, in the entity's own order. */
   how: RulSlotHow[];
+  /** Source rule for directly tagged coordinates only, never interpolated weights. */
+  ruleIds?: (number | null)[];
   /**
    * Per coordinate, per size (`RulExpansion.sizes` order): the place written in that size's block,
    * block-local, in mm. `rule` coordinates are the exact grade points (trust `exact`).
@@ -1012,6 +1014,9 @@ export function expandRul(input: ExpandInput): RulExpansion {
         kind: m.kind,
         closed: m.closed,
         how: m.slots.map((_, k2) => g.how[e][k2] ?? 'still'),
+        ruleIds: m.slots.map((_, k2) =>
+          g.how[e][k2] === 'rule' ? g.of[e][k2]?.[0]?.rule ?? null : null,
+        ),
         at: m.slots.map((s, k2) =>
           sizes.map((_, si) => {
             let dx = 0;

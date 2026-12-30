@@ -6,7 +6,12 @@ import { closestOnPolyline } from 'lib/pattern-import/semantics/geom';
 import { cornerAnchors, positionAnchors } from 'lib/grade-map/contour';
 import { corrOf, fwdU } from 'lib/grade-map/corr';
 import { zoneGrade } from 'lib/fusing-dxf/zone-grade';
-import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtPoint } from './fixture';
+import {
+  shirtWorkspaceIdentity,
+  type ShirtFixture,
+  type ShirtPoint,
+  type ShirtWorkspaceRef,
+} from './fixture';
 import { fromPieceFraction, markPath, toPieceFraction } from './pattern-marks';
 import { shirtGeneratedCut, shirtStitchingContour } from './sewing';
 import { zipperFoldConstruction } from './zipper-fold';
@@ -168,7 +173,7 @@ export const pomModeLabels: Record<PomMode, string> = {
 };
 type Piece = ShirtFixture['pieces'][number];
 
-export const shirtPomsKey = (fixture: ShirtFixture) =>
+export const shirtPomsKey = (fixture: ShirtWorkspaceRef) =>
   `lekalo:shirt-poms:1:${shirtWorkspaceIdentity(fixture)}`;
 export function readShirtPoms(fixture: ShirtFixture): ShirtPom[] {
   try {

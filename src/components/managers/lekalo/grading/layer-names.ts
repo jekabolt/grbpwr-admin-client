@@ -1,0 +1,17 @@
+export const layerNames = [
+  'cut',
+  'sewing',
+  'internal',
+  'notches',
+  'drills',
+  'fasteners',
+  'graphics',
+  'fusing',
+  'grain',
+  'text',
+  'points',
+  'vectors',
+  'lengths',
+  'original',
+  'previous',
+] as const;

@@ -1,10 +1,13 @@
 import { contourDependencies } from './contour-dependencies';
+import { gradingLayers, layerPresets } from './grading/layers';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   beginDesk,
   draftResult,
+  deskVersion,
+  type GradeOrigin,
   restoreDesk,
   stageDesk,
   travelDesk,
@@ -278,6 +281,96 @@ it('replays a multi-piece draft without rewriting a supplier grade, rejects stal
   expect(review.otherSizes.has('L')).toBe(true);
   expect(() => commitDesk(second, { ...ctx.original })).toThrow('changed');
   expect(() => commitDesk(second, ctx.original)).toThrow('A preview wrote to history.');
+  const commits: unknown[] = [];
+  const staged = {
+    ...second,
+    plan: {
+      ...second.plan,
+      apply: (arg?: unknown) => {
+        commits.push(arg);
+      },
+    },
+  };
+  commitDesk(staged, ctx.original, 'desk version');
+  commitDesk(staged, ctx.original);
+  expect(commits).toEqual([{ draft: 'desk version' }, undefined]);
+  const mixed = {
+    ...staged,
+    past: [
+      ...staged.past,
+      { pieceId: 'a', operation: { kind: 'delete' as const, key: 'a:cut:2' } },
+    ],
+  };
+  expect(() => commitDesk(mixed, ctx.original, 'next')).toThrow('separately');
+  expect(commits).toHaveLength(2);
+  const notch = {
+    pieceId: 'a',
+    operation: { kind: 'notch' as const, id: crypto.randomUUID(), at: { x: 1, y: 2 } },
+  };
+  expect(() =>
+    commitDesk({ ...staged, past: [...staged.past, notch] }, ctx.original, 'next'),
+  ).toThrow('separately');
+  commitDesk({ ...staged, past: [notch] }, ctx.original, 'notch draft');
+  const measured = {
+    ...notch,
+    operation: {
+      ...notch.operation,
+      reference: {
+        edges: ['a:cut:1', 'a:cut:2'] as [string, string],
+        distance: { from: 'start' as const, mm: 35 },
+      },
+    },
+  };
+  expect(() =>
+    commitDesk({ ...staged, past: [...staged.past, measured] }, ctx.original, 'next'),
+  ).toThrow('Review the notch at 35 mm');
+  expect(commits).toEqual([{ draft: 'desk version' }, undefined, { draft: 'notch draft' }]);
+  // A draft may only revise a notch it placed itself on this piece and route.
+  const reference = measured.operation.reference;
+  const revision = {
+    pieceId: 'a',
+    operation: {
+      ...measured.operation,
+      kind: 'revise-notch' as const,
+      previous: 35,
+      reference: { ...reference, distance: { ...reference.distance, mm: 40 } },
+    },
+  };
+  const added = { ...session, past: [measured] };
+  expect(() => stageDesk(session, [revision])).toThrow('Select the notch');
+  expect(() => stageDesk(added, [{ ...revision, pieceId: 'b' }])).toThrow('Select the notch');
+  for (const patch of [
+    { previous: 33 },
+    { id: crypto.randomUUID() },
+    { reference },
+    {
+      reference: {
+        ...revision.operation.reference,
+        edges: ['a:cut:2', 'a:cut:1'] as [string, string],
+      },
+    },
+    { reference: { ...reference, distance: { mm: 40, from: 'end' as const } } },
+    {
+      reference: {
+        ...reference,
+        distance: { mm: 40, from: 'start' as const, stitching: true as const },
+      },
+    },
+  ]) {
+    expect(() =>
+      stageDesk(added, [{ ...revision, operation: { ...revision.operation, ...patch } }]),
+    ).toThrow('Select the notch');
+  }
+  const removed = {
+    pieceId: 'a',
+    operation: { kind: 'remove-notch' as const, id: measured.operation.id },
+  };
+  expect(() => stageDesk({ ...added, past: [measured, removed] }, [revision])).toThrow(
+    'Select the notch',
+  );
+  expect(() => stageDesk({ ...added, past: [measured, revision] }, [revision])).toThrow(
+    'Select the notch',
+  );
 });
 
 it('flags a translated edge even if both lengths match', async () => {
@@ -291,6 +384,105 @@ it('flags a translated edge even if both lengths match', async () => {
   );
   expect(review.changedIds).toEqual(new Set(['b']));
 });
+it('restores the checked grade and display settings even when saved object keys changed order', async () => {
+  const { ctx, root } = await joined();
+  const origin: GradeOrigin = {
+    pieceId: 'a',
+    vertex: 'a:cut:2',
+    point: 'P3',
+    projectSize: ctx.original.projection.sizeToken,
+    size: 'L',
+    view: {
+      mode: 'step',
+      dimension: 'size',
+      edit: true,
+      rules: true,
+      lens: false,
+      zoom: 8,
+      stack: { kind: 'xy', anchor: 'P3' },
+    },
+  };
+  const state = stageDesk(beginDesk(ctx.original, root), [
+    { pieceId: 'a', proposal: { move: contourMove([{ vertexId: origin.vertex, dx: 1, dy: 0 }]) } },
+    { pieceId: 'a', proposal: { move: contourMove([{ vertexId: origin.vertex, dx: 0, dy: 2 }]) } },
+  ]);
+  const earlier = travelDesk(state, false);
+  const saved = {
+    version: deskVersion('v1', origin),
+    origin,
+    active: 'a',
+    past: earlier.past,
+    future: earlier.future,
+    result: draftResult(earlier.plan),
+  };
+  const replay = (data: unknown) => restoreDesk(JSON.stringify(data), ctx.original, root, 'v1');
+  const restored = replay(saved);
+  expect(restored.origin).toEqual(origin);
+  const display = {
+    layers: layerPresets.check,
+    restoreLayers: gradingLayers,
+    grid: false,
+    isolation: 'pair' as const,
+    partner: 'b',
+    shown: [origin.projectSize],
+    restore: { active: 'L', visible: [origin.projectSize, 'L'] },
+  };
+  const ruler = { side: 'before' as const, stitching: true, mm: 45 };
+  const measured = {
+    ...origin,
+    size: origin.projectSize,
+    view: { ...origin.view, display, ruler },
+  };
+  const kept = { ...saved, version: deskVersion('v1', measured), origin: measured };
+  expect(replay(kept).origin).toEqual(measured);
+  const altered = (change: object) =>
+    replay({
+      ...kept,
+      origin: { ...measured, view: { ...measured.view, display: { ...display, ...change } } },
+    });
+  expect(() => altered({ grid: true })).toThrow('changed');
+  expect(() => altered({ layers: { ...gradingLayers, cut: 'bad' } })).toThrow('Invalid');
+  expect(() => altered({ layers: { ...gradingLayers, unrecognized: 'off' } })).toThrow();
+  expect(() => altered({ layers: { cut: 'pick' } })).toThrow();
+  for (const change of [{ side: 'after' }, { stitching: false }, { mm: 60 }]) {
+    const view = { ...measured.view, ruler: { ...ruler, ...change } };
+    expect(() => replay({ ...kept, origin: { ...measured, view } })).toThrow('changed');
+  }
+  expect(travelDesk(restored.state, true).plan.edits).toEqual(state.plan.edits);
+  expect(() => replay({ ...saved, origin: undefined })).toThrow('changed');
+  expect(() => replay({ ...saved, origin: { ...origin, point: 'P1' } })).toThrow('changed');
+  expect(() =>
+    replay({ ...saved, origin: { ...origin, view: { ...origin.view, zoom: 0 } } }),
+  ).toThrow('Invalid');
+  const wrong = { ...origin, projectSize: 'wrong' };
+  expect(() => replay({ ...saved, origin: wrong, version: deskVersion('v1', wrong) })).toThrow(
+    'working piece',
+  );
+  const { name, ...rest } = earlier.plan.edits!.a;
+  const reorder: ContourPlan = {
+    ...earlier.plan,
+    edits: { a: { ...rest, name } },
+  };
+  expect(draftResult(reorder, true)).not.toBe(draftResult(earlier.plan, true));
+  expect(replay({ ...saved, result: draftResult(reorder) }).origin).toEqual(origin);
+  const old = {
+    ...saved,
+    origin: undefined,
+    version: 'v1',
+    result: draftResult(earlier.plan, true),
+  };
+  expect(replay(old).state.past).toEqual(earlier.past);
+  const moves = [earlier.plan.edits!.a.moves[0], state.plan.edits!.a.moves[0]];
+  const result = () =>
+    draftResult({
+      ...state.plan,
+      edits: { a: { ...state.plan.edits!.a, moves } },
+    });
+  const initial = result();
+  moves.reverse();
+  expect(result()).not.toBe(initial);
+});
+
 it('restores a long history and redo branch, rejecting stale checks and altered commands', async () => {
   const { ctx, root } = await joined();
   const step = {

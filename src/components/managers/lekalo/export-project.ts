@@ -1,15 +1,15 @@
+import {
+  archiveMarksSchema as archiveMarks,
+  encodeArchiveMark,
+  validateArchiveMarks,
+} from './grading/archive-marks';
 import { captureSizeRange, restoreSizeRange, type SizeSnapshot } from './grading/size-archive';
 import type { PatternSourceFiles } from './pattern-source';
-import { recipeSchema } from './internal-recipe';
-import { pairSchema, syncStations } from './internal-pairs';
+import { syncStations } from './internal-pairs';
 import { v4 as uuidv4 } from 'uuid';
 import { skippedSeamIdsSchema } from './fitting-operations';
 import { allowancePressSchema, sectionEaseSchema } from './seam-pressing';
 import { layoutSchema } from './torso-placement';
-import { placementSchema } from './piece-hold';
-import { cellMm } from './piece-mesh';
-import { ironSchema } from './iron';
-import { clothFoldSchema } from './cloth-fold';
 import { seamWalkRange, trimSeamSamples } from './seam-span';
 import { zipSync, unzipSync, strFromU8, strToU8, type Zippable } from 'fflate';
 import { z } from 'zod';
@@ -54,12 +54,7 @@ import { shirtDartsSchema, type ShirtDart } from './darts';
 import { draftSheetsSchema, type DraftSheet } from './draft-sheets';
 import type { ShirtPlacement } from './simulation';
 import type { ShirtPrintPlacement } from './print-placement';
-import {
-  patternReferences,
-  canLinkPatternMark,
-  notchDistanceSchema,
-  type PatternMark,
-} from './pattern-marks';
+import { patternReferences, canLinkPatternMark, type PatternMark } from './pattern-marks';
 import type { ShirtTablePlacement } from './table-layout-storage';
 import { shirtColorwaysSchema, type ShirtColorways } from './colorways';
 import {
@@ -130,12 +125,14 @@ export type ShirtProjectState = Readonly<{
   callouts?: readonly ShirtCallout[];
   editable?: Readonly<{
     draftName?: string;
+    gradingOrigin?: ShirtFixture['gradingOrigin'];
     geometry: WorkspacePatternGeometry;
     edits: ShirtPieceEdits;
     seams: readonly ShirtCustomSeam[];
   }>;
   gradingRules?: File;
   sizeSnapshot?: SizeSnapshot;
+  collectSizeRange?: () => Promise<ArchivedSizeRange | undefined>;
   skippedSeamIds?: readonly string[];
 }>;
 
@@ -192,78 +189,8 @@ const customSpan = z.object({
   walkBackward: z.literal(true).optional(),
   trim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
 });
-const archiveMarks = z.array(
-  z.object({
-    id: identifier,
-    pieceId: identifier,
-    mode: z.enum([
-      'line',
-      'curve',
-      'polygon',
-      'rectangle',
-      'ellipse',
-      'measure-point',
-      'measure-line',
-      'measure-edge',
-      'callout',
-      'pin',
-      'topstitch-edge',
-      'grainline',
-      'cut-fold',
-      'notch',
-      'drill',
-      'hardware',
-      'lacing',
-      'label',
-    ]),
-    points: z.array(point).max(256),
-    text: z.string().optional(),
-    stitchMm: z.number().min(1).max(10).optional(),
-    clothFold: clothFoldSchema.optional(),
-    iron: ironSchema.optional(),
-    skipFitting: z.literal(true).optional(),
-    meshMm: cellMm.optional(),
-    hold: placementSchema.optional(),
-    foldGuide: z.boolean().optional(),
-    techCardFoldKey: identifier.optional(),
-    techCardFoldKind: z.enum(['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r']).optional(),
-    foldAtSeam: z
-      .object({
-        seamId: z.string().min(1),
-        side: z.enum(['a', 'b']),
-        toward: z.literal('inside'),
-      })
-      .optional(),
-    stitchFinish: stitchFinishSchema.optional(),
-    tangentFractions: z.array(point.nullable()).max(256).optional(),
-    incomingTangentFractions: z.array(point.nullable()).max(256).optional(),
-    seamTrim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
-    stitchOn: z.enum(['sewing', 'cut']).optional(),
-    edges: z.tuple([identifier, identifier]).optional(),
-    edgeFraction: z.number().min(0).max(1).optional(),
-    notchDistance: notchDistanceSchema.optional(),
-    pinScope: z.enum(['box', 'lasso', 'piece']).optional(),
-    drillDiameterMm: z.number().positive().max(50).optional(),
-    placementKind: z.enum(['drill', 'landmark', 'button', 'buttonhole']).optional(),
-    placementSizeMm: z.number().min(1).max(100).optional(),
-    buttonRow: buttonRowSchema.optional(),
-    hardware: hardwareSchema.optional(),
-    reinforcement: reinforcementSchema.optional(),
-    garmentLabel: garmentLabelSchema.optional(),
-    waistband: waistbandSchema.optional(),
-    lacing: lacingSchema.optional(),
-    guideline: z.boolean().optional(),
-    beginsOnEdge: z.boolean().optional(),
-    pointBindings: pointLineBindingsSchema.optional(),
-    internalSource: z.string().min(1).optional(),
-    stationPair: pairSchema.optional(),
-    internalRecipe: recipeSchema.optional(),
-    selectionGroup: z.string().min(1).max(128).optional(),
-    linkedMirror: z.object({ sourceId: identifier, axisId: identifier }).optional(),
-    offsetMm: z.number().min(0.5).max(130).optional(),
-  }),
-);
-const activeEdits = z.object({
+const activeEdits = z.strictObject({
+  gradingOrigin: z.strictObject({ base: identifier, geometry: workspacePatternSchema }).optional(),
   draftName: z.string().trim().min(1).max(100).optional(),
   geometry: workspacePatternSchema,
   edits: z.record(identifier, z.custom<ShirtPieceEdit>(isShirtPieceEdit)),
@@ -341,8 +268,24 @@ const gradingRulesSchema = z.object({
   sha256,
   path: z.literal(rulesPath),
 });
+// v1 readers validate project.json strictly but can discard nested fields in
+// editable. Advertise the required sections before an older editor can save a
+// flattened copy. A source RUL by itself needs no extra feature.
+const requiredFeature = z.enum(['grade-rules', 'grade-origin', 'size-range', 'facing']);
+function gradingFeatures(editable?: {
+  geometry: WorkspacePatternGeometry;
+  gradingOrigin?: unknown;
+  sizeRange?: unknown;
+}) {
+  const features: z.infer<typeof requiredFeature>[] = [];
+  if (editable?.geometry.grading) features.push('grade-rules');
+  if (editable?.gradingOrigin) features.push('grade-origin');
+  if (editable?.sizeRange) features.push('size-range');
+  if (editable?.geometry.pieces.some((piece) => piece.facing)) features.push('facing');
+  return features.length ? features : undefined;
+}
 const projectSchema = z.strictObject({
-  requiredFeatures: z.tuple([z.literal('size-range')]).optional(),
+  requiredFeatures: z.array(requiredFeature).min(1).optional(),
   skippedSeamIds: skippedSeamIdsSchema.optional(),
   editable: editableSchema.optional(),
   gradingRules: gradingRulesSchema.optional(),
@@ -630,15 +573,48 @@ function assertProjectPointBindings(marks: readonly PatternMark[]) {
 }
 
 export function parseShirtProject(value: unknown): ShirtProjectDocument {
-  const { mannequin, ...project } = projectSchema.parse(value);
-  if (!!project.requiredFeatures !== !!project.editable?.sizeRange)
-    throw Error('Missing required size range data.');
+  const parsed = projectSchema.safeParse(value);
+  if (!parsed.success) {
+    if (
+      parsed.error.issues.some(
+        (issue) =>
+          issue.path[0] === 'requiredFeatures' ||
+          (issue.path[0] === 'editable' && issue.code === 'unrecognized_keys'),
+      )
+    )
+      throw Error('This project needs a newer editor. Open it in the version that saved it.');
+    throw parsed.error;
+  }
+  const { mannequin, ...project } = parsed.data;
+  const required = project.requiredFeatures;
+  if (required) {
+    const expected = gradingFeatures(project.editable);
+    if (
+      !expected ||
+      expected.length !== required.length ||
+      expected.some((k) => !required.includes(k))
+    )
+      throw Error('The saved project is incomplete. Open the original project ZIP.');
+  }
+  const origin = project.editable?.gradingOrigin;
+  if (
+    origin &&
+    (origin.base === project.size ||
+      project.editable?.draftName ||
+      !origin.geometry.grading?.sheets.length ||
+      origin.geometry.grading.sheets.some(
+        (sheet) => (sheet.projectSize ?? sheet.base) !== origin.base,
+      ))
+  )
+    throw new Error('Review the saved grading base.');
+  if (project.editable?.sizeRange && !required) throw Error('Missing required size range data.');
   if (project.source.expandedSha256 && !project.gradingRules)
     throw new Error('The saved project needs its original grading rules.');
   if (!project.pieces.length && !project.draftSheets?.length)
     throw new Error('The project must contain a piece or a draft sheet.');
   const pieceIds = project.pieces.map(({ pieceId }) => pieceId);
   requireUnique(pieceIds, 'piece IDs');
+  validateArchiveMarks(project.patternMarks, pieceIds);
   if (
     project.patternMarks?.some(
       ({ mode, notchDistance, edges }) =>
@@ -952,12 +928,19 @@ export async function makeShirtProjectDownload(
     editable,
     gradingRules,
     sizeSnapshot,
+    collectSizeRange,
     skippedSeamIds,
   }: ShirtProjectState,
+  mode: 'export' | 'recovery' = 'export',
 ) {
   const range =
     sizeSnapshot ??
-    (editable && !source.draft ? await captureSizeRange(fixture, source, gradingRules) : undefined);
+    (editable &&
+    !source.draft &&
+    (mode === 'export' || !collectSizeRange) &&
+    !editable.gradingOrigin
+      ? await captureSizeRange(fixture, source, gradingRules)
+      : undefined);
   const [original, preview, prints] = await Promise.all([
     primaryDxf(fixture, source),
     previewPng ? readPng(previewPng) : undefined,
@@ -973,7 +956,20 @@ export async function makeShirtProjectDownload(
       }),
     ),
   ]);
-  const gradedCuts = source.draft ? makeShirtGradedCutsDxf(fixture, source) : undefined;
+  const sheets =
+    editable?.gradingOrigin?.geometry.grading?.sheets ?? editable?.geometry.grading?.sheets;
+  const gradedCuts =
+    mode === 'export' && (source.draft || sheets?.length)
+      ? makeShirtGradedCutsDxf(
+          fixture,
+          source,
+          sheets?.flatMap((sheet) => sheet.sizes),
+        )
+      : undefined;
+  const saved = editable && {
+    ...editable,
+    sizeRange: range?.archive ?? (await collectSizeRange?.()),
+  };
   const ruleBytes = gradingRules ? await gradingRules.arrayBuffer() : undefined;
   const rules =
     gradingRules && ruleBytes?.byteLength
@@ -987,8 +983,8 @@ export async function makeShirtProjectDownload(
   const uploaded = source.uploadedBytes !== undefined;
   const project = parseShirtProject({
     schemaVersion: projectSchemaVersion,
-    requiredFeatures: range?.archive ? ['size-range'] : undefined,
-    editable: editable && { ...editable, sizeRange: range?.archive },
+    requiredFeatures: gradingFeatures(saved),
+    editable: saved,
     skippedSeamIds,
     gradingRules: rules,
     size: fixture.projection.sizeToken,
@@ -1010,13 +1006,7 @@ export async function makeShirtProjectDownload(
       ...piece,
       displayName: fixture.pieceDisplayNames.get(piece.pieceId),
     })),
-    gradeSizes: gradedCuts
-      ? [
-          ...new Set(
-            Array.from(fixture.gradeContours.values()).flatMap((sizes) => [...sizes.keys()]),
-          ),
-        ]
-      : undefined,
+    gradeSizes: gradedCuts?.tokens,
     seams: fixture.seams,
     layers: fixture.authoredLayers,
     layerGuides: fixture.layerGuides?.length ? fixture.layerGuides : undefined,
@@ -1066,14 +1056,33 @@ export async function makeShirtProjectDownload(
     preview: preview ? { ...preview, path: previewPath } : undefined,
     artwork: prints.length ? prints : undefined,
   });
+  const archivedRange = project.editable?.sizeRange;
+  const archived = {
+    ...project,
+    patternMarks: project.patternMarks?.map(encodeArchiveMark),
+    editable: archivedRange?.construction
+      ? {
+          ...project.editable,
+          sizeRange: {
+            ...archivedRange,
+            construction: archivedRange.construction.map((row) => ({
+              ...row,
+              marks: row.marks.map(encodeArchiveMark),
+            })),
+          },
+        }
+      : project.editable,
+  };
   const entries: Zippable = {
-    'project.json': strToU8(JSON.stringify(project, null, 2) + '\n'),
+    'project.json': strToU8(
+      JSON.stringify(archived, null, mode === 'export' ? 2 : undefined) + '\n',
+    ),
     [sourcePath]: new Uint8Array(await original.blob.arrayBuffer()),
   };
   for (const [i, { file }] of source.originals?.slice(1).entries() ?? []) {
     entries['source/sheets/' + i + '.dxf'] = new Uint8Array(await file.arrayBuffer());
   }
-  if ((source.draft || editable) && fixture.pieces.length) {
+  if (mode === 'export' && (source.draft || editable) && fixture.pieces.length) {
     const current = makeShirtPatternDxf(fixture, source);
     entries['patterns/current.dxf'] = new Uint8Array(await current.blob.arrayBuffer());
     for (const { name, dxfText } of makeShirtSlotDxfs(fixture, source))
@@ -1081,15 +1090,20 @@ export async function makeShirtProjectDownload(
   }
   if (gradedCuts)
     entries['patterns/graded-cuts.dxf'] = new Uint8Array(await gradedCuts.blob.arrayBuffer());
-  shirtInterfacingSheets(fixture).forEach(({ filename, dxfText }) => {
-    entries['interfacing/' + filename] = strToU8(dxfText);
-  });
+  if (mode === 'export') {
+    shirtInterfacingSheets(fixture).forEach(({ filename, dxfText }) => {
+      entries['interfacing/' + filename] = strToU8(dxfText);
+    });
+  }
   if (rules && ruleBytes) entries[rulesPath] = new Uint8Array(ruleBytes);
   if (preview) entries[previewPath] = [preview.bytes, { level: 0 }];
   for (const { path, bytes } of prints) entries[path] = [bytes, { level: 0 }];
   range?.assertCurrent();
   return {
-    blob: new Blob([new Uint8Array(zipSync(entries))], { type: 'application/zip' }),
+    blob: new Blob(
+      [new Uint8Array(mode === 'export' ? zipSync(entries) : zipSync(entries, { level: 0 }))],
+      { type: 'application/zip' },
+    ),
     fileName: `lekalo-shirt-${project.size}.zip`,
   };
 }
@@ -1159,6 +1173,7 @@ export async function readShirtProjectArchive(archive: File) {
         sheets,
         card: project.source.card,
         archiveId: id,
+        gradingBase: project.editable.gradingOrigin?.base,
         size: project.size,
         panelLayout: project.panelLayout,
       };
@@ -1174,5 +1189,12 @@ export async function readShirtProjectArchive(archive: File) {
     range && 'file' in document
       ? await restoreSizeRange(document, project.size, range, assertProjectPointBindings)
       : [];
-  return { document, project, editable: project.editable, artwork, rangeEntries };
+  return {
+    document,
+    project,
+    editable: project.editable,
+    artwork,
+    rangeEntries,
+    sizeEntries: rangeEntries,
+  };
 }

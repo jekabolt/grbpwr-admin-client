@@ -1,4 +1,4 @@
-import { dist, pathOf, pointAt, project, signedArea, type Path } from 'lib/grade-map/geom';
+import { dist, lerp, pathOf, pointAt, project, signedArea, type Path } from 'lib/grade-map/geom';
 import { footOnSegment } from 'lib/pattern-import/semantics/geom';
 import { mapCutSpanToSewing } from './authored-yoke';
 import { contourMove, moveStations, type Reach, type Station } from './contour-geometry';
@@ -89,8 +89,8 @@ export function stitchingRun(stations: readonly Station[], sewing?: readonly Shi
 }
 
 export function locateOnRun(
-  vertices: readonly Station[],
-  stations: readonly Station[],
+  vertices: readonly Pick<Station, 'pointMm'>[],
+  stations: readonly Pick<Station, 'pointMm'>[],
   path: Path,
   fromEnd: boolean,
   mm: number,
@@ -117,6 +117,37 @@ export function locateOnRun(
       };
   }
   if (!best || best.index < 0) return;
-  const precise = Math.abs(project(path, best.cut).s - s) < 0.1;
-  return { ...best, point, trace, precise };
+  // With a varying allowance the nearest cut point may project to a different
+  // station on the stitch line. Intersect the normal at the measured station,
+  // then check the return projection. Never guess between two intersections.
+  const miss = Math.abs(project(path, best.cut).s - s);
+  if (best.dist > 1e-6 && miss > 1e-6) {
+    const j = path.cum.findIndex((d) => d > s);
+    if (j > 0 && s > path.cum[j - 1]! + 1e-6 && path.cum[j]! > s + 1e-6) {
+      const start = path.pts[j - 1]!,
+        end = path.pts[j]!;
+      const offset = (p: ShirtPoint) =>
+        (p.x - point.x) * (end.x - start.x) + (p.y - point.y) * (end.y - start.y);
+      let candidate: typeof best | undefined;
+      for (let i = 1; i < stations.length; i++) {
+        const a = stations[i - 1]!,
+          b = stations[i]!;
+        const u = offset(a.pointMm),
+          v = offset(b.pointMm);
+        if (u * v > 0) continue;
+        if (Math.abs(u - v) < 1e-10) return { ...best, point, trace, precise: false, miss };
+        const ratio = u / (u - v);
+        const cut = lerp(a.pointMm, b.pointMm, ratio);
+        if (Math.abs(project(path, cut).s - s) > 1e-6) continue;
+        const index = vertices.indexOf(a);
+        if (index < 0 || (candidate && dist(candidate.cut, cut) > 1e-6))
+          return { ...best, point, trace, precise: false, miss };
+        candidate = { index, ratio, cut, dist: dist(point, cut) };
+      }
+      // Do not jump across a concave cut to a remote branch of the same run.
+      if (candidate && candidate.dist <= Math.hypot(best.dist, miss) * 1.01)
+        return { ...candidate, point, trace, precise: true, miss: 0 };
+    }
+  }
+  return { ...best, point, trace, precise: miss < 0.1, miss };
 }

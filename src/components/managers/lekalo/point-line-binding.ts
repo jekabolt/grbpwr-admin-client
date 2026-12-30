@@ -9,28 +9,48 @@ const referenceRole = z.enum(['cut-boundary', 'sewing-boundary']);
 export const pointLineReferenceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('boundary'), role: referenceRole, from: id, to: id }),
   z.object({ kind: z.literal('mark'), markId: id }),
+  z.object({
+    kind: z.literal('internal'),
+    source: id,
+    size: id,
+    path: z.string().min(1).max(8192),
+  }),
 ]);
 
-export const pointLineBindingSchema = z.object({
-  index: z.number().int().min(0).max(255),
-  reference: pointLineReferenceSchema,
-  station: z.discriminatedUnion('unit', [
-    z.object({ unit: z.literal('ratio'), value: z.number().min(0).max(1) }),
-    z.object({ unit: z.literal('mm'), value: z.number().min(0).max(10000) }),
-  ]),
-  offsetMm: z.number().min(-1000).max(1000),
-  translate: z.literal(true).optional(),
-  direction: z.enum(['parallel', 'perpendicular', 'tangent']).optional(),
-  reverseDirection: z.literal(true).optional(),
-  level: z
-    .object({
-      reference: pointLineReferenceSchema,
-      dropMm: z.number().min(-10000).max(10000),
-      end: z.literal(true).optional(),
-    })
-    .optional(),
-  fromEnd: z.literal(true).optional(),
-});
+export const pointLineBindingSchema = z
+  .object({
+    index: z.number().int().min(0).max(255),
+    reference: pointLineReferenceSchema,
+    station: z.discriminatedUnion('unit', [
+      z.object({ unit: z.literal('ratio'), value: z.number().min(0).max(1) }),
+      z.object({ unit: z.literal('mm'), value: z.number().min(0).max(10000) }),
+    ]),
+    offsetMm: z.number().min(-1000).max(1000),
+    translate: z.literal(true).optional(),
+    direction: z.enum(['parallel', 'perpendicular', 'tangent']).optional(),
+    reverseDirection: z.literal(true).optional(),
+    level: z
+      .object({
+        reference: pointLineReferenceSchema,
+        dropMm: z.number().min(-10000).max(10000),
+        end: z.literal(true).optional(),
+      })
+      .strict()
+      .optional(),
+    fromEnd: z.literal(true).optional(),
+  })
+  .strict()
+  .refine(
+    (b) => !b.level || referenceKey(b.reference) !== referenceKey(b.level.reference),
+    'Unsupported point constraint. Pick two different guides.',
+  )
+  .refine(
+    (b) =>
+      b.direction
+        ? b.translate && !b.level && b.index <= 1 && (b.direction !== 'tangent' || b.offsetMm === 0)
+        : !b.reverseDirection,
+    'Unsupported point constraint. Use a single guide for the direction of a straight line.',
+  );
 
 export const pointLineBindingsSchema = z
   .array(pointLineBindingSchema)
@@ -38,14 +58,6 @@ export const pointLineBindingsSchema = z
   .superRefine((links, ctx) => {
     if (new Set(links.map(({ index }) => index)).size !== links.length)
       ctx.addIssue({ code: 'custom', message: 'A control point can have one line reference.' });
-    if (
-      links.some(
-        (b) =>
-          b.direction &&
-          (!b.translate || b.level || (b.direction === 'tangent' && b.offsetMm !== 0)),
-      )
-    )
-      ctx.addIssue({ code: 'custom', message: 'Use one valid direction reference.' });
     if (links.length > 1 && links.some(({ translate }) => translate))
       ctx.addIssue({ code: 'custom', message: 'A translated shape can have one line reference.' });
   });
@@ -53,6 +65,8 @@ export const pointLineBindingsSchema = z
 export type PointLineReference = z.infer<typeof pointLineReferenceSchema>;
 export type PointLineBinding = z.infer<typeof pointLineBindingSchema>;
 export type ResolvedBinding = Readonly<{
+  tangent: ShirtPoint;
+  level?: { source: readonly ShirtPoint[]; at: ShirtPoint };
   source: readonly ShirtPoint[];
   base: ShirtPoint;
   target: ShirtPoint;
@@ -60,10 +74,16 @@ export type ResolvedBinding = Readonly<{
   stationMm: number;
 }>;
 
+export function bindingReferences({ reference, level }: PointLineBinding) {
+  return level ? [reference, level.reference] : [reference];
+}
+
 export type BoundaryReference = Extract<PointLineReference, { kind: 'boundary' }>;
 export type ReferencePath = Readonly<{ points: readonly ShirtPoint[]; insideSign?: number }>;
 
 export function referenceKey(reference: PointLineReference) {
+  if (reference.kind === 'internal')
+    return JSON.stringify([reference.source, reference.size, reference.path]);
   return reference.kind === 'mark'
     ? 'line:' + reference.markId
     : JSON.stringify([reference.role, reference.from, reference.to]);
@@ -124,38 +144,83 @@ export function boundaryReferenceOptions(fixture: ShirtFixture, pieceId: string)
 
 export function resolvePointLineBinding(
   reference: ReferencePath | undefined,
-  rule: Pick<PointLineBinding, 'station' | 'offsetMm' | 'fromEnd'>,
+  rule: Pick<PointLineBinding, 'station' | 'offsetMm' | 'fromEnd' | 'level'>,
+  height?: ReferencePath,
 ): ResolvedBinding | undefined {
   if (!reference) return;
+  if (rule.level) {
+    const at = rule.level.end ? height?.points.at(-1) : height?.points[0];
+    if (!height || !at || !pathOf(height.points, false)) return;
+    const row = resolveAtHeight(reference, at.y - rule.level.dropMm, rule.offsetMm);
+    return row && { ...row, level: { source: height.points, at } };
+  }
   const path = pathOf(reference.points, false);
   if (!path) return;
   const along =
     rule.station.unit === 'ratio' ? path.total * rule.station.value : rule.station.value;
-  const stationMm = rule.fromEnd ? Math.max(0, path.total - along) : along;
   if (
-    along < 0 ||
-    along > path.total + 1e-6 ||
-    !Number.isFinite(stationMm) ||
+    !Number.isFinite(along) ||
     !Number.isFinite(rule.offsetMm) ||
-    stationMm < 0 ||
-    stationMm > path.total + 1e-6
+    along < 0 ||
+    along > path.total + 1e-6
   )
     return;
+  const stationMm = rule.fromEnd ? Math.max(0, path.total - along) : Math.min(path.total, along);
   const base = pointAt(path, stationMm);
   const a = pointAt(path, stationMm - 0.02);
   const b = pointAt(path, stationMm + 0.02);
   const width = dist(a, b);
-  if (width <= 1e-8) return;
+  if (!Number.isFinite(width) || width <= 1e-8) return;
+  const tangent = { x: (b.x - a.x) / width, y: (b.y - a.y) / width };
   return {
+    tangent,
     source: reference.points,
     base,
     lengthMm: path.total,
     stationMm,
     target: {
-      x: base.x - ((b.y - a.y) / width) * rule.offsetMm,
-      y: base.y + ((b.x - a.x) / width) * rule.offsetMm,
+      x: base.x - tangent.y * rule.offsetMm,
+      y: base.y + tangent.x * rule.offsetMm,
     },
   };
+}
+
+export function resolveAtHeight(
+  reference: ReferencePath,
+  y: number,
+  offsetMm: number,
+): ResolvedBinding | undefined {
+  const hit = horizontalStation(reference.points, y);
+  if (hit === undefined || !Number.isFinite(offsetMm)) return;
+  const row = resolvePointLineBinding(reference, {
+    station: { unit: 'mm', value: hit },
+    offsetMm: 0,
+  });
+  return row && { ...row, target: { x: row.base.x + offsetMm, y } };
+}
+
+// A horizontal overlap or two crossings would let an edit jump to another
+// branch. Count the shared vertex of consecutive spans only once.
+function horizontalStation(points: readonly ShirtPoint[], y: number) {
+  let length = 0,
+    hit: number | undefined;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!,
+      b = points[i]!,
+      span = dist(a, b);
+    if (Math.abs(b.y - a.y) < 1e-8) {
+      if (span > 1e-7 && Math.abs(y - a.y) < 1e-7) return;
+    } else {
+      const t = (y - a.y) / (b.y - a.y);
+      if (t >= 0 && t <= 1) {
+        const station = length + t * span;
+        if (hit !== undefined && Math.abs(hit - station) > 1e-6) return;
+        hit = station;
+      }
+    }
+    length += span;
+  }
+  return hit;
 }
 
 export function applyPointLineBindings(
@@ -163,61 +228,33 @@ export function applyPointLineBindings(
   bindings: readonly PointLineBinding[],
   getReference: (reference: PointLineReference) => ReferencePath | undefined,
 ) {
-  function resolve(binding: PointLineBinding) {
-    const ref = getReference(binding.reference);
-    if (!binding.level) return resolvePointLineBinding(ref, binding);
-    const level = getReference(binding.level.reference)?.points;
-    const at = binding.level.end ? level?.at(-1) : level?.[0];
-    if (!at || !ref) return;
-    const y = at.y - binding.level.dropMm;
-    let length = 0,
-      hit: number | undefined;
-    for (let i = 1; i < ref.points.length; i++) {
-      const a = ref.points[i - 1]!,
-        b = ref.points[i]!,
-        span = dist(a, b);
-      if (Math.abs(b.y - a.y) < 1e-8) {
-        if (span > 1e-7 && Math.abs(y - a.y) < 1e-7) return;
-      } else {
-        const t = (y - a.y) / (b.y - a.y);
-        if (t >= 0 && t <= 1) {
-          const station = length + t * span;
-          if (hit !== undefined && Math.abs(hit - station) > 1e-6) return;
-          hit = station;
-        }
-      }
-      length += span;
-    }
-    if (hit === undefined) return;
-    const resolved = resolvePointLineBinding(ref, {
-      station: { unit: 'mm', value: hit },
-      offsetMm: 0,
-    });
-    return resolved && { ...resolved, target: { x: resolved.base.x + binding.offsetMm, y } };
-  }
   const results = bindings.map((binding) => ({
     binding,
-    geometry: points[binding.index] && resolve(binding),
+    geometry:
+      points[binding.index] &&
+      (!binding.direction || points.length === 2
+        ? resolvePointLineBinding(
+            getReference(binding.reference),
+            binding,
+            binding.level && getReference(binding.level.reference),
+          )
+        : undefined),
   }));
   const translation = results.find(({ binding, geometry }) => binding.translate && geometry);
   if (translation?.geometry) {
     const source = points[translation.binding.index]!;
     const target = translation.geometry.target;
-    const { direction, reverseDirection, index } = translation.binding;
-    if (direction && points.length === 2) {
-      const other = points[1 - index]!;
-      const { source: rail, stationMm } = translation.geometry;
-      const path = pathOf(rail, false)!;
-      const a = pointAt(path, stationMm - 0.02),
-        b = pointAt(path, stationMm + 0.02);
-      const factor = (dist(source, other) / dist(a, b)) * (reverseDirection ? -1 : 1);
-      const dx = (b.x - a.x) * factor,
-        dy = (b.y - a.y) * factor;
-      const end =
+    const { direction, index, reverseDirection } = translation.binding;
+    if (direction) {
+      // The reference is oriented from its first point to its last. Measuring
+      // from the far end changes the station, never the line's direction.
+      const { x, y } = translation.geometry.tangent;
+      const length = dist(source, points[1 - index]!) * (reverseDirection ? -1 : 1);
+      const other =
         direction === 'perpendicular'
-          ? { x: target.x - dy, y: target.y + dx }
-          : { x: target.x + dx, y: target.y + dy };
-      return { points: index === 0 ? [target, end] : [end, target], results };
+          ? { x: target.x - length * y, y: target.y + length * x }
+          : { x: target.x + length * x, y: target.y + length * y };
+      return { points: index === 0 ? [target, other] : [other, target], results };
     }
     return {
       points: points.map(({ x, y }) => ({

@@ -13,10 +13,12 @@ import {
   shirtGeneratedCut,
   shirtStitchingContour,
 } from './sewing';
+import { foldedCourses } from './seam-course-measurements';
 import { minimumNotchSectionMm } from './seam-span';
 import { inheritedStitching, shirtMNotchMigrations } from './shirt-m-notch-migration';
 import { allowancePressAngle, type AllowancePress } from './seam-pressing';
 import { seamChains } from './seam-chain';
+import { registeredPaths, registrationSource, seamMatchFor } from './grading/seam-registration';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 
 export function usedFittingCut(fixture: ShirtFixture, pieceId: string) {
@@ -134,7 +136,10 @@ export function canPressSeamAllowances(fixture: ShirtFixture, seam: ShirtSeam) {
 export function useFittingNotches(fixture: ShirtFixture, seam: ShirtSeam) {
   // Moving an ordinary imported operation to a stitch path must not invent notch pairs.
   return Boolean(
-    seam.notchSections || seam.stitchOn || inheritedStitching(fixture, seam)?.orderedNotches,
+    seam.notchSections ||
+      seam.stitchOn ||
+      seamMatchFor(fixture, seam) ||
+      inheritedStitching(fixture, seam)?.orderedNotches,
   );
 }
 
@@ -249,7 +254,7 @@ function savedSide(
   return { spans, notches };
 }
 
-export function savedShirtPatternSeam(
+function sourceShirtPatternSeam(
   fixture: ShirtFixture,
   seam: ShirtSeam,
   stitchOn: 'sewing' | 'cut',
@@ -263,6 +268,132 @@ export function savedShirtPatternSeam(
   };
 }
 
+export function inspectSeamMarks(fixture: ShirtFixture, seam: ShirtSeam) {
+  // Review copies filter marks near the cut endpoints. Resolve the original
+  // marks first so that explicit boundary confirmations stay verifiable.
+  const original = fixture.seams.find((item) => item.id === seam.id);
+  const paths = sourceShirtPatternSeam(
+    fixture,
+    { ...seam, notchSections: original?.notchSections },
+    'sewing',
+  );
+  return registrationSource(fixture.projection.sizeToken, seam, paths);
+}
+
+// A pleat is a many-to-one catch, not a series of independent notch pairs.
+// Only use the fitting engine's actual course and account for every raw mark.
+export function confirmedPleat(fixture: ShirtFixture, seam: ShirtSeam) {
+  const joint = foldedCourses(fixture).get(seam.id);
+  if (!joint?.backing || seamMatchFor(fixture, seam)) return;
+  const { side, guides } = joint.backing;
+  const input = inspectSeamMarks(fixture, seam);
+  if (!input || input.a.ends.length || input.b.ends.length) return;
+  const backing = side === 0 ? input.a : input.b;
+  const mate = side === 0 ? input.b : input.a;
+  const marks = guides.flatMap((g) => g.marks);
+  if (mate.interior.length || !marks.length || marks.length !== backing.interior.length) return;
+  const same = (p: ShirtPoint, q: ShirtPoint) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-5;
+  if (marks.some((p, i) => !same(p, backing.interior[i].mark.point))) return;
+  const intakeMm = guides.reduce((sum, g) => sum + g.endMm - g.startMm, 0);
+  const lengths = joint.chainMetrics.lengthsM;
+  if (
+    Math.abs(lengths[side] * 1000 + intakeMm - backing.length) > 0.1 ||
+    Math.abs(lengths[1 - side] * 1000 - mate.length) > 0.1
+  )
+    return;
+  const first = joint.pairs[0],
+    last = joint.pairs.at(-1);
+  if (
+    !first ||
+    !last ||
+    !same(input.a.at(0), first.a.point) ||
+    !same(input.b.at(0), first.b.point) ||
+    !same(input.a.at(input.a.length), last.a.point) ||
+    !same(input.b.at(input.b.length), last.b.point)
+  )
+    return;
+  let from = 0,
+    start = 0;
+  const spans = [];
+  for (const g of [
+    ...guides,
+    {
+      startMm: backing.length,
+      endMm: backing.length,
+      catchMm: mate.length,
+      catchPoint: mate.at(mate.length),
+    },
+  ]) {
+    if (
+      g.startMm - start < minimumNotchSectionMm ||
+      g.catchMm - from < minimumNotchSectionMm ||
+      !same(mate.at(g.catchMm), g.catchPoint)
+    )
+      return;
+    const folded = { from: start, to: g.startMm };
+    const straight = { from, to: g.catchMm };
+    spans.push(side === 0 ? { a: folded, b: straight } : { a: straight, b: folded });
+    start = g.endMm;
+    from = g.catchMm;
+  }
+  return { side, intakeMm, flatMm: backing.length, spans, input };
+}
+
+function manualPaths(fixture: ShirtFixture, seam: ShirtSeam) {
+  const record = seamMatchFor(fixture, seam);
+  if (!record) return;
+  try {
+    const source = inspectSeamMarks(fixture, seam);
+    if (!source) return null;
+    const result = registeredPaths(source, record);
+    if (result.remaining) return null;
+    return { ...result.paths, id: seam.id, operationNumber: seam.operationNumber };
+  } catch {
+    return null;
+  }
+}
+
+export function savedShirtPatternSeam(
+  fixture: ShirtFixture,
+  seam: ShirtSeam,
+  stitchOn: 'sewing' | 'cut',
+) {
+  if (stitchOn === 'sewing' && !seam.proportional) {
+    const paths = manualPaths(fixture, seam);
+    if (paths) return paths;
+  }
+  return sourceShirtPatternSeam(fixture, seam, stitchOn);
+}
+
+// Use the very same passes and spacing as the size fitting. A one-sided
+// notch can leave seam lengths valid while preventing a paired walk.
+export function fittingNotches(fixture: ShirtFixture, passes: readonly { seam: ShirtSeam }[]) {
+  const pleat = passes.length === 1 ? confirmedPleat(fixture, passes[0].seam) : undefined;
+  let notchCount = 0;
+  let manualPairs: number | undefined;
+  let warning: string | undefined;
+  let counts: readonly [number, number] | undefined;
+  let notchSides: readonly [SavedSewingSide, SavedSewingSide] | undefined;
+  for (const { seam } of passes) {
+    if (pleat) break;
+    const line = seam.stitchOn === 'cut' ? 'cut' : 'sewing';
+    const plan = pairShirtPatternSeam(fixture, seam, 14, line);
+    if (plan.status === 'matched') {
+      notchCount += plan.pairs.filter(({ notch }) => notch).length;
+      if (passes.length === 1 && line === 'sewing' && !seam.proportional)
+        manualPairs = seamMatchFor(fixture, seam)?.pairs.length;
+    }
+    if (plan.status !== 'ambiguous' || warning !== undefined) continue;
+    warning = plan.message;
+    if (passes.length === 1 && !seam.foldPly && !seam.notchPlan) {
+      const { a, b } = savedShirtPatternSeam(fixture, seam, line);
+      notchSides = [a, b];
+      counts = [a.notches?.length ?? 0, b.notches?.length ?? 0];
+    }
+  }
+  return { notchCount, warning, counts, notchSides, manualPairs, pleat };
+}
+
 export function pairShirtPatternSeam(
   fixture: ShirtFixture,
   seam: ShirtSeam,
@@ -270,10 +401,20 @@ export function pairShirtPatternSeam(
   stitchOn: 'sewing' | 'cut' = 'sewing',
   useOrderedNotches = true,
 ) {
+  if (stitchOn === 'sewing' && useOrderedNotches && !seam.proportional) {
+    const paths = manualPaths(fixture, seam);
+    if (paths === null)
+      return {
+        status: 'ambiguous' as const,
+        code: 'notch-identity' as const,
+        message: 'Seam or marks changed. Review the match.',
+      };
+    if (paths) return pairSewingPaths({ ...paths, spacingMm });
+  }
   if (stitchOn === 'sewing' && seam.foldPly) return seam.foldPly;
   if (stitchOn === 'sewing' && useOrderedNotches && seam.notchPlan?.spacingMm === spacingMm)
     return seam.notchPlan.pattern;
-  const ordinary = savedShirtPatternSeam(fixture, seam, stitchOn);
+  const ordinary = sourceShirtPatternSeam(fixture, seam, stitchOn);
   if (!seam.proportional && stitchOn === 'sewing') {
     const { operations, addedMarks } = shirtMNotchMigrations({
       workspaceSha256: fixture.sha256,

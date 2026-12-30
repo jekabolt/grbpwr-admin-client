@@ -17,6 +17,7 @@ const fieldNames = [
   'How to measure',
 ] as const;
 const units = { mm: 1, cm: 10, in: 25.4 };
+export type PomCsvUnit = keyof typeof units;
 type CsvPom = { pom: ShirtPom; values: readonly (number | undefined)[] };
 
 const safeCell = (value: string) => {
@@ -129,40 +130,46 @@ const otherHeaders = new Set([
   'grade',
 ]);
 
-export function importPomCsv(
+function splitUnit(header: string) {
+  const match = header.match(/^(.*?)\s*\((mm|cm|in)\)$/i);
+  return {
+    label: (match?.[1] ?? header).trim(),
+    unit: match?.[2].toLowerCase() as PomCsvUnit | undefined,
+  };
+}
+
+// Use only explicit project labels as aliases. Never infer a height from a size code.
+export function inspectPomCsv(
   text: string,
-  existing: readonly ShirtPom[],
   sizes: readonly string[],
-  defaultUnit: keyof typeof units,
-  newId: () => string,
+  labels: readonly string[] = sizes,
 ) {
   const [headers, ...records] = parseCells(text);
   if (!headers || !records.length)
     throw new Error('The CSV must contain a header and at least one measurement.');
+  if (records.length > 150) throw new Error('Import up to 150 measurements at once.');
   const heading = headers.map((header) => header.toLowerCase().trim());
-  const nameColumn = heading.findIndex((header) => nameHeaders.has(header));
-  if (nameColumn < 0) throw new Error('Include a Measurement or Point of measure column.');
-  const codeColumn = heading.findIndex((header) => header === 'code' || header === 'id');
-  const qcColumn = heading.indexOf('qc');
-  const conventionColumn = heading.indexOf('convention');
-  const noteColumn = heading.findIndex(
-    (header) => header === 'how to measure' || header === 'instructions',
-  );
-  const splitUnit = (header: string) => {
-    const match = header.match(/^(.*?)\s*\((mm|cm|in)\)$/i);
-    return {
-      label: (match?.[1] ?? header).trim(),
-      unit: (match?.[2].toLowerCase() as keyof typeof units | undefined) ?? defaultUnit,
-    };
+  const single = (names: string[]) => {
+    const matches = heading.flatMap((h, i) => (names.includes(splitUnit(h).label) ? [i] : []));
+    if (matches.length > 1) throw Error('Repeated column “' + headers[matches[1]] + '”.');
+    return matches[0] ?? -1;
   };
-  const lowerColumn = headers.findIndex((header) =>
-    ['tol -', 'tol −', 'tolerance below'].includes(splitUnit(header).label.toLowerCase()),
-  );
-  const upperColumn = headers.findIndex((header) =>
-    ['tol +', 'tolerance above'].includes(splitUnit(header).label.toLowerCase()),
-  );
-  const sizesByKey = new Map(sizes.map((size) => [size.toUpperCase(), size]));
-  const inputSizes = new Set<string>();
+  const unitColumn = single(['unit', 'units']);
+  single(['code', 'id']);
+  single(['tol -', 'tol −', 'tolerance below']);
+  single(['tol +', 'tolerance above']);
+  single(['qc']);
+  single(['convention']);
+  single(['how to measure', 'instructions']);
+  if (single([...nameHeaders]) < 0)
+    throw new Error('Include a Measurement or Point of measure column.');
+  const rowUnits = records.map((cells, i) => {
+    const unit = cells[unitColumn]?.trim().toLowerCase();
+    if (!unit) return;
+    if (unit !== 'mm' && unit !== 'cm' && unit !== 'in')
+      throw Error('Unknown unit on row ' + (i + 2) + '.');
+    return unit;
+  });
   const columns = headers.flatMap((header, index) => {
     const { label, unit } = splitUnit(header);
     if (
@@ -173,8 +180,52 @@ export function importPomCsv(
     )
       return [];
     const key = label.toUpperCase().replace(/\s+SAMPLE$/, '');
-    const size = sizesByKey.get(key) ?? pomSizeSchema.safeParse(key).data;
+    const matches = sizes.filter(
+      (s, i) => s.toUpperCase() === key || labels[i]?.toUpperCase() === key,
+    );
+    const known = matches.length === 1 ? matches[0] : undefined;
+    const proposed = !matches.length ? pomSizeSchema.safeParse(key).data : undefined;
+    return [{ index, header, label, unit, known, proposed }];
+  });
+  return { headers, records, heading, columns, rowUnits };
+}
+
+export function importPomCsv(
+  text: string,
+  existing: readonly ShirtPom[],
+  sizes: readonly string[],
+  defaultUnit: keyof typeof units,
+  newId: () => string,
+  review?: { labels: readonly string[]; mapping: ReadonlyMap<number, string> },
+) {
+  const {
+    headers,
+    records,
+    heading,
+    columns: input,
+    rowUnits,
+  } = inspectPomCsv(text, sizes, review?.labels);
+  const nameColumn = heading.findIndex((header) => nameHeaders.has(header));
+  if (nameColumn < 0) throw new Error('Include a Measurement or Point of measure column.');
+  const codeColumn = heading.findIndex((header) => header === 'code' || header === 'id');
+  const qcColumn = heading.indexOf('qc');
+  const conventionColumn = heading.indexOf('convention');
+  const noteColumn = heading.findIndex(
+    (header) => header === 'how to measure' || header === 'instructions',
+  );
+  const lowerColumn = headers.findIndex((header) =>
+    ['tol -', 'tol −', 'tolerance below'].includes(splitUnit(header).label.toLowerCase()),
+  );
+  const upperColumn = headers.findIndex((header) =>
+    ['tol +', 'tolerance above'].includes(splitUnit(header).label.toLowerCase()),
+  );
+  const inputSizes = new Set<string>();
+  const columns = input.flatMap(({ label, index, unit, known, proposed }) => {
+    const size = review?.mapping.get(index) ?? known ?? (!review ? proposed : undefined);
+    if (size === '') return [];
+    if (review && !size) throw Error('Match or skip “' + label + '”.');
     if (!size) throw new Error(`Invalid size column “${label}”.`);
+    if (!sizes.includes(size) && size !== proposed) throw Error('Check size ' + size + '.');
     if (inputSizes.has(size)) throw new Error(`Size ${size} is listed twice.`);
     inputSizes.add(size);
     return [{ index, size, unit }];
@@ -182,6 +233,13 @@ export function importPomCsv(
   const result = [...existing];
   const codes = new Set(existing.map((pom) => pom.code.toUpperCase()));
   const importedCodes = new Set<string>();
+  const seenNames = new Set<string>();
+  const changes: {
+    code: string;
+    name: string;
+    added: boolean;
+    values: { size: string; from?: number; to?: number }[];
+  }[] = [];
   const availableByName = new Map<string, ShirtPom[]>();
   for (const pom of existing) {
     const key = pom.name.toLowerCase();
@@ -204,6 +262,9 @@ export function importPomCsv(
     if (!name) throw new Error(`Enter a measurement name on row ${index + 2}.`);
     const explicitCode = unescapeFormulaCell(cells[codeColumn] ?? '');
     const matches = availableByName.get(name.toLowerCase());
+    if (!explicitCode && ((matches?.length ?? 0) > 1 || seenNames.has(name.toLowerCase())))
+      throw Error('Use distinct codes for “' + name + '” on row ' + (index + 2) + '.');
+    seenNames.add(name.toLowerCase());
     const prior = explicitCode
       ? existing.find((row) => row.code.toUpperCase() === explicitCode.toUpperCase())
       : matches?.length === 1
@@ -215,10 +276,13 @@ export function importPomCsv(
     codes.add(key);
     importedCodes.add(key);
     const values = { ...prior?.specMm };
-    for (const { size, unit, index } of columns) {
-      const value = numeric(cells, index, unit);
+    const fallback = rowUnits[index] ?? defaultUnit;
+    const cellsChanged = columns.map(({ size, unit, index }) => {
+      const value = numeric(cells, index, unit ?? fallback);
       if (value !== undefined) values[size] = value;
-    }
+      return { size, from: prior?.specMm?.[size], to: value };
+    });
+    changes.push({ code, name, added: !prior, values: cellsChanged });
     const row: ShirtPom = {
       ...(prior ?? { id: newId(), parts: [], manual: true, grade: { type: 'manual' } }),
       code,
@@ -227,11 +291,13 @@ export function importPomCsv(
       lowerMm:
         lowerColumn < 0
           ? prior?.lowerMm
-          : numeric(cells, lowerColumn, splitUnit(headers[lowerColumn]).unit),
+          : numeric(cells, lowerColumn, splitUnit(headers[lowerColumn]).unit ?? fallback) ??
+            prior?.lowerMm,
       upperMm:
         upperColumn < 0
           ? prior?.upperMm
-          : numeric(cells, upperColumn, splitUnit(headers[upperColumn]).unit),
+          : numeric(cells, upperColumn, splitUnit(headers[upperColumn]).unit ?? fallback) ??
+            prior?.upperMm,
       qc:
         qcColumn < 0 ? prior?.qc : /^(yes|true|1)$/i.test(cells[qcColumn] ?? '') ? true : undefined,
       fullRound:
@@ -253,5 +319,5 @@ export function importPomCsv(
       added++;
     }
   });
-  return { rows: shirtPomsSchema.parse(result), sizes: [...inputSizes], added, updated };
+  return { rows: shirtPomsSchema.parse(result), sizes: [...inputSizes], added, updated, changes };
 }

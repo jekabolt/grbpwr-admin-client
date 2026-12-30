@@ -30,7 +30,12 @@ export function validOffsets(value: unknown): value is Offset[] {
 // per vertex so a long editing session costs O(vertices), not O(gestures).
 export function appendContourMove(edit: ShirtPieceEdit, move: ContourMove): ShirtPieceEdit {
   const prior = edit.moves.at(-1);
-  if (!prior?.offsets || !move.offsets || !!prior.stitch !== !!move.stitch)
+  if (
+    !prior?.offsets ||
+    !move.offsets ||
+    !!prior.stitch !== !!move.stitch ||
+    prior.allowanceOnly !== move.allowanceOnly
+  )
     return { ...edit, moves: [...edit.moves, move] };
   function merge(before: readonly Offset[], after: readonly Offset[]) {
     const offsets = new Map(before.map((o) => [o.vertexId, o]));

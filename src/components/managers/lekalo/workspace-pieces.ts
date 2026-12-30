@@ -1,4 +1,5 @@
-import { parameters, splitCubic, joinCubic } from './contour-cubic';
+import { recoverGradeRange } from './grading/range-storage';
+import { parameters, validParameters, splitCubic, joinCubic } from './contour-cubic';
 import { savedPath, type SavedPath } from './desk-path';
 import { ruleSchema, type Rule } from './desk-rule-schema';
 import { recoverContour, recoverRange } from './contour-storage';
@@ -16,19 +17,35 @@ import { areaOf } from 'lib/pattern-import/write/geom';
 import type { CadTablePieceFeatures } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-features-v1';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import type { PieceSizeSpec } from 'lib/pattern-import/types';
-import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtPoint } from './fixture';
+import {
+  shirtWorkspaceIdentity,
+  type ShirtFixture,
+  type ShirtPoint,
+  type ShirtWorkspaceRef,
+} from './fixture';
 import { mapShirtPieceFeatures } from './piece-edits';
 import { shirtHasUnverifiedStitchContour } from './sewing';
 import { seamWalkRange, trimSeamSamples } from './seam-span';
 import { shirtLayerGuideSchema, type ShirtLayerGuide } from './layer-guides';
 import { symmetryMatch, symmetryStations, type SymmetryLink } from './symmetry';
+import {
+  applyGradeOverlays,
+  assertGradeLocks,
+  gradeDimensionsOf,
+  storedGradingSchema,
+  savedGradeSheet,
+  type GradingDocument,
+} from './grading/document';
+import { changedGradeSizes, mirrorGrades } from './grading/mirror';
+import { dependencyOrder } from './grading/dependency-graph';
+import { facingRecipe, type FacingRecipe } from './grading/facing-params';
 
 export type WorkspaceOutlineCurve = Readonly<{
-  parameters?: readonly number[];
   startId: string;
   endId: string;
   startControl: ShirtPoint;
   endControl: ShirtPoint;
+  parameters?: readonly number[];
 }>;
 
 export type WorkspacePatternPiece = Readonly<{
@@ -42,10 +59,13 @@ export type WorkspacePatternPiece = Readonly<{
   unverifiedStitchContour?: true;
   features?: CadTablePieceFeatures;
   grades?: Readonly<Record<string, readonly ShirtPoint[]>>;
+  facing?: FacingRecipe;
   layer?: Readonly<{ sourceId: string; side: 'over' | 'under' }>;
 }>;
 
-const outlineInsertion = z.object({
+// Stored contour records also come from Contour Edit. Re-saving a partially
+// understood piece would discard constraints in the source or a single size.
+const outlineInsertion = z.strictObject({
   pieceId: z.string().min(1),
   id: z.string().min(1),
   startId: z.string().min(1),
@@ -54,7 +74,7 @@ const outlineInsertion = z.object({
 });
 
 const boundaryEditSchema = z
-  .object({
+  .strictObject({
     pieceId: z.string().min(1),
     role: z.enum(['cut-boundary', 'sewing-boundary']),
     points: z.array(z.object({ x: z.number(), y: z.number() })).min(3),
@@ -68,7 +88,11 @@ const boundaryEditSchema = z
 
 export type WorkspaceBoundaryEdit = z.infer<typeof boundaryEditSchema>;
 
+// Contour's desk-path pins refer to existing material stations. Retain the
+// controls verbatim, separate from the sampled outline and per-size offsets.
+// Never silently strip a newer control format on the next grading save.
 export type WorkspacePatternGeometry = Readonly<{
+  grading?: GradingDocument;
   removed: readonly string[];
   boundaryEdits?: readonly WorkspaceBoundaryEdit[];
   outlineInsertions?: readonly z.infer<typeof outlineInsertion>[];
@@ -80,7 +104,8 @@ export type WorkspacePatternGeometry = Readonly<{
 }>;
 
 const point = z.object({ x: z.number(), y: z.number() });
-export const workspacePatternSchema = z.object({
+export const workspacePatternSchema = z.strictObject({
+  grading: storedGradingSchema.optional(),
   removed: z.array(z.string()),
   boundaryEdits: z.array(boundaryEditSchema).optional(),
   outlineInsertions: z.array(outlineInsertion).max(1024).optional(),
@@ -88,20 +113,20 @@ export const workspacePatternSchema = z.object({
   contourRules: z.array(ruleSchema).optional(),
   editablePaths: z.array(savedPath).optional(),
   symmetryLinks: z
-    .array(z.object({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
+    .array(z.strictObject({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
     .max(128)
     .refine((links) => new Set(links.flatMap(({ a, b }) => [a, b])).size === links.length * 2)
     .optional(),
   pieces: z.array(
     z
-      .object({
+      .strictObject({
         id: z.string().min(1),
         name: z.string().min(1),
         outline: z.array(point).min(3),
         outlineVertexIds: z.array(z.string().min(1)).optional(),
         outlineCurves: z
           .array(
-            z.object({
+            z.strictObject({
               startId: z.string().min(1),
               endId: z.string().min(1),
               startControl: point,
@@ -115,11 +140,12 @@ export const workspacePatternSchema = z.object({
         sewing: z.array(point).min(3).optional(),
         unverifiedStitchContour: z.literal(true).optional(),
         features: z.custom<CadTablePieceFeatures>().optional(),
+        facing: facingRecipe.optional(),
         grades: z
           .record(z.string().regex(/^[A-Za-z0-9_-]{1,16}$/), z.array(point).min(3))
           .optional(),
         layer: z
-          .object({ sourceId: z.string().min(1), side: z.enum(['over', 'under']) })
+          .strictObject({ sourceId: z.string().min(1), side: z.enum(['over', 'under']) })
           .optional(),
       })
       .refine(({ outline, outlineVertexIds, outlineCurves }) => {
@@ -129,41 +155,123 @@ export const workspacePatternSchema = z.object({
           outlineVertexIds.length === outline.length &&
           ids.size === outline.length &&
           (!outlineCurves ||
-            outlineCurves.every(({ startId, endId, parameters: ts }) => {
+            outlineCurves.every((curve) => {
+              const { startId, endId } = curve;
               if (startId === endId || !ids.has(startId) || !ids.has(endId)) return false;
-              if (!ts) return true;
+              if (!curve.parameters) return true;
               const count =
                 (outlineVertexIds.indexOf(endId) - outlineVertexIds.indexOf(startId) + ids.size) %
                 ids.size;
-              return (
-                ts.length === count + 1 &&
-                ts[0] === 0 &&
-                ts[count] === 1 &&
-                ts.every((v, i) => !i || v > ts[i - 1]!)
-              );
+              return validParameters(curve.parameters, count);
             }))
         );
       }),
   ),
+}).superRefine(({ grading, symmetryLinks, pieces, removed }, ctx) => {
+  const rules = grading?.dependencies ?? [];
+  if (!rules.length && !grading?.sheets.some((s) => s.rows.some((r) => r.facing))) return;
+  try {
+    dependencyOrder(rules, symmetryLinks, pieces, grading?.sheets);
+    for (const s of grading?.sheets ?? []) {
+      for (const r of s.rows) {
+        if (!r.facing || r.facing.state === 'detached') continue;
+        const owner = pieces.find((p) => p.id === s.pieceId);
+        if (owner?.facing?.pieceId !== r.facing.sourceId || !owner.grades?.[r.size] ||
+          removed.includes(r.facing.sourceId) || owner.facing.reference.role !== r.facing.role)
+          throw new Error('Review the source of the graded facing.');
+      }
+    }
+    const missing = rules.find(({ lead, follow }) =>
+      removed.includes(lead.pieceId) || removed.includes(follow.pieceId),
+    );
+    if (missing) throw new Error('Review the removed piece in the grading links.');
+  } catch (e) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['grading', 'dependencies'],
+      message: e instanceof Error ? e.message : 'Review the grading links.',
+    });
+  }
 });
 const empty: WorkspacePatternGeometry = { removed: [], pieces: [] };
 
-export const workspacePatternKey = (fixture: ShirtFixture) =>
+export const workspacePatternKey = (fixture: ShirtWorkspaceRef) =>
   `lekalo:shirt-workspace-pieces:1:${shirtWorkspaceIdentity(fixture)}`;
 
+// The Contour editor owns its multi-size journal. Don't replay one size
+// independently while a whole family still needs recovery.
+export function checkContourRange(fixture: ShirtFixture) {
+  const owner = fixture.gradeSource
+    ? { ...fixture.gradeSource, archiveId: fixture.archiveId }
+    : fixture;
+  let pending: string | null;
+  try {
+    pending = wsLocal.getItem('lekalo:contour-range-pending:1:' + shirtWorkspaceIdentity(owner));
+  } catch {
+    // The existing reader allows in-memory work when storage is disabled.
+    return;
+  }
+  if (pending !== null)
+    throw Error('Reopen the project in Contour Edit to recover the size range first.');
+  recoverGradeRange(shirtWorkspaceIdentity(owner));
+}
+
 export function readWorkspacePattern(fixture: ShirtFixture): WorkspacePatternGeometry {
-  if (fixture.gradeSource)
-    recoverRange(shirtWorkspaceIdentity({ ...fixture.gradeSource, archiveId: fixture.archiveId }));
+  checkContourRange(fixture);
   recoverContour(shirtWorkspaceIdentity(fixture));
   const guides = fixture.sheetLayers?.guides;
+  const initial = () => guides?.length ? { ...empty, layerGuides: guides } : empty;
+  let bytes: string | null;
   try {
-    const saved = workspacePatternSchema.parse(
-      JSON.parse(wsLocal.getItem(workspacePatternKey(fixture)) ?? 'null'),
-    );
+    bytes = wsLocal.getItem(workspacePatternKey(fixture));
+  } catch {
+    // Keep in-memory use available when the browser has disabled storage.
+    return initial();
+  }
+  if (bytes == null) return initial();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(bytes);
+    const saved = workspacePatternSchema.parse(raw);
     if (guides?.length && !saved.layerGuides) return { ...saved, layerGuides: guides };
     return saved;
-  } catch {
-    return guides?.length ? { ...empty, layerGuides: guides } : empty;
+  } catch (error) {
+    const unknownField =
+      error instanceof z.ZodError
+        ? error.issues.find((issue) => issue.code === 'unrecognized_keys')
+        : undefined;
+    if (unknownField) {
+      const subject =
+        unknownField.path[0] === 'contourRules' ? 'these contour rules' : 'this pattern';
+      throw new Error(
+        'Open ' + subject + ' in the version that saved it. The saved pattern has been preserved.',
+        { cause: error },
+      );
+    }
+    if (raw && typeof raw === 'object' && 'editablePaths' in raw) {
+      throw new Error('Cannot open this contour project. The saved pattern has been preserved.', {
+        cause: error,
+      });
+    }
+    if (raw && typeof raw === 'object' && 'contourRules' in raw) {
+      throw new Error('Cannot open these contour rules. The saved pattern has been preserved.', {
+        cause: error,
+      });
+    }
+    if (raw && typeof raw === 'object' && 'grading' in raw) {
+      throw new Error('Cannot open this grading version. The saved pattern has been preserved.', {
+        cause: error,
+      });
+    }
+    if (
+      raw && typeof raw === 'object' && 'pieces' in raw && Array.isArray(raw.pieces) &&
+      raw.pieces.some((piece) => piece?.outlineCurves?.length)
+    ) {
+      throw new Error('Cannot open these curves. The saved pattern has been preserved.', {
+        cause: error,
+      });
+    }
+    throw new Error('Cannot open this saved pattern. The original data has been preserved.', { cause: error });
   }
 }
 
@@ -293,34 +401,38 @@ export function copyWorkspacePatternLayer(
   };
 }
 
+export class OutlineSpacingError extends Error {
+  constructor(
+    readonly edge: number,
+    readonly gap: number,
+  ) {
+    super('Two outline points are too close. Increase the distance between them.');
+  }
+}
+
 export function assertPatternOutline(
   points: readonly ShirtPoint[],
   sampledSource?: readonly ShirtPoint[],
 ) {
-  if (
-    points.length < 3 ||
-    areaOf(points) < 1 ||
-    ringSelfIntersects(points) ||
-    points.some((point, index) => {
-      const nextIndex = (index + 1) % points.length;
-      const next = points[nextIndex]!;
-      // Imported curves can legitimately contain stations closer than the authoring minimum.
-      // Keep that resolution while still preventing a move that collapses existing stations.
-      const source = sampledSource?.[index];
-      const nextSource = sampledSource?.[nextIndex];
-      const sourceLength =
-        source && nextSource
-          ? Math.hypot(nextSource.x - source.x, nextSource.y - source.y)
-          : Infinity;
-      const minimum = Math.min(0.05, sourceLength * 0.5);
-      return (
-        !Number.isFinite(point.x) ||
-        !Number.isFinite(point.y) ||
-        Math.hypot(next.x - point.x, next.y - point.y) < Math.max(1e-8, minimum)
-      );
-    })
-  )
+  if (points.length < 3 || areaOf(points) < 1 || ringSelfIntersects(points))
     throw new Error('An outline needs three or more distinct points and cannot cross itself.');
+  for (const [index, point] of points.entries()) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y))
+      throw new Error('Check the position of each outline point.');
+    const nextIndex = (index + 1) % points.length;
+    const next = points[nextIndex]!;
+    // Imported curves can legitimately contain stations closer than the authoring minimum.
+    // Keep that resolution while still preventing a move that collapses existing stations.
+    const source = sampledSource?.[index];
+    const nextSource = sampledSource?.[nextIndex];
+    const sourceLength =
+      source && nextSource
+        ? Math.hypot(nextSource.x - source.x, nextSource.y - source.y)
+        : Infinity;
+    const minimum = Math.min(0.05, sourceLength * 0.5);
+    const gap = Math.hypot(next.x - point.x, next.y - point.y);
+    if (gap < Math.max(1e-8, minimum)) throw new OutlineSpacingError(index, gap);
+  }
 }
 
 export function editWorkspaceOutline(
@@ -428,13 +540,14 @@ export function editWorkspaceCurve(
   const start = ids.indexOf(curve.startId);
   const end = ids.indexOf(curve.endId);
   const samples = (end - start + ids.length) % ids.length;
+  const times = parameters(curve, samples);
   for (let i = 1; i < samples; i++) {
     outline[(start + i) % ids.length] = sampleWorkspaceCubic(
       outline[start]!,
       curve.startControl,
       curve.endControl,
       outline[end]!,
-      curve.parameters?.[i] ?? i / samples,
+      times[i]!,
     );
   }
   assertPatternOutline(outline);
@@ -487,7 +600,8 @@ export function replaceWorkspaceArc(
       if (Math.abs(same - t) < 1e-10) samples.delete(same);
       samples.set(t, id);
     }
-    for (const [t, id] of [...samples].sort(([a], [b]) => a - b)) {
+    const ordered = [...samples].sort(([a], [b]) => a - b);
+    for (const [t, id] of ordered) {
       outline.push(sampleWorkspaceCubic(curve.a, curve.b, curve.c, curve.d, t));
       nextIds.push(id);
     }
@@ -496,11 +610,8 @@ export function replaceWorkspaceArc(
     outline.push(curve.d);
     nextIds.push(endId);
     edited.push({
-      startId,
-      endId,
-      startControl: curve.b,
-      endControl: curve.c,
-      parameters: retainVertices ? [0, ...[...samples.keys()].sort((a, b) => a - b), 1] : undefined,
+      startId, endId, startControl: curve.b, endControl: curve.c,
+      parameters: retainVertices ? [0, ...ordered.map(([t]) => t), 1] : undefined,
     });
   }
   for (let i = Math.floor(end) + 1; i < start + count; i++) {
@@ -713,9 +824,11 @@ function applyBoundaryEdits(
         maxY: Math.max(...ys),
         padding: piece.cameraMm.padding,
       },
-      nativeIndices: cut.vertices.flatMap(({ vertexId }, i) =>
-        nativeIds.has(vertexId) ? [i] : [],
-      ),
+      nativeIndices:
+        cut.vertices.length === piece.contours[0].vertices.length &&
+        cut.vertices.every((v, i) => v.vertexId === piece.contours[0].vertices[i].vertexId)
+          ? piece.nativeIndices
+          : cut.vertices.flatMap(({ vertexId }, i) => (nativeIds.has(vertexId) ? [i] : [])),
       total: cut.total,
     };
   });
@@ -747,9 +860,23 @@ function applyBoundaryEdits(
       ),
     };
   };
+  // Keep the material size in the size picker and measuring tools in sync
+  // with the working cut. Do not invent a size run for an ungraded piece.
+  const gradeContours = new Map(fixture.gradeContours);
+  const gradeDimensions = new Map(fixture.gradeDimensions);
+  const size = fixture.projection.sizeToken;
+  for (const [id, cut] of cuts) {
+    const sizes = gradeContours.get(id);
+    if (!sizes?.has(size)) continue;
+    const points = cut.vertices.map(v => v.pointMm);
+    gradeContours.set(id, new Map(sizes).set(size, points));
+    gradeDimensions.set(id, new Map(gradeDimensions.get(id)).set(size, gradeDimensionsOf(points)));
+  }
   return {
     ...fixture,
     pieces,
+    gradeContours,
+    gradeDimensions,
     pieceFeatures: features,
     projection: { ...fixture.projection, pieces },
     tableProjection: {
@@ -770,6 +897,13 @@ function applyBoundaryEdits(
 }
 
 export function applyWorkspacePattern(
+  fixture: ShirtFixture,
+  state: WorkspacePatternGeometry,
+): ShirtFixture {
+  return applyGradeOverlays(applyWorkspaceOutlines(fixture, state), state);
+}
+
+function applyWorkspaceOutlines(
   fixture: ShirtFixture,
   state: WorkspacePatternGeometry,
 ): ShirtFixture {
@@ -804,17 +938,7 @@ export function applyWorkspacePattern(
       gradeContours.set(id, new Map(entries));
       gradeDimensions.set(
         id,
-        new Map(
-          entries.map(([size, points]) => [
-            size,
-            {
-              widthMm:
-                Math.max(...points.map(({ x }) => x)) - Math.min(...points.map(({ x }) => x)),
-              heightMm:
-                Math.max(...points.map(({ y }) => y)) - Math.min(...points.map(({ y }) => y)),
-            },
-          ]),
-        ),
+        new Map(entries.map(([size, points]) => [size, gradeDimensionsOf(points)])),
       );
     }
     const minX = Math.min(...outline.map(({ x }) => x));
@@ -992,6 +1116,7 @@ export function syncSymmetryContours(
   existing: readonly SymmetryLink[],
   priorState: WorkspacePatternGeometry = state,
 ) {
+  assertGradeLocks(previous, updated, priorState, state);
   let next = state;
   for (const { a, b } of existing) {
     if (!state.symmetryLinks?.some((link) => link.a === a && link.b === b)) continue;
@@ -1036,11 +1161,11 @@ export function syncSymmetryContours(
           if (!first || !last || !vertexIds.includes(first) || !vertexIds.includes(last)) return [];
           return [
             {
+              startId: match.reversed ? last : first,
+              endId: match.reversed ? first : last,
               parameters: match.reversed
                 ? curve.parameters?.map((t) => 1 - t).reverse()
                 : curve.parameters,
-              startId: match.reversed ? last : first,
-              endId: match.reversed ? first : last,
               startControl: match.map(match.reversed ? curve.endControl : curve.startControl),
               endControl: match.map(match.reversed ? curve.startControl : curve.endControl),
             },
@@ -1096,6 +1221,20 @@ export function syncSymmetryContours(
       next = saveWorkspaceBoundaries(next, [
         { pieceId: targetId, role: 'sewing-boundary', points, vertexIds },
       ]);
+    }
+    if (savedGradeSheet(state, a) || savedGradeSheet(state, b)) {
+      const first = changedGradeSizes(previous, updated, a);
+      const second = changedGradeSizes(previous, updated, b);
+      if (first.length && second.length) {
+        if (!symmetryCompatible(updated, a, b)) {
+          throw new Error('Unlink the pair before grading the two outlines independently.');
+        }
+      } else if (first.length || second.length) {
+        next = first.length
+          ? mirrorGrades(previous, updated, next, a, b, first)
+          : mirrorGrades(previous, updated, next, b, a, second);
+      }
+      continue;
     }
     const gradeChanged = (id: string) =>
       priorState.pieces.find((entry) => entry.id === id)?.grades !==

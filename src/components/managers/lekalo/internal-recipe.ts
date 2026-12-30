@@ -1,21 +1,26 @@
+import { dist } from 'lib/grade-map/geom';
+import type { ShirtPoint as Point } from './fixture';
+import { parallelPatternPath } from './precision-pattern-geometry';
+import { ringSelfIntersects } from 'lib/fusing-dxf/spline';
+
 import { z } from 'zod';
 import { pointLineReferenceSchema } from './point-line-binding';
 export const recipeSchema = z.discriminatedUnion('kind', [
-  z.object({
+  z.strictObject({
     kind: z.literal('pocket'),
     width: z.number().positive(),
     height: z.number().positive(),
     corner: z.number().nonnegative(),
     angle: z.number().finite(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal('topstitch'),
     reference: pointLineReferenceSchema,
     distance: z.number().finite(),
     group: z.string().min(1),
     order: z.number().int().nonnegative(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal('pleat'),
     group: z.string().min(1),
     order: z.number().int().min(0).max(2),
@@ -24,11 +29,6 @@ export const recipeSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type Recipe = z.infer<typeof recipeSchema>;
-
-import { dist } from 'lib/grade-map/geom';
-import type { ShirtPoint as Point } from './fixture';
-import { parallelPatternPath } from './precision-pattern-geometry';
-import { ringSelfIntersects } from './vendor/lib/fusing-dxf/spline';
 
 export function stitchOffset(points: readonly Point[], gap: number): Point[] {
   if (points.length < 2 || !Number.isFinite(gap)) return [];

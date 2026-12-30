@@ -11,6 +11,19 @@ import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 
 export type ViewBox = { x: number; y: number; w: number; h: number };
+
+// The rendered viewBox includes temporary space for the current aspect ratio.
+// Saving that padding during a tool switch compounds it after each resize.
+export function sheetCameraBounds(
+  svg: Pick<SVGSVGElement, 'dataset'> | null | undefined,
+): BoxMm | undefined {
+  const raw = svg?.dataset.sheetCamera;
+  if (!raw) return;
+  const [x, y, w, h] = raw.split(' ').map(Number);
+  if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return;
+  return { minX: x, maxX: x + w, minY: -y - h, maxY: -y };
+}
+
 export type SheetKeyboardView = Readonly<{
   action: 'focus' | 'in' | 'out';
   bounds?: BoxMm;
@@ -572,6 +585,7 @@ export function SheetViewport({
       viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
       preserveAspectRatio='xMidYMid meet'
       data-sheet-viewport=''
+      data-sheet-camera={view ? `${view.x} ${view.y} ${view.w} ${view.h}` : undefined}
       data-sheet-viewport-unit={unit}
       className={cn('block h-full w-full touch-none select-none bg-bgColor', cursor, className)}
       onContextMenu={(event) => {

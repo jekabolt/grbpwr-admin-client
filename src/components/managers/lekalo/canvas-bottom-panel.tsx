@@ -8,7 +8,7 @@ export const canvasToolPanelClass =
   'cad-bottom-panel cad-tool-form mb-[var(--cad-dock,3rem)] flex min-h-0 max-h-[min(50%,19rem)] shrink-0 flex-col overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:mx-auto [&>form]:w-full [&>form]:max-w-[48rem]';
 export const canvasPanelFooterClass =
   'cad-panel-actions flex shrink-0 flex-wrap gap-2 border-t border-hairline px-2 py-1.5 md:px-3';
-const canvasPanelHeaderClass =
+export const canvasPanelHeaderClass =
   'cad-panel-header relative flex shrink-0 cursor-row-resize touch-none select-none flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-hairline pb-1 [overflow-wrap:anywhere] [&>div.flex]:flex-wrap';
 export const canvasPanelBodyClass =
   'cad-panel-body min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:px-3';
@@ -21,6 +21,8 @@ export function CanvasBottomPanel({
   closeLabel,
   resizeLabel,
   compactDetail = false,
+  minHeight = 30,
+  resetHeight = defaultCanvasPanelHeight,
   height,
   onHeight,
   onClose,
@@ -32,9 +34,11 @@ export function CanvasBottomPanel({
   label: string;
   header?: ReactNode;
   back?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> };
-  closeLabel: string;
+  closeLabel?: string;
   resizeLabel: string;
   compactDetail?: boolean;
+  minHeight?: number;
+  resetHeight?: number;
   height: number;
   onHeight: (height: number) => void;
   onClose: () => void;
@@ -55,7 +59,7 @@ export function CanvasBottomPanel({
   }>(null);
   const [resized, setResized] = useState(false);
   const compact = compactDetail && !resized && height === defaultCanvasPanelHeight;
-  const min = 30;
+  const min = minHeight;
   const max = 78;
   const setHeight = (next: number) => {
     setResized(true);
@@ -165,7 +169,7 @@ export function CanvasBottomPanel({
         onLostPointerCapture={(event) => cancelResize(event.pointerId)}
         onDoubleClick={() => {
           setResized(false);
-          onHeight(defaultCanvasPanelHeight);
+          onHeight(resetHeight);
         }}
         onKeyDown={(event) => {
           const panel = event.currentTarget.parentElement;
@@ -184,29 +188,31 @@ export function CanvasBottomPanel({
           setHeight(next);
         }}
       />
-      <header className={canvasPanelHeaderClass + (back ? ' gap-x-1!' : '')}>
-        {back && (
-          <Button
-            ref={back.ref}
+      {closeLabel && (
+        <header className={canvasPanelHeaderClass + (back ? ' gap-x-1!' : '')}>
+          {back && (
+            <Button
+              ref={back.ref}
+              type='button'
+              variant='surface'
+              size='xs'
+              aria-label={back.label}
+              title={back.label}
+              className='grid! size-[var(--panel-action)] shrink-0 place-items-center p-0!'
+              onClick={back.onClick}
+            >
+              <ChevronDownIcon className='size-4 rotate-90' aria-hidden />
+            </Button>
+          )}
+          {header ?? <h2 className='text-small font-semibold'>{label}</h2>}
+          <Close
             type='button'
-            variant='surface'
-            size='xs'
-            aria-label={back.label}
-            title={back.label}
-            className='grid! size-[var(--panel-action)] shrink-0 place-items-center p-0!'
-            onClick={back.onClick}
-          >
-            <ChevronDownIcon className='size-4 rotate-90' aria-hidden />
-          </Button>
-        )}
-        {header ?? <h2 className='text-small font-semibold'>{label}</h2>}
-        <Close
-          type='button'
-          className='cad-panel-close'
-          aria-label={closeLabel}
-          onClick={onClose}
-        />
-      </header>
+            className='cad-panel-close'
+            aria-label={closeLabel}
+            onClick={onClose}
+          />
+        </header>
+      )}
       {children}
     </section>
   );

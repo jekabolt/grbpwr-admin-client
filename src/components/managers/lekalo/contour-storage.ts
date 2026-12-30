@@ -1,3 +1,8 @@
+import {
+  recoverContour as recoverLinked,
+  writeLinkedRecords,
+  LinkedSaveError,
+} from './linked-storage';
 import { wsLocal } from 'lib/workspace/storage';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -71,27 +76,7 @@ export function recoverRange(family: string, store: Store = wsLocal) {
 // Read both the original two-column journal and the full session journal.
 export function recoverContour(identity: string, store: Store = wsLocal) {
   recoverRange(identity, store);
-  const journal = pending(identity);
-  let raw: string | null;
-  try {
-    raw = store.getItem(journal);
-  } catch {
-    return;
-  }
-  if (raw === null) return;
-  const before: unknown = JSON.parse(raw);
-  if (
-    !Array.isArray(before) ||
-    ![2, 4, 5].includes(before.length) ||
-    !before.every((v) => v === null || typeof v === 'string')
-  )
-    throw new Error('Cannot recover the contour draft. The local backup is invalid.');
-  for (const [i, key] of keys(identity).slice(0, before.length).entries()) {
-    const value = before[i];
-    if (value === null) store.removeItem(key);
-    else store.setItem(key, value);
-  }
-  store.removeItem(journal);
+  recoverLinked(identity, store);
 }
 
 // Compact change detector for local replay. Apply compares exact stored values.
@@ -113,7 +98,8 @@ export function contourWriter(
   const fields = keys(identity),
     journal = pending(identity);
   const read = () => fields.map((k) => store.getItem(k));
-  let version = read();
+  const original = read();
+  let version = original;
   const sources = dependencies.map((key) => store.getItem(key));
   let initial = true;
   // The dart column used to be a dependency. Keep the v1 draft fingerprint.
@@ -123,9 +109,10 @@ export function contourWriter(
     marks?: unknown,
     geometry?: unknown,
     seams?: unknown,
-    range: RangeChange[] = [],
+    rangeOrRestore: RangeChange[] | boolean = [],
     darts?: unknown,
   ) {
+    const range = typeof rangeOrRestore === 'boolean' ? [] : rangeOrRestore;
     const seen = new Set([identity]);
     for (const change of range) {
       change.check();
@@ -146,9 +133,11 @@ export function contourWriter(
       before.some((v, i) => (initial || values[i] !== undefined) && v !== version[i])
     )
       throw new Error('The saved pattern changed. Reopen it before applying this draft.');
-    const next = values.map((v, i) => (v === undefined ? before[i]! : JSON.stringify(v)));
+    const next = values.map((v, i) =>
+      v === undefined ? before[i]! : rangeOrRestore === true ? original[i]! : JSON.stringify(v),
+    );
     const changes = fields.flatMap((key, i) =>
-      before[i] === next[i] ? [] : [{ key, value: next[i]! }],
+      before[i] === next[i] ? [] : [{ key, value: next[i]!, before: before[i]!, after: next[i]! }],
     );
     if (range.length) {
       const backup = rangePending(identity);
@@ -164,7 +153,7 @@ export function contourWriter(
         }),
       );
       try {
-        for (const { key, value } of changes) store.setItem(key, value);
+        for (const { key, value } of changes) put(store, key, value);
         for (const g of range) for (const c of valuesForGrade(g)) put(store, c.key, c.after);
         store.removeItem(backup);
       } catch {
@@ -175,21 +164,12 @@ export function contourWriter(
         }
         throw Error('Not saved. All sizes restored.');
       }
-    } else if (changes.length === 1) store.setItem(changes[0]!.key, changes[0]!.value);
-    else if (changes.length) {
-      store.setItem(journal, JSON.stringify(before));
+    } else if (changes.length) {
       try {
-        for (const { key, value } of changes) store.setItem(key, value);
-        store.removeItem(journal);
-      } catch {
-        try {
-          recoverContour(identity, store);
-        } catch {
-          throw new Error(
-            'Write interrupted. Reopen this project to restore the previous version.',
-          );
-        }
-        throw new Error('Not saved. Previous contour and marks restored.');
+        writeLinkedRecords(identity, store, changes);
+      } catch (reason) {
+        if (reason instanceof LinkedSaveError) throw reason;
+        throw new Error('Not saved. Previous contour and marks restored.', { cause: reason });
       }
     }
     version = next;

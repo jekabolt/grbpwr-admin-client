@@ -1554,7 +1554,9 @@ export function InternalEditor({
                       P{b.index + 1} ·{' '}
                       {r.kind === 'mark'
                         ? items.find((o) => o.mark.id === r.markId)?.name ?? 'missing'
-                        : r.role}{' '}
+                        : r.kind === 'internal'
+                          ? 'Internal line'
+                          : r.role}{' '}
                       · {fmt(b.station.value * (b.station.unit === 'ratio' ? 100 : 1))}
                       {b.station.unit === 'ratio' ? '%' : ' mm'} {b.fromEnd ? 'from B' : 'from A'}
                     </Action>
