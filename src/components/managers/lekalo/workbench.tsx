@@ -5312,7 +5312,9 @@ function ShirtWorkbench({
         seams: customSeams,
       },
       gradingRules: sourceFiles?.rul,
-      collectSizeRange: sourceFiles?.rul ? () => collectSizeRange(sourceFiles, sourceFixture) : undefined,
+      collectSizeRange: sourceFixture.gradingOrigin && sourceFiles?.rul
+        ? () => collectSizeRange(sourceFiles, sourceFixture)
+        : undefined,
       skippedSeamIds: skippedSeams.size ? [...skippedSeams] : undefined,
     }),
     [

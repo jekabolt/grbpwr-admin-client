@@ -967,10 +967,9 @@ export async function makeShirtProjectDownload(
 ) {
   const range =
     sizeSnapshot ??
-    (editable &&
-    !source.draft &&
-    (mode === 'export' || !collectSizeRange) &&
-    !editable.gradingOrigin
+    // Recovery may supply the last snapshot from before a competing write.
+    // Never overwrite that snapshot with another tab's current construction marks.
+    (editable && !source.draft && !collectSizeRange && !editable.gradingOrigin
       ? await captureSizeRange(fixture, source, gradingRules)
       : undefined);
   const [original, preview, prints] = await Promise.all([
@@ -1000,7 +999,7 @@ export async function makeShirtProjectDownload(
       : undefined;
   const saved = editable && {
     ...editable,
-    sizeRange: range?.archive ?? (await collectSizeRange?.()),
+    sizeRange: range ? range.archive : await collectSizeRange?.(),
   };
   const ruleBytes = gradingRules ? await gradingRules.arrayBuffer() : undefined;
   const rules =
