@@ -9,7 +9,7 @@ import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import type { ShirtPoint as Point } from './fixture';
 import { Command, Fields } from './contour-controls';
 import { mm, coords, signed } from './contour-review';
-import type { PaneProps } from './contour-desk';
+import type { BoardDrawing } from './contour-desk';
 import type { DeskState } from './contour-session';
 import { seamLabel, seamHeadline, namedSeam } from './contour-pair';
 import { seamWithinTolerance, type Tolerance } from './contour-seams';
@@ -41,13 +41,19 @@ export type FitProps = {
   active: string;
   selected?: string;
   initial: FitMode;
+  check?: (
+    seam: string | undefined,
+    back: () => void,
+    balance: (seam: string) => void,
+    preview?: DeskState,
+  ) => ReactNode;
   name: (id: string) => string;
   skipped: ReadonlySet<string>;
   tolerance: Tolerance;
   message: string;
   close: () => void;
   keep: (next: DeskState, id: string, seam?: string) => void;
-  canvas: (props: PaneProps) => ReactNode;
+  canvas: (props: BoardDrawing) => ReactNode;
 };
 const ink = 'var(--color-highlightColor)',
   paper = 'var(--color-bgColor)';
@@ -68,6 +74,7 @@ export function FitBoard({
   active,
   selected,
   initial,
+  check,
   name,
   skipped,
   tolerance,
@@ -77,8 +84,11 @@ export function FitBoard({
   message,
 }: FitProps) {
   const original = state.plan.candidate;
-  const wide = useMediaQuery('(min-width: 52rem)');
+  const wide = useMediaQuery('(min-width: 52rem), (min-width: 42rem) and (max-height: 31.25rem)');
   const touch = useMediaQuery('(any-pointer: coarse)');
+  const [checking, showCheck] = useState(false);
+  const [overview, setOverview] = useState(false);
+  const [linked, showLinked] = useState<string>();
   const [mode, switchMode] = useState(initial);
   const shape = mode === 'Shape',
     join = mode === 'Join';
@@ -129,7 +139,6 @@ export function FitBoard({
   const [folded, setFolded] = useState(false);
   const [compare, originalOnly] = useState(false);
   const [fit, reset] = useState(0);
-  const [cameras] = useState<PaneProps['cameras']>(() => new Map());
   const [drag, ghost] = useState<Point>();
   const grip = useRef<{ id: number; start: Point; at: Point } | undefined>(undefined);
   const keypad = useRef<HTMLDivElement>(null);
@@ -178,6 +187,23 @@ export function FitBoard({
     [result, state, active, skipped, tolerance],
   );
   const impacts = (info?.seams ?? []).filter((v) => v.id !== result?.seam);
+  const relatedSeam = result && seams.find((s) => s.id === linked);
+  const relatedChange = useMemo(
+    () =>
+      relatedSeam && result
+        ? safe(
+            () =>
+              seeSeam(
+                compare ? state : result.next,
+                relatedSeam.sideA.pieceId,
+                relatedSeam.id,
+                skipped,
+                tolerance,
+              ).change,
+          )
+        : undefined,
+    [relatedSeam, result, compare, state, skipped, tolerance],
+  );
   const hints = [
     ...impacts.map((v) => seamLabel(v.label)),
     ...(info?.checks ?? []),
@@ -214,6 +240,7 @@ export function FitBoard({
     show(undefined);
     warn('');
     index(0);
+    showLinked(undefined);
     originalOnly(false);
     select(undefined);
   }
@@ -224,15 +251,33 @@ export function FitBoard({
   function resetView() {
     resetTouch();
     reset((v) => v + 1);
-    cameras.clear();
   }
+  const previews = useRef(
+    new Map<
+      FitMode,
+      {
+        result: typeof result;
+        chain: typeof chain;
+        choice: typeof choice;
+        who: string;
+        seam?: string;
+      }
+    >(),
+  );
   function changeMode(m: FitMode) {
-    resetView();
+    previews.current.set(mode, { result, chain, choice, who, seam: seam?.id });
+    resetTouch();
     clear();
     setPad(undefined);
     setOptions({});
     switchMode(m);
-    view(active);
+    const previous = previews.current.get(m);
+    if (previous && (m === 'Shape' || previous.seam === seam?.id)) {
+      show(previous.result);
+      restore(previous.chain);
+      select(previous.choice);
+      view(previous.who);
+    } else view(active);
     advanced(false);
   }
   function preview(text = amount) {
@@ -248,39 +293,31 @@ export function FitBoard({
       warn(problem(e));
     }
   }
+  // The three corrections can be expensive on graded pieces. Keep just
+  // the current pair while inspecting its joint, preview or findings.
+  const trials = useMemo<Partial<Record<Choice, Trial | string>>>(
+    () => ({}),
+    [state.plan, seam?.id, active, JSON.stringify([...skipped]), tolerance.unit, tolerance.limit],
+  );
   useEffect(() => {
-    setOptions({});
-    if (mode !== 'Balance' || !seam || !see?.row) return;
-    let cancelled = false;
+    if (checking || mode !== 'Balance' || !seam || !see?.row) return;
+    setOptions({ ...trials });
+    const pending = choices.filter((c) => !trials[c]);
     let timer: number;
-    let i = 0;
     function next() {
-      const c = choices[i++];
-      if (!c || cancelled) return;
-      let result: Trial | string;
+      const c = pending.shift();
+      if (!c) return;
       try {
-        result = balance(state, active, seam!.id, c, skipped, tolerance);
+        trials[c] = balance(state, active, seam!.id, c, skipped, tolerance);
       } catch (e) {
-        result = problem(e);
+        trials[c] = problem(e);
       }
-      if (cancelled) return;
-      setOptions((prev) => ({ ...prev, [c]: result }));
-      timer = window.setTimeout(next, 16);
+      setOptions({ ...trials });
+      if (pending.length) timer = window.setTimeout(next, 32);
     }
-    timer = window.setTimeout(next, 50);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    state.plan,
-    mode,
-    seam?.id,
-    JSON.stringify([...skipped]),
-    tolerance.unit,
-    tolerance.limit,
-    active,
-  ]);
+    if (pending.length) timer = window.setTimeout(next, 100);
+    return () => clearTimeout(timer);
+  }, [checking, mode, trials, !!see?.row]);
   useLayoutEffect(() => {
     const cancel = () => resetTouch();
     window.addEventListener('blur', cancel);
@@ -292,7 +329,8 @@ export function FitBoard({
   }, []);
   useLayoutEffect(() => {
     cancelFitting.current = () => {
-      if (grip.current) resetTouch();
+      if (checking) showCheck(false);
+      else if (grip.current) resetTouch();
       else if (pad !== undefined) setPad(undefined);
       else if (compare) originalOnly(false);
       else if (result || error) clear();
@@ -366,7 +404,7 @@ export function FitBoard({
           ? seamHeadline(namedSeam(shown ?? see, name))
           : 'This seam has no verified length.';
   const link = seam && ids.length === 2;
-  const peer = mode === 'Balance' && wide && link ? ids[1] : undefined;
+
   const darts =
     shape &&
     candidate.authoredDarts?.filter((v) => v.dart.pieceId === focus && v.dart.kind === 'edge');
@@ -395,6 +433,68 @@ export function FitBoard({
       : mode === 'Balance' && shown && seamWithinTolerance(shown, tolerance)
         ? 'Within tolerance · '
         : '';
+  const adjustments =
+    mode === 'Balance' && link ? (
+      <div data-fit-options=''>
+        {choices.map((c, i) => {
+          const item = options[c],
+            ok = typeof item === 'object';
+          return (
+            <Command
+              key={c}
+              disabled={!item}
+              pressed={choice === c}
+              label={'Adjust ' + (ids[i] ? name(ids[i]!) : 'both sides')}
+              onClick={() => {
+                clear();
+                restore(undefined);
+                select(c);
+                if (ok) {
+                  show(item);
+                  view(ids[i] ?? first);
+                  resetTouch();
+                } else if (typeof item === 'string') warn(item);
+              }}
+            >
+              <span className='flex flex-col normal-case'>
+                <span>{ids[i] ? name(ids[i]!) : 'Share'}</span>
+                <span className='text-labelColor'>
+                  {!see?.row
+                    ? 'Check join'
+                    : !item
+                      ? '…'
+                      : ok
+                        ? item.correction?.notch
+                          ? 'Notch ' + signed(item.correction.changes[0]!)
+                          : i === 2
+                            ? item.correction?.changes
+                                .map((n) => signed(n).replace(' mm', ''))
+                                .join(' / ') + ' mm'
+                            : signed(item.correction!.changes[i]!)
+                        : 'Unavailable'}
+                </span>
+              </span>
+            </Command>
+          );
+        })}
+      </div>
+    ) : null;
+  if (checking && check)
+    return check(
+      shape ? selected : seam?.id,
+      () => showCheck(false),
+      (id) => {
+        showCheck(false);
+        if (mode !== 'Balance') changeMode('Balance');
+        if (id !== seam?.id) {
+          clear();
+          chooseSeam(id);
+          view(active);
+          setOptions({});
+        }
+      },
+      compare ? undefined : result?.next,
+    );
   return (
     <section
       data-fit-board={mode}
@@ -416,6 +516,11 @@ export function FitBoard({
             {modes[k]}
           </Command>
         ))}
+        {check && (
+          <Command label='Check pattern' onClick={() => showCheck(true)}>
+            Check
+          </Command>
+        )}
         <div className='ml-auto'>
           <Command label='Fit drawing' onClick={resetView}>
             ⛶
@@ -433,7 +538,7 @@ export function FitBoard({
                 value={task}
                 onChange={(e) => {
                   clear();
-                  resetView();
+                  resetTouch();
                   chooseTask(e.target.value as Task);
                   choose(0);
                   pick(undefined);
@@ -459,7 +564,7 @@ export function FitBoard({
                 value={seam?.id ?? ''}
                 onChange={(e) => {
                   clear();
-                  resetView();
+                  resetTouch();
                   if (e.target.value !== seam?.id) setOptions({});
                   chooseSeam(e.target.value);
                   pivot('start');
@@ -499,6 +604,15 @@ export function FitBoard({
                 Points
               </Command>
             )}
+            {join && joining && (
+              <Command
+                pressed={overview}
+                label='Show whole pieces'
+                onClick={() => setOverview(!overview)}
+              >
+                {overview ? 'Joint' : 'Pieces'}
+              </Command>
+            )}
             {join && (
               <Command
                 label='Switch seam end'
@@ -523,16 +637,39 @@ export function FitBoard({
           </div>
           <div className='flex min-h-0 flex-1' data-fit-paper=''>
             {canvas({
-              id: peer ? ids[0]! : focus,
+              id: focus,
+              companions: relatedSeam
+                ? [
+                    ...points,
+                    relatedSeam.sideA.pieceId,
+                    relatedSeam.sideB.pieceId,
+                    ...(relatedSeam.sideATail ?? []).map((v) => v.pieceId),
+                    ...(relatedSeam.sideBTail ?? []).map((v) => v.pieceId),
+                  ]
+                : points,
+              seamId: shape ? undefined : seam?.id,
+              choosePiece: view,
+              canEdit:
+                !result &&
+                (mode === 'Balance' ||
+                  (join && overview) ||
+                  (shape && (task === 'chest' || (allowDirect && !manual && !!auto.length)))),
+              relatedChange,
+              lengths:
+                !shape && shown?.row
+                  ? new Map([
+                      [ids[0]!, mm(shown.row.a)],
+                      [ids[1]!, mm(shown.row.b)],
+                    ])
+                  : undefined,
               source: original,
               fixture: candidate,
               fit,
-              cameras,
               active: true,
               activate: () => {},
               interrupt: resetTouch,
               inspect: [],
-              aligned: joining,
+              aligned: overview || relatedSeam ? undefined : joining,
               change: shown,
               pick: tap,
               handles: (unit) => (
@@ -626,7 +763,7 @@ export function FitBoard({
                       style={{ cursor: 'grab' }}
                       onPointerDown={(e) => {
                         if (e.button !== 0 || !e.isPrimary || grip.current) return;
-                        const matrix = e.currentTarget.ownerSVGElement?.getScreenCTM();
+                        const matrix = e.currentTarget.getScreenCTM();
                         if (!matrix) return;
                         const start = new DOMPoint(e.clientX, e.clientY).matrixTransform(
                           matrix.inverse(),
@@ -641,7 +778,7 @@ export function FitBoard({
                       }}
                       onPointerMove={(e) => {
                         const grab = grip.current,
-                          matrix = e.currentTarget.ownerSVGElement?.getScreenCTM();
+                          matrix = e.currentTarget.getScreenCTM();
                         if (!grab || e.pointerId !== grab.id || !matrix) return;
                         const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
                           matrix.inverse(),
@@ -669,66 +806,49 @@ export function FitBoard({
                 </g>
               ),
             })}
-            {peer &&
-              canvas({
-                id: peer,
-                source: original,
-                fixture: candidate,
-                fit,
-                cameras,
-                active: true,
-                activate: () => {},
-                interrupt: resetTouch,
-                inspect: [],
-                change: shown,
-                handles: () => null,
-              })}
           </div>
-          <div
-            data-fit-pair={peer ? 'both' : undefined}
-            className='flex shrink-0 items-center overflow-x-auto border-t border-borderColor'
-          >
-            {points.length ? (
-              points.map((id) => (
-                <Command
-                  key={id}
-                  pressed={focus === id}
-                  label={'View ' + name(id)}
-                  onClick={() => {
-                    view(id);
-                    resetView();
-                  }}
-                >
-                  <span className='normal-case'>
-                    {name(id)}
-                    {mode === 'Balance' && shown?.row
-                      ? ' · ' + mm(id === ids[0] ? shown.row.a : shown.row.b)
-                      : ''}
-                  </span>
+          {mode !== 'Balance' && (
+            <div
+              data-fit-pair={points.length > 1 ? 'both' : undefined}
+              className='flex shrink-0 items-center overflow-x-auto border-t border-borderColor'
+            >
+              {points.length ? (
+                points.map((id) => (
+                  <Command
+                    key={id}
+                    pressed={focus === id}
+                    label={'View ' + name(id)}
+                    onClick={() => {
+                      view(id);
+                      resetTouch();
+                    }}
+                  >
+                    <span className='normal-case'>{name(id)}</span>
+                  </Command>
+                ))
+              ) : (
+                <span className='px-2 py-1'>
+                  {name(focus)} · {sewing ? 'Stitch line' : 'Cut line'}
+                </span>
+              )}
+              {shape && base && (
+                <span className='ml-auto whitespace-nowrap px-2 tabular-nums'>
+                  {reading}
+                  {result ? ' → ' + value(result.after, deg) : ''}
+                </span>
+              )}
+              {darts && darts.length > 0 && (
+                <Command pressed={folded} onClick={() => setFolded(!folded)}>
+                  Fold darts
                 </Command>
-              ))
-            ) : (
-              <span className='px-2 py-1'>
-                {name(focus)} · {sewing ? 'Stitch line' : 'Cut line'}
-              </span>
-            )}
-            {shape && base && (
-              <span className='ml-auto whitespace-nowrap px-2 tabular-nums'>
-                {reading}
-                {result ? ' → ' + value(result.after, deg) : ''}
-              </span>
-            )}
-            {darts && darts.length > 0 && (
-              <Command pressed={folded} onClick={() => setFolded(!folded)}>
-                Fold darts
-              </Command>
-            )}
-            {join && result && (
-              <span className='ml-auto whitespace-nowrap px-2'>
-                {value(result.before, !!result.unit)} → {value(result.after, !!result.unit)}
-              </span>
-            )}
-          </div>
+              )}
+              {join && result && (
+                <span className='ml-auto whitespace-nowrap px-2'>
+                  {value(result.before, !!result.unit)} → {value(result.after, !!result.unit)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div data-fit-pad='' ref={keypad} />
         <div data-fit-controls='' className='flex shrink-0 flex-col'>
@@ -736,6 +856,7 @@ export function FitBoard({
             {modeHelp}
             {instruction}
           </div>
+          {!wide && adjustments}
           {shape &&
             task === 'waist' &&
             span &&
@@ -752,49 +873,6 @@ export function FitBoard({
           )}
           {mode === 'Balance' && link && (
             <>
-              <div data-fit-options=''>
-                {choices.map((c, i) => {
-                  const item = options[c],
-                    ok = typeof item === 'object';
-                  return (
-                    <Command
-                      key={c}
-                      disabled={!item}
-                      pressed={choice === c}
-                      label={'Adjust ' + (ids[i] ? name(ids[i]!) : 'both sides')}
-                      onClick={() => {
-                        clear();
-                        restore(undefined);
-                        select(c);
-                        if (ok) {
-                          show(item);
-                          view(ids[i] ?? first);
-                          resetView();
-                        } else if (typeof item === 'string') warn(item);
-                      }}
-                    >
-                      <span className='flex flex-col normal-case'>
-                        <span>{ids[i] ? name(ids[i]!) : 'Share'}</span>
-                        <span className='text-labelColor'>
-                          {!see?.row
-                            ? 'Check join'
-                            : !item
-                              ? '…'
-                              : ok
-                                ? item.correction?.notch
-                                  ? 'Notch ' + signed(item.correction.changes[0]!)
-                                  : i === 2
-                                    ? item.correction?.changes
-                                        .map((n) => signed(n).replace(' mm', ''))
-                                        .join(' / ') + ' mm'
-                                    : signed(item.correction!.changes[i]!)
-                                : 'Unavailable'}
-                        </span>
-                      </span>
-                    </Command>
-                  );
-                })}
-              </div>
               {preferred && !choice && !preferred.risk && (
                 <div className='px-2 py-1 text-labelColor'>
                   {preferred.newGaps
@@ -959,10 +1037,13 @@ export function FitBoard({
                 {result.description} {value(result.before, !!result.unit)} →{' '}
                 {value(result.after, !!result.unit)}
               </span>
-              {!wide && hints.length > 1 && (
+              {hints.length > 1 && (
                 <Command
                   label='Next consequence'
-                  onClick={() => index((readout + 1) % hints.length)}
+                  onClick={() => {
+                    showLinked(undefined);
+                    index((readout + 1) % hints.length);
+                  }}
                 >
                   {readout + 1}/{hints.length} →
                 </Command>
@@ -970,12 +1051,16 @@ export function FitBoard({
             </div>
           )}
           {result && !compare && (chain || impacts.some((i) => i.warning)) && (
-            <div className='flex items-center overflow-x-auto border-t border-borderColor'>
+            <div
+              data-fit-linked=''
+              className='flex items-center overflow-x-auto border-t border-borderColor'
+            >
               <Command
                 label='Preview linked fixes'
                 onClick={() => {
                   warn('');
                   index(0);
+                  showLinked(undefined);
                   if (chain) {
                     show(chain.prior);
                     restore(undefined);
@@ -1004,15 +1089,29 @@ export function FitBoard({
           )}
           {result &&
             hints.map((hint, i) => {
-              if (!wide && i !== readout) return null;
+              if (i !== readout) return null;
               const related = impacts[i];
               const follow = related && seams.find((s) => s.id === related.id);
               return (
                 <div
                   key={i}
-                  className='flex items-center justify-between border-t border-borderColor px-2 py-1'
+                  data-fit-impact=''
+                  className='flex items-center justify-between border-t border-borderColor px-1'
                 >
-                  <span className={related?.warning ? 'text-error' : undefined}>{hint}</span>
+                  {follow && !compare ? (
+                    <Command
+                      label={'Show linked seam ' + seamLabel(follow.name)}
+                      pressed={linked === follow.id}
+                      onClick={() => showLinked(linked === follow.id ? undefined : follow.id)}
+                    >
+                      <span className={related?.warning ? 'text-error' : undefined}>
+                        {linked === follow.id ? '− ' : '+ '}
+                        {hint}
+                      </span>
+                    </Command>
+                  ) : (
+                    <span className={related?.warning ? 'text-error' : undefined}>{hint}</span>
+                  )}
                   {follow && !compare && follow.id !== result.seam && (
                     <Command
                       label={wide ? 'Keep & check ' + seamLabel(follow.name) : undefined}
@@ -1038,6 +1137,7 @@ export function FitBoard({
         {!shape && seam && !result && (
           <Command onClick={() => keep(state, focus, seam.id)}>Edit together</Command>
         )}
+        {wide && adjustments}
         <div className='ml-auto'>
           <Command
             label='Keep fitting'

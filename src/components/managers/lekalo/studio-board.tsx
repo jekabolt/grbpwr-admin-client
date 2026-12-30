@@ -51,8 +51,7 @@ export function StudioBoard({
   const [preview, show] = useState<DeskState>(),
     [before, compare] = useState(false),
     [error, warn] = useState('');
-  const [fit, reset] = useState(0),
-    [cameras] = useState(() => new Map());
+  const [fit, reset] = useState(0);
   const [dart, pickDart] = useState(start?.dart ?? '');
   const touch = useMediaQuery('(any-pointer: coarse)');
   const original = state.plan.candidate,
@@ -260,7 +259,6 @@ export function StudioBoard({
           fixture: current,
           active: true,
           fit,
-          cameras,
           activate: () => {},
           interrupt: () => {},
           pick: tap,

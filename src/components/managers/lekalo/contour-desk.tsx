@@ -1,7 +1,7 @@
 import { checkChangedPieces } from './studio-check';
 import { CheckBoard } from './studio-check-view';
 import { StudioBoard } from './studio-board';
-import { useLayoutTable, LayoutBar, TableInk } from './desk-layout';
+import { GrabContour, useLayoutMemory, useLayoutTable, LayoutBar, TableInk } from './desk-layout';
 import { FitBoard, type FitMode } from './desk-fit-view';
 import { DeskState, Surface } from './desk-surface';
 import type { DeskTool } from './desk-tools';
@@ -17,6 +17,8 @@ import { RulerContext, MeasureInk } from './desk-ruler';
 import { readWatch, type Watch } from './desk-measures';
 import { GradeChecks } from './hand-grades';
 import {
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -74,9 +76,16 @@ export type DeskBinding = {
   stage: (steps: DeskCommand[], peer?: string) => void;
   interrupt: { current: (() => void) | undefined };
 };
-type Camera = { x: number; y: number; zoom: number };
+type Camera = { x: number; y: number; zoom: number; unit?: number };
+export type BoardDrawing = Omit<PaneProps, 'cameras'>;
 export type PaneProps = {
-  field?: { frame: XY[]; render: (unit: number) => ReactNode };
+  companions?: string[];
+  lengths?: Map<string, string>;
+  relatedChange?: Change;
+  seamId?: string;
+  choosePiece?: (id: string) => void;
+  canEdit?: boolean;
+  field?: { key: string; frame: XY[]; render: (unit: number) => ReactNode };
   pick?: (point: XY, unit: number) => void;
   lines?: boolean;
   id: string;
@@ -110,7 +119,7 @@ export function PieceInk({
 }) {
   const piece = fixture.pieces.find((p) => p.pieceId === id)!;
   const cut = shownPrecisionCut(fixture, piece);
-  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id)!);
+  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id) ?? piece);
   const sewing = shirtStitchingContour(fixture, id);
   const features = shirtConstructionFeatures(fixture, id);
   const rings = [
@@ -130,6 +139,8 @@ export function PieceInk({
         vectorEffect='non-scaling-stroke'
       />
       <polygon
+        fill={source !== fixture ? 'var(--color-highlightColor)' : 'none'}
+        fillOpacity={0.05}
         points={coords(before)}
         stroke='var(--color-labelColor)'
         strokeDasharray='4 4'
@@ -175,6 +186,17 @@ export function PieceInk({
     </g>
   );
 }
+type EdgeEntry = DeskPoint & { inverse?: DOMMatrix };
+function makePaper() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'h-full min-h-0 w-full min-w-0 touch-none');
+  return {
+    svg,
+    contact: { current: undefined as globalThis.PointerEvent | undefined },
+    anchor: undefined as { pointer: number; at: XY; unit: number } | undefined,
+  };
+}
+const Paper = createContext<ReturnType<typeof makePaper> | null>(null);
 function Pane({
   field,
   lines,
@@ -194,19 +216,25 @@ function Pane({
   aligned,
   focus,
 }: PaneProps) {
-  const view = useRef<SVGSVGElement>(null);
-  const contact = useRef<globalThis.PointerEvent | undefined>(undefined);
+  const paper = useContext(Paper)!;
+  const { svg, contact } = paper;
+  const slot = useRef<HTMLDivElement>(null);
+  const view = useRef(svg);
+  useLayoutEffect(() => {
+    slot.current!.appendChild(svg);
+    return () => svg.remove();
+  }, [svg]);
   const [layer, setLayer] = useState<SVGGElement | null>(null);
   const cancel = useRef<(() => void) | undefined>(undefined);
   const [inspection, inspectCut] = useState<readonly DeskPoint[]>();
   const piece = fixture.pieces.find((p) => p.pieceId === id)!;
   const cut = shownPrecisionCut(fixture, piece);
-  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id)!);
+  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id) ?? piece);
   const [size, setSize] = useState({ w: 1, h: 1 });
-  const viewId = field ? '@table' : id;
+  const viewId = field?.key ?? id;
   const [normal, setNormal] = useState<Camera | undefined>(() => cameras.get(viewId));
   const [detail, setDetail] = useState<Camera>();
-  const camera = aligned || inspection ? detail : normal;
+  const stored = aligned || inspection ? detail : normal;
   const setCamera = aligned || inspection ? setDetail : setNormal;
   useLayoutEffect(() => setDetail(undefined), [!!aligned, aligned?.progress, inspection]);
   const lastFit = useRef(fit);
@@ -215,17 +243,38 @@ function Pane({
     else cameras.delete(viewId);
   }, [normal, cameras, viewId]);
   const touches = useRef(new Map<number, XY>());
+  const handoff = useRef<{ at: XY; unit: number; client: XY } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const event = contact.current;
+    if (!event) return;
+    const client = { x: event.clientX, y: event.clientY };
+    touches.current.set(event.pointerId, client);
+    if (paper.anchor?.pointer === event.pointerId) handoff.current = { ...paper.anchor, client };
+    paper.anchor = undefined;
+  }, [contact]);
   const moving = useRef(false);
   const tap = useRef<XY | undefined>(undefined);
   const reset = () => {
     tap.current = undefined;
     contact.current = undefined;
+    handoff.current = undefined;
     touches.current.clear();
     moving.current = false;
   };
   const resize = useCallback(() => {
     const svg = view.current;
     if (!svg) return;
+    // Header and tool rows settle after the editor mounts. Re-anchor the
+    // drawing on each resize until the original contact ends.
+    if (handoff.current) {
+      const { at, unit, client } = handoff.current;
+      const r = svg.getBoundingClientRect();
+      const x = at.x + (r.left + r.width / 2 - client.x) * unit;
+      const y = at.y + (r.top + r.height / 2 - client.y) * unit;
+      setNormal((prev) =>
+        prev?.x === x && prev.y === y && prev.unit === unit ? prev : { x, y, zoom: 1, unit },
+      );
+    }
     const w = Math.max(1, svg.clientWidth);
     const h = Math.max(1, svg.clientHeight);
     setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
@@ -233,21 +282,23 @@ function Pane({
   useLayoutEffect(() => {
     const svg = view.current!;
     resize();
-    const obs = new ResizeObserver(() => {
-      reset();
-      resize();
-    });
+    const obs = new ResizeObserver(resize);
     obs.observe(svg);
     window.addEventListener('blur', reset);
+    window.addEventListener('resize', reset);
     return () => {
       obs.disconnect();
       window.removeEventListener('blur', reset);
+      window.removeEventListener('resize', reset);
     };
   }, []);
   useLayoutEffect(() => {
     if (lastFit.current !== fit) setCamera(undefined);
     lastFit.current = fit;
   }, [fit, setCamera]);
+  useLayoutEffect(() => {
+    if (layer && handoff.current) resize();
+  }, [layer, resize]);
   const { w, h } = size;
   const box = bboxOf(
     field?.frame.map((p) => ({ x: p.x, y: -p.y })) ??
@@ -260,6 +311,9 @@ function Pane({
         (box.maxY - box.minY) / Math.max(h - 68, h * 0.66),
         0.001,
       );
+  // An explicit pan or zoom uses paper units per pixel. A tool can resize
+  // its controls without silently changing the drawing scale.
+  const camera = stored?.unit ? { ...stored, zoom: base / stored.unit } : stored;
   const center =
     camera ??
     (aligned
@@ -269,12 +323,13 @@ function Pane({
   function zoom(at: XY, to: XY, factor: number) {
     const rect = view.current!.getBoundingClientRect();
     setCamera((prev) => {
-      const c = prev ?? center;
+      const c = prev?.unit ? { ...prev, zoom: base / prev.unit } : prev ?? center;
       const z = Math.min(150, Math.max(aligned ? 0.04 : 0.5, c.zoom * factor));
       const x = rect.x + w / 2,
         y = rect.y + h / 2;
       return {
         zoom: z,
+        unit: base / z,
         x: c.x + base * ((at.x - x) / c.zoom - (to.x - x) / z),
         y: c.y + base * ((at.y - y) / c.zoom - (to.y - y) / z),
       };
@@ -293,15 +348,25 @@ function Pane({
     return () => svg.removeEventListener('wheel', wheel);
   });
   const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
-  function start(e: PointerEvent<SVGSVGElement>) {
+  function start(e: PointerEvent<SVGGElement>) {
     // The toolbar, keypad and seam inspector are React portals. Only contacts
     // on the actual sheet belong to the pattern camera.
     if (!e.nativeEvent.composedPath().includes(e.currentTarget)) return;
     const t = touches.current;
+    handoff.current = undefined;
     t.set(e.pointerId, point(e));
-    tap.current = t.size === 1 && e.button === 0 ? point(e) : undefined;
-    if (t.size >= 2 || e.button === 1 || e.target === view.current) {
+    const hit = e.target instanceof Element ? e.target.closest('[data-layout-piece]') : null;
+    tap.current =
+      t.size === 1 && e.button === 0 && (!hit || hit.getAttribute('data-layout-piece') === id)
+        ? point(e)
+        : undefined;
+    if (
+      t.size >= 2 ||
+      e.button === 1 ||
+      (e.target instanceof Element && e.target.hasAttribute('data-paper-background'))
+    ) {
       if (t.size === 2) {
+        tap.current = undefined;
         cancel.current?.();
         interrupt();
       }
@@ -311,7 +376,7 @@ function Pane({
       e.stopPropagation();
     }
   }
-  function move(e: PointerEvent<SVGSVGElement>) {
+  function move(e: PointerEvent<SVGGElement>) {
     const t = touches.current;
     if (!t.has(e.pointerId)) return;
     if (tap.current && span(tap.current, point(e)) > 5) tap.current = undefined;
@@ -333,65 +398,219 @@ function Pane({
       e.type === 'pointerup' &&
       span(tap.current, point(e)) < 6
     ) {
-      const matrix = view.current?.getScreenCTM();
+      const local =
+        field &&
+        Array.from(svg.querySelectorAll<SVGGElement>('[data-layout-piece]')).find(
+          (el) => el.dataset.layoutPiece === id,
+        );
+      const matrix = (local || svg).getScreenCTM();
       if (matrix) {
         const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
         pick({ x: p.x, y: -p.y }, unit);
       }
     }
     if (contact.current?.pointerId === e.pointerId) contact.current = undefined;
+    handoff.current = undefined;
     t.delete(e.pointerId);
     if (!t.size) moving.current = false;
   }
+  useLayoutEffect(() => {
+    svg.dataset.deskPiece = id;
+    if (active) svg.dataset.active = 'true';
+    else delete svg.dataset.active;
+    svg.setAttribute(
+      'viewBox',
+      [center.x - (w * unit) / 2, center.y - (h * unit) / 2, w * unit, h * unit].join(' '),
+    );
+  }, [svg, id, active, center.x, center.y, w, h, unit]);
   return (
-    <svg
-      ref={view}
-      data-desk-piece={id}
-      data-active={active || undefined}
-      className='h-full min-h-0 w-full min-w-0 touch-none'
-      viewBox={[center.x - (w * unit) / 2, center.y - (h * unit) / 2, w * unit, h * unit].join(' ')}
-      onPointerDownCapture={start}
-      onPointerMoveCapture={move}
-      onPointerUpCapture={end}
-      onPointerCancelCapture={end}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (!active && tap.current) activate();
-      }}
-    >
-      {!field && !lines && <PieceInk {...{ source, fixture, id, active, unit, inspect, change }} />}
-      {aligned && <AlignedPiece aligned={aligned} source={source} unit={unit} measure={measure} />}
-      {!active && <MeasureInk reading={measure} id={id} unit={unit} />}
-      <g ref={setLayer} data-pattern-layer='' />
-      {active && layer && w > 1 && h > 1 && (
-        <Surface.Provider
-          value={{
-            layer,
-            contact,
-            center,
-            w,
-            h,
-            base,
-            resize,
-            setView: setCamera,
-            pan: zoom,
-            cancel,
-            inspect: inspectCut,
+    <div ref={slot} className='contents'>
+      {createPortal(
+        <g
+          onPointerDownCapture={start}
+          onPointerMoveCapture={move}
+          onPointerUpCapture={end}
+          onPointerCancelCapture={end}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!active && tap.current) activate();
           }}
         >
-          {field ? field.render(unit) : handles(unit)}
-        </Surface.Provider>
+          <rect
+            data-paper-background=''
+            x={center.x - w * unit}
+            y={center.y - h * unit}
+            width={2 * w * unit}
+            height={2 * h * unit}
+            fill='transparent'
+          />
+          {!field && !lines && (
+            <PieceInk {...{ source, fixture, id, active, unit, inspect, change }} />
+          )}
+          {aligned && (
+            <AlignedPiece aligned={aligned} source={source} unit={unit} measure={measure} />
+          )}
+          {!active && <MeasureInk reading={measure} id={id} unit={unit} />}
+          <g ref={setLayer} data-pattern-layer='' />
+          {active && layer && w > 1 && h > 1 && (
+            <Surface.Provider
+              value={{
+                layer,
+                contact,
+                center,
+                w,
+                h,
+                base,
+                resize,
+                setView: (next) => setCamera(next && { ...next, unit: base / next.zoom }),
+                pan: zoom,
+                cancel,
+                inspect: inspectCut,
+              }}
+            >
+              {field ? field.render(unit) : handles(unit)}
+            </Surface.Provider>
+          )}
+          {aligned && <JointGuide aligned={aligned} unit={unit} />}
+        </g>,
+        svg,
       )}
-      {aligned && <JointGuide aligned={aligned} unit={unit} />}
-    </svg>
+    </div>
   );
 }
 
+// Boards supply tools and annotations. The paper, pose store and viewport
+// belong to the editing session, including when a tool focuses a joint.
+function BoardSheet({
+  drawing,
+  source,
+  ids,
+  memory,
+  cameras,
+  name,
+  edit,
+}: {
+  drawing: BoardDrawing;
+  source: ShirtFixture;
+  ids: string[];
+  memory: ReturnType<typeof useLayoutMemory>;
+  cameras: PaneProps['cameras'];
+  name: (id: string) => string;
+  edit: (id: string, at: XY, event: globalThis.PointerEvent) => void;
+}) {
+  const { id, fixture, change, seamId, choosePiece, canEdit } = drawing;
+  const [reset, refit] = useState(0);
+  const [arranging, setArranging] = useState<string>();
+  const target = arranging && ids.includes(arranging) ? arranging : id;
+  const table = useLayoutTable(source, ids, target, () => refit((r) => r + 1), memory, seamId);
+  const multi = ids.length > 1 && !drawing.aligned;
+  useLayoutEffect(() => {
+    table.abort();
+    table.move(false);
+    setArranging(undefined);
+  }, [table.key, multi]);
+  if (!multi)
+    return (
+      <Pane
+        key={id}
+        {...drawing}
+        cameras={cameras}
+        handles={(unit) => (
+          <>
+            {canEdit && !drawing.aligned && (
+              <GrabContour source={fixture} id={id} unit={unit} edit={edit} />
+            )}
+            {drawing.handles(unit)}
+          </>
+        )}
+      />
+    );
+  return (
+    <div className='relative flex min-w-0 flex-1' data-board-table=''>
+      <Pane
+        {...drawing}
+        key={table.key}
+        cameras={cameras}
+        fit={drawing.fit + reset}
+        pick={table.moving ? undefined : drawing.pick}
+        interrupt={() => {
+          table.abort();
+          drawing.interrupt();
+        }}
+        field={{
+          key: table.key,
+          frame: table.frame,
+          render: (unit) => (
+            <TableInk
+              table={table}
+              source={fixture}
+              active={table.moving ? target : id}
+              name={name}
+              unit={unit}
+              lengths={drawing.lengths}
+              change={change}
+              related={drawing.relatedChange}
+              seam={seamId}
+              brief={change && seamBrief(namedSeam(change, name))}
+              select={(other) => (table.moving ? setArranging(other) : choosePiece?.(other))}
+              edit={canEdit ? edit : undefined}
+              editActive
+              render={(part) => (
+                <>
+                  <PieceInk
+                    source={drawing.source}
+                    fixture={fixture}
+                    id={part}
+                    unit={unit}
+                    inspect={[]}
+                    active={part === id}
+                    change={change}
+                  />
+                  {part === id && (
+                    <g style={table.moving ? { pointerEvents: 'none', opacity: 0.25 } : undefined}>
+                      {drawing.handles(unit)}
+                    </g>
+                  )}
+                </>
+              )}
+            />
+          ),
+        }}
+      />
+      <div className='absolute bottom-1 left-1 flex max-w-full items-center overflow-x-auto bg-bgColor'>
+        <Command
+          label='Arrange pieces'
+          pressed={table.moving}
+          onClick={() => {
+            table.abort();
+            setArranging(undefined);
+            table.move(!table.moving);
+          }}
+        >
+          {table.moving ? 'Done' : 'Arrange'}
+        </Command>
+        {table.moving && (
+          <>
+            <Command label='Rotate left' onClick={() => table.rotate(-15)}>
+              −15°
+            </Command>
+            <Command label='Rotate right' onClick={() => table.rotate(15)}>
+              +15°
+            </Command>
+            <Command onClick={table.clear}>Reset</Command>
+            <Command onClick={table.fit}>Fit all</Command>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 type Binding = DeskBinding & {
   openLines: (reference?: BoundaryReference, focus?: string, tool?: DeskTool) => void;
   nativeIds: Map<string, string>;
-  enterEdge?: DeskPoint;
+  selections: Map<string, import('./contour-editor').ContourSelection>;
+  enterEdge?: EdgeEntry;
   covered: boolean;
   session: boolean;
   linked: boolean;
@@ -441,11 +660,18 @@ export function ContourDesk({
   poms,
   editor,
 }: Props) {
+  const [paper] = useState(makePaper);
+  const [selections] = useState(
+    () => new Map<string, import('./contour-editor').ContourSelection>(),
+  );
+  const memory = useLayoutMemory();
   const [snapping, snap] = useState(true);
   const [points, setPoints] = useState(false);
   const [measuring, setMeasuring] = useState(false);
   const [startTool, setStartTool] = useState<DeskTool | 'row' | 'links'>();
-  const [enterEdge, setEnterEdge] = useState<DeskPoint>();
+  const [fitSeam, setFitSeam] = useState<string>();
+  const [enterEdge, setEnterEdge] = useState<EdgeEntry>();
+
   const [internal, setInternal] = useState(initialInternal);
   const [shared, setShared] = useState(initialInternal);
   const [edgeStart, setEdgeStart] = useState<BoundaryReference>();
@@ -482,6 +708,9 @@ export function ContourDesk({
   }>();
   const [fitMode, setFitMode] = useState<FitMode | 'Construct' | 'Check'>('Shape');
   const board = panel === 'sizes' || panel === 'fitting';
+  useEffect(() => {
+    if (board) setEnterEdge(undefined);
+  }, [board]);
   const [selection, setRange] = useState<RangeSelection>();
   const [gradeCameras] = useState(() => new Map<string, Camera>());
   const range = selection?.plan === state.plan ? selection : undefined;
@@ -582,20 +811,29 @@ export function ContourDesk({
           labels.some((l) => l.id === id),
         );
   const ids = layoutIds && !internal ? [...new Set([...layoutIds, active])] : related;
+  if (!ids.includes(active)) ids.unshift(active);
+  const onTable = !!layoutIds || ids.length > 1;
   const solo = !root.internal && !shared && !selected && active === first && !layoutIds;
   const [refit, setRefit] = useState(0);
   const [tableCameras] = useState(() => new Map<string, Camera>());
-  const table = useLayoutTable(source, ids, active, () => {
-    tableCameras.clear();
-    setRefit((r) => r + 1);
-  });
+  const table = useLayoutTable(
+    source,
+    ids,
+    active,
+    () => {
+      tableCameras.clear();
+      setRefit((r) => r + 1);
+    },
+    memory,
+    selected,
+  );
   const tabs = [...new Set([first, ...ids, active, ...review.changedIds])].filter((id) =>
     labels.some((p) => p.id === id),
   );
   const session = !!history;
   const restoring = restoringPreview(panel);
   useContourSurface(canvas);
-  if (!ids.includes(active)) ids.unshift(active);
+
   const name = (id: string) =>
     labels.find((p) => p.id === id)?.label ?? state.plan.candidate.pieceDisplayNames.get(id) ?? id;
   const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
@@ -725,6 +963,7 @@ export function ContourDesk({
     setMessage('');
     setPins([]);
     cameras.clear();
+    selections.clear();
     setShared(false);
     setInternal(false);
     setMarkId(undefined);
@@ -747,12 +986,16 @@ export function ContourDesk({
     accept.current?.();
     return next;
   }
-  function select(id: string, seam?: Change) {
+  function select(id: string, seam?: Change, at?: DeskPoint, event?: globalThis.PointerEvent) {
     guard(() => {
       const next = withInput();
       if (!next) return;
-      if (layoutIds) showTable([...new Set([...layoutIds, id, ...(seam ? members(seam) : [])])]);
+      if (onTable) showTable([...new Set([...ids, id, ...(seam ? members(seam) : [])])]);
       save(next, id, seam?.id ?? (change && !members(change).includes(id) ? null : selected));
+      if (at) {
+        paper.contact.current = event;
+        setEnterEdge(at);
+      }
     });
   }
   const travel = (redo: boolean) =>
@@ -816,7 +1059,8 @@ export function ContourDesk({
     return () => document.removeEventListener('pointerdown', dismiss, true);
   }, [panel]);
   const binding: Binding = {
-    shared: !!layoutIds,
+    shared: onTable,
+    selections,
     nativeIds,
     enterEdge,
     covered: !!panel,
@@ -855,7 +1099,7 @@ export function ContourDesk({
     select,
     leave,
     fit:
-      layoutIds && !internal && !alignment.on
+      onTable && !internal && !alignment.on
         ? table.fit
         : () => setFit({ ...fit, [active]: (fit[active] ?? 0) + 1 }),
     undo: state.past.length ? () => travel(false) : undefined,
@@ -877,10 +1121,11 @@ export function ContourDesk({
       const next = withInput();
       if (!next) return;
       const seam = change ?? review.seams.find((s) => members(s).includes(active));
-      save(next, active, seam?.id);
+      save(next, active, onTable ? null : seam?.id);
+      if (onTable) setShared(true);
       if (alignment.on) alignment.toggle();
       showTable(
-        layoutIds ? undefined : [...new Set([active, ...tabs, ...(seam ? members(seam) : [])])],
+        onTable ? undefined : [...new Set([active, ...tabs, ...(seam ? members(seam) : [])])],
       );
       table.move(false);
       table.fit();
@@ -892,6 +1137,7 @@ export function ContourDesk({
       if (!next) return;
       if (!session || next !== state) save(next);
       setConstructionStart(undefined);
+      setFitSeam(undefined);
       setFitMode(mode);
       setPanel('fitting');
     });
@@ -1084,6 +1330,96 @@ export function ContourDesk({
       setPanel('changes');
     });
   }
+  function boardCanvas(props: BoardDrawing) {
+    const seamId = props.seamId ?? (onTable && !props.companions?.length ? selected : undefined);
+    const seam = source.seams.find((v) => v.id === seamId);
+    const set = [
+      ...new Set([
+        ...(layoutIds ?? (onTable && seamId === selected ? ids : [])),
+        ...(seam ? linkedIds(seam) : []),
+        ...(props.companions ?? []),
+        props.id,
+      ]),
+    ].filter((id) => props.fixture.pieces.some((p) => p.pieceId === id));
+    const drawing = {
+      ...props,
+      seamId,
+      change:
+        props.change ??
+        (props.fixture === state.plan.candidate
+          ? review.seams.find((v) => v.id === seamId)
+          : undefined),
+    };
+    return (
+      <BoardSheet
+        drawing={drawing}
+        source={source}
+        memory={memory}
+        name={name}
+        ids={set}
+        cameras={set.length > 1 && !props.aligned ? tableCameras : cameras}
+        edit={(id, at, event) =>
+          guard(() => {
+            save(state, id, seamId ?? null, pins, false);
+            setShared(true);
+            showTable(set.length > 1 ? set : undefined);
+            const matrix = paper.svg.getScreenCTM();
+            if (matrix)
+              paper.anchor = {
+                pointer: event.pointerId,
+                at: new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()),
+                unit: 1 / Math.hypot(matrix.a, matrix.b),
+              };
+            paper.contact.current = event;
+            setEnterEdge({
+              ...at,
+              inverse:
+                event.target instanceof SVGGraphicsElement
+                  ? event.target.getScreenCTM()?.inverse()
+                  : undefined,
+            });
+          })
+        }
+      />
+    );
+  }
+  function keepBoard(next: typeof state, id: string, seam?: string) {
+    guard(() => {
+      save(next, id, seam ?? null);
+      const item = next.plan.candidate.seams.find((v) => v.id === seam);
+      if (item) {
+        showTable([...new Set([...(layoutIds ?? []), ...linkedIds(item), id])]);
+        table.move(false);
+      }
+    });
+  }
+
+  function checkBoard(
+    seam: string | undefined,
+    back: () => void,
+    balance: (id: string) => void,
+    trial?: typeof state,
+  ) {
+    return (
+      <CheckBoard
+        source={dxfSource}
+        grades={sizes.length && !trial ? openSizes : undefined}
+        cancelFitting={cancelFitting}
+        state={trial ?? state}
+        preview={!!trial}
+        active={active}
+        selected={seam}
+        name={name}
+        skipped={skipped}
+        tolerance={tolerance}
+        close={back}
+        balance={trial ? undefined : balance}
+        message={message}
+        keep={keepBoard}
+        canvas={boardCanvas}
+      />
+    );
+  }
   const overlay = (
     <div
       data-desk-session={session || undefined}
@@ -1093,35 +1429,16 @@ export function ContourDesk({
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      {panel === 'fitting' && fitMode === 'Check' && (
-        <CheckBoard
-          source={dxfSource}
-          grades={sizes.length ? openSizes : undefined}
-          cancelFitting={cancelFitting}
-          state={state}
-          active={active}
-          selected={selected}
-          name={name}
-          skipped={skipped}
-          tolerance={tolerance}
-          close={() => setPanel(undefined)}
-          message={message}
-          keep={(next, id, seam) =>
-            guard(() => {
-              save(next, id, seam ?? null);
-              if (seam) {
-                const item = next.plan.candidate.seams.find((v) => v.id === seam);
-                if (item) {
-                  showTable(linkedIds(item));
-                  table.fit();
-                  table.move(false);
-                }
-              }
-            })
-          }
-          canvas={(props) => <Pane key={props.id} {...props} />}
-        />
-      )}
+      {panel === 'fitting' &&
+        fitMode === 'Check' &&
+        checkBoard(
+          selected,
+          () => setPanel(undefined),
+          (id) => {
+            setFitSeam(id);
+            setFitMode('Balance');
+          },
+        )}
       {panel === 'fitting' && fitMode === 'Construct' && (
         <StudioBoard
           start={constructionStart}
@@ -1134,8 +1451,8 @@ export function ContourDesk({
           tolerance={tolerance}
           close={() => setPanel(undefined)}
           message={message}
-          keep={(next, id, seam) => guard(() => save(next, id, seam ?? null))}
-          canvas={(props) => <Pane key={props.id} {...props} />}
+          keep={keepBoard}
+          canvas={boardCanvas}
         />
       )}
       {panel === 'fitting' && fitMode !== 'Construct' && fitMode !== 'Check' && (
@@ -1144,14 +1461,15 @@ export function ContourDesk({
           state={state}
           active={active}
           initial={fitMode}
-          selected={selected}
+          check={checkBoard}
+          selected={fitSeam ?? selected}
           name={name}
           skipped={skipped}
           tolerance={tolerance}
           close={() => setPanel(undefined)}
           message={message}
-          keep={(next, id, seam) => guard(() => save(next, id, seam ?? null))}
-          canvas={(props) => <Pane key={props.id} {...props} />}
+          keep={keepBoard}
+          canvas={boardCanvas}
         />
       )}
       {panel === 'sizes' && (
@@ -1229,7 +1547,7 @@ export function ContourDesk({
               </Command>
             )}
           </div>
-          {layoutIds && !alignment.on && (
+          {onTable && !alignment.on && (
             <LayoutBar
               selected={selected}
               seams={state.plan.candidate.seams.filter(
@@ -1288,15 +1606,15 @@ export function ContourDesk({
       {!solo && !board && !restoring && (
         <div
           data-desk-panes=''
-          data-shared-table={layoutIds && !lines && !alignment.on ? '' : undefined}
+          data-shared-table={onTable && !lines && !alignment.on ? '' : undefined}
           data-aligned={alignment.aligned ? '' : undefined}
           inert={restoring}
           className='flex min-h-0 flex-1'
         >
-          {layoutIds && !lines && !alignment.on ? (
+          {onTable && !lines && !alignment.on ? (
             <Pane
               id={active}
-              key='table'
+              key={table.key}
               source={source}
               fixture={state.plan.candidate}
               active
@@ -1309,15 +1627,18 @@ export function ContourDesk({
               }}
               handles={() => null}
               field={{
+                key: table.key,
                 frame: table.frame,
                 render: (unit) => (
                   <TableInk
                     table={table}
                     active={active}
-                    source={state.plan.candidate}
+                    source={peer ?? state.plan.candidate}
                     unit={unit}
                     name={name}
                     select={select}
+                    edit={(id, at, event) => select(id, undefined, at, event)}
+                    change={live}
                     seam={selected}
                     brief={live && seamBrief(namedSeam(live, name))}
                     render={(id) => (
@@ -1353,30 +1674,28 @@ export function ContourDesk({
               }}
             />
           ) : (
-            ids.map((id) => (
-              <Pane
-                key={id}
-                id={id}
-                source={source}
-                fixture={active !== id && peer ? peer : state.plan.candidate}
-                change={active !== id && peer ? live : change}
-                active={active === id}
-                fit={fit[id] ?? 0}
-                cameras={cameras}
-                activate={() => select(id)}
-                interrupt={() => interrupt.current?.()}
-                aligned={active === id && !lines ? alignment.aligned : undefined}
-                focus={alignment.focus}
-                measure={
-                  inspection ??
-                  (pins[0] && (active !== id || alignment.aligned)
-                    ? readWatch(peer ?? state.plan.candidate, pins[0], poms)
-                    : undefined)
-                }
-                lines={active === id && !!lines}
-                handles={(unit) => lines ?? editor(binding, unit)}
-              />
-            ))
+            <Pane
+              key={active}
+              id={active}
+              source={source}
+              fixture={state.plan.candidate}
+              change={change}
+              active
+              fit={fit[active] ?? 0}
+              cameras={cameras}
+              activate={() => {}}
+              interrupt={() => interrupt.current?.()}
+              aligned={!lines ? alignment.aligned : undefined}
+              focus={alignment.focus}
+              measure={
+                inspection ??
+                (pins[0] && alignment.aligned
+                  ? readWatch(peer ?? state.plan.candidate, pins[0], poms)
+                  : undefined)
+              }
+              lines={!!lines}
+              handles={(unit) => lines ?? editor(binding, unit)}
+            />
           )}
         </div>
       )}
@@ -1712,55 +2031,57 @@ export function ContourDesk({
     </div>
   );
   return (
-    <DeskState.Provider
-      value={{
-        snapping,
-        snap,
-        points,
-        setPoints,
-        size: review.size,
-        draft: showDraft,
-        sizes: sizes.length
-          ? () => {
-              setInternal(false);
-              openSizes();
-            }
-          : undefined,
-        apply: () => applyDesk(),
-        applyLabel: range?.rows.length
-          ? 'Apply ' + (1 + range.rows.length) + ' sizes'
-          : 'Apply all',
-        count: review.changedIds.size,
-        hasChanges: !!(state.past.length && (review.changedIds.size || rulesChanged)),
-        attention,
-        measuring,
-      }}
-    >
-      <RulerContext.Provider
+    <Paper.Provider value={paper}>
+      <DeskState.Provider
         value={{
-          source,
-          poms,
-          pins,
-          label: name,
-          hide: !!panel,
-          inspection,
-          rules: state.plan.rules,
-          overlay: range?.overlay,
-          table: toggleTable,
-          fitting: openFit,
-          fullscreen: board,
-          sizes: sizes.length ? openSizes : undefined,
-          session,
-          update: (list) => {
-            setPins(list);
-            if (session && (state.past.length || state.future.length))
-              guard(() => save(state, active, selected, list));
-          },
+          snapping,
+          snap,
+          points,
+          setPoints,
+          size: review.size,
+          draft: showDraft,
+          sizes: sizes.length
+            ? () => {
+                setInternal(false);
+                openSizes();
+              }
+            : undefined,
+          apply: () => applyDesk(),
+          applyLabel: range?.rows.length
+            ? 'Apply ' + (1 + range.rows.length) + ' sizes'
+            : 'Apply all',
+          count: review.changedIds.size,
+          hasChanges: !!(state.past.length && (review.changedIds.size || rulesChanged)),
+          attention,
+          measuring,
         }}
       >
-        {solo && !restoring && editor(binding, unit)}
-        {(!solo || session || restoring || message) && createPortal(overlay, canvas)}
-      </RulerContext.Provider>
-    </DeskState.Provider>
+        <RulerContext.Provider
+          value={{
+            source,
+            poms,
+            pins,
+            label: name,
+            hide: !!panel,
+            inspection,
+            rules: state.plan.rules,
+            overlay: range?.overlay,
+            table: toggleTable,
+            fitting: openFit,
+            fullscreen: board,
+            sizes: sizes.length ? openSizes : undefined,
+            session,
+            update: (list) => {
+              setPins(list);
+              if (session && (state.past.length || state.future.length))
+                guard(() => save(state, active, selected, list));
+            },
+          }}
+        >
+          {solo && !restoring && editor(binding, unit)}
+          {(!solo || session || restoring || message) && createPortal(overlay, canvas)}
+        </RulerContext.Provider>
+      </DeskState.Provider>
+    </Paper.Provider>
   );
 }
