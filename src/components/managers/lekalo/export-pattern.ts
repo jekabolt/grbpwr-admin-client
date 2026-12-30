@@ -1,3 +1,5 @@
+import { fileSha256Hex } from 'lib/features/sha256';
+import { captureSizeRange, type SizeSnapshot } from './grading/size-archive';
 import { finishMaterialLabel } from './finish-material';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { PURPOSE, purposeWord, scopedSpec } from 'lib/pattern-import/fabrics/scope';
@@ -211,6 +213,7 @@ export function makeShirtPatternDxf(
 }
 
 export type ShirtCardPatternDxfOptions = Readonly<{
+  sizeSnapshot?: SizeSnapshot;
   techCardId: number;
   scope: DraftScopeTarget;
   fileName: string;
@@ -265,6 +268,13 @@ function shirtCardPatternWriteJob(
     rank,
   }));
   const currentToken = fixture.projection.sizeToken;
+  const peers = new Map<string, Map<string, PieceSpec>>();
+  for (const [token, grade] of options.sizeSnapshot?.peers ?? []) {
+    const specs = shirtPatternWriteJob(grade, source, options.techCardId).pieces;
+    const byId = new Map(specs.map((p) => [p.identity, p]));
+    if (byId.size !== specs.length || specs.some((p) => !currentIdentities.has(p.identity))) return null;
+    peers.set(token, byId);
+  }
   let complete = true;
   const gradedPieces = pieces.map((piece) => {
     const sample = piece.sizes[0];
@@ -289,29 +299,20 @@ function shirtCardPatternWriteJob(
       const sourceCut = contours.get(token);
       if (!sourceCut || sourceCut.length < 3) return [];
       if (token === currentToken) return [{ ...sample, rank, sizeToken: token, sizeId }];
-      return [
-        {
-          ...sample,
-          rank,
-          sizeToken: token,
-          sizeId,
-          cut: [...sourceCut],
-          seam: null,
-          grain: null,
-          fold: null,
-          notches: [],
-          drills: [],
-          internal: [],
-          pointMarks: undefined,
-          textMarks: undefined,
-          offset: null,
-          walls: [],
-          bbox: bboxOf(sourceCut),
-          areaMm2: Math.abs(areaOf(sourceCut)),
-        },
-      ];
+      const peer = peers.get(token)?.get(piece.identity)?.sizes[0];
+      if (!peer || peer.sizeToken !== token || (!!sample.seam && !peer.seam)) {
+        complete = false;
+        return [];
+      }
+      return [{ ...peer, rank, sizeToken: token, sizeId }];
     });
-    return { ...piece, ungraded: false, sizes: pieceSizes };
+    // A block label belongs to the identity across the nest. A raw code in
+    // the open size must not erase a name authored on a different size.
+    const displayName = piece.displayName !== piece.identity
+      ? piece.displayName
+      : sourceTokens.map((token) => peers.get(token)?.get(piece.identity)?.displayName)
+          .find((name) => name && name !== piece.identity) ?? piece.displayName;
+    return { ...piece, displayName, ungraded: false, sizes: pieceSizes };
   });
 
   const expectedBySize = new Map(
@@ -347,12 +348,24 @@ export async function makeShirtCardPatternDxf(
   source: ShirtDxfSource,
   options: ShirtCardPatternDxfOptions,
 ): Promise<{ blob: Blob; fileName: string } | null> {
-  const job = shirtCardPatternWriteJob(fixture, source, options);
+  const sizeSnapshot = options.sizeSnapshot ?? (await captureSizeRange(fixture, source));
+  const job = shirtCardPatternWriteJob(fixture, source, { ...options, sizeSnapshot });
   if (!job) return null;
+  // The RUL table is a source of the run (same convention as the import worker).
+  // Do not list a supplied but skipped RUL on an already-sized DXF.
+  const rul = source.appliedRul;
+  if (rul && source.rangeFiles) {
+    const { file } = source.rangeFiles;
+    job.source.files = [
+      { name: file.name, sha256: await fileSha256Hex(file), bytes: file.size, kind: 'dxf', pages: 1 },
+      { name: rul.name, sha256: await fileSha256Hex(rul), bytes: rul.size, kind: 'dxf', pages: 0 },
+    ];
+  }
   const { dxfText, report } = await writeAndGate(job, {
     rules: cardRules,
     sizeTokens: new Set(job.sizes.map(({ token }) => token)),
   });
+  sizeSnapshot?.assertCurrent();
   if (!report.passed)
     throw new Error(
       report.checks

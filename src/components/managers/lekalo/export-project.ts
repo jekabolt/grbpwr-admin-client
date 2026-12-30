@@ -1,3 +1,5 @@
+import { captureSizeRange, restoreSizeRange, type SizeSnapshot } from './grading/size-archive';
+import type { PatternSourceFiles } from './pattern-source';
 import { recipeSchema } from './internal-recipe';
 import { pairSchema, syncStations } from './internal-pairs';
 import { v4 as uuidv4 } from 'uuid';
@@ -85,6 +87,8 @@ export type ShirtDxfSource = Readonly<{
   draft?: true;
   /** Present when size rules expanded the DXF used by the loaded pattern. */
   uploadedBytes?: Blob | ArrayBuffer;
+  rangeFiles?: PatternSourceFiles;
+  appliedRul?: File;
 }>;
 
 type ShirtArtworkPng = Readonly<{
@@ -131,6 +135,7 @@ export type ShirtProjectState = Readonly<{
     seams: readonly ShirtCustomSeam[];
   }>;
   gradingRules?: File;
+  sizeSnapshot?: SizeSnapshot;
   skippedSeamIds?: readonly string[];
 }>;
 
@@ -187,7 +192,78 @@ const customSpan = z.object({
   walkBackward: z.literal(true).optional(),
   trim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
 });
-const editableSchema = z.object({
+const archiveMarks = z.array(
+  z.object({
+    id: identifier,
+    pieceId: identifier,
+    mode: z.enum([
+      'line',
+      'curve',
+      'polygon',
+      'rectangle',
+      'ellipse',
+      'measure-point',
+      'measure-line',
+      'measure-edge',
+      'callout',
+      'pin',
+      'topstitch-edge',
+      'grainline',
+      'cut-fold',
+      'notch',
+      'drill',
+      'hardware',
+      'lacing',
+      'label',
+    ]),
+    points: z.array(point).max(256),
+    text: z.string().optional(),
+    stitchMm: z.number().min(1).max(10).optional(),
+    clothFold: clothFoldSchema.optional(),
+    iron: ironSchema.optional(),
+    skipFitting: z.literal(true).optional(),
+    meshMm: cellMm.optional(),
+    hold: placementSchema.optional(),
+    foldGuide: z.boolean().optional(),
+    techCardFoldKey: identifier.optional(),
+    techCardFoldKind: z.enum(['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r']).optional(),
+    foldAtSeam: z
+      .object({
+        seamId: z.string().min(1),
+        side: z.enum(['a', 'b']),
+        toward: z.literal('inside'),
+      })
+      .optional(),
+    stitchFinish: stitchFinishSchema.optional(),
+    tangentFractions: z.array(point.nullable()).max(256).optional(),
+    incomingTangentFractions: z.array(point.nullable()).max(256).optional(),
+    seamTrim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
+    stitchOn: z.enum(['sewing', 'cut']).optional(),
+    edges: z.tuple([identifier, identifier]).optional(),
+    edgeFraction: z.number().min(0).max(1).optional(),
+    notchDistance: notchDistanceSchema.optional(),
+    pinScope: z.enum(['box', 'lasso', 'piece']).optional(),
+    drillDiameterMm: z.number().positive().max(50).optional(),
+    placementKind: z.enum(['drill', 'landmark', 'button', 'buttonhole']).optional(),
+    placementSizeMm: z.number().min(1).max(100).optional(),
+    buttonRow: buttonRowSchema.optional(),
+    hardware: hardwareSchema.optional(),
+    reinforcement: reinforcementSchema.optional(),
+    garmentLabel: garmentLabelSchema.optional(),
+    waistband: waistbandSchema.optional(),
+    lacing: lacingSchema.optional(),
+    guideline: z.boolean().optional(),
+    beginsOnEdge: z.boolean().optional(),
+    pointBindings: pointLineBindingsSchema.optional(),
+    internalSource: z.string().min(1).optional(),
+    stationPair: pairSchema.optional(),
+    internalRecipe: recipeSchema.optional(),
+    selectionGroup: z.string().min(1).max(128).optional(),
+    linkedMirror: z.object({ sourceId: identifier, axisId: identifier }).optional(),
+    offsetMm: z.number().min(0.5).max(130).optional(),
+  }),
+);
+const activeEdits = z.object({
   draftName: z.string().trim().min(1).max(100).optional(),
   geometry: workspacePatternSchema,
   edits: z.record(identifier, z.custom<ShirtPieceEdit>(isShirtPieceEdit)),
@@ -223,6 +299,42 @@ const editableSchema = z.object({
     )
     .max(2_000),
 });
+// Shared with Grading Studio. A contour-only commit can carry edits without a
+// half-chest row, and a drawing can be deliberately cleared independently.
+const peer = z.object({ size: identifier, sha256 });
+const sizeRangeArchiveSchema = z.strictObject({
+  base: identifier,
+  rows: z
+    .array(
+      z.strictObject({
+        size: identifier,
+        independent: z.boolean(),
+        cut: z
+          .strictObject({
+            sha256,
+            geometry: workspacePatternSchema,
+            edits: activeEdits.shape.edits,
+            poms: shirtPomsSchema.optional(),
+            darts: shirtDartsSchema.optional(),
+            elastic: elasticSchema.optional(),
+            fasteners: z.array(shirtFastenerSchema).optional(),
+            skippedSeamIds: skippedSeamIdsSchema.optional(),
+          })
+          .optional(),
+      }),
+    )
+    .max(256),
+  construction: z
+    .array(peer.extend({ marks: archiveMarks }))
+    .max(256)
+    .optional(),
+  seamEdits: z
+    .array(peer.extend({ seams: activeEdits.shape.seams }))
+    .max(256)
+    .optional(),
+});
+export type ArchivedSizeRange = z.infer<typeof sizeRangeArchiveSchema>;
+const editableSchema = activeEdits.extend({ sizeRange: sizeRangeArchiveSchema.optional() });
 const gradingRulesSchema = z.object({
   fileName: z.string().regex(/^[^/\\]+\.rul$/i),
   byteLength,
@@ -230,6 +342,7 @@ const gradingRulesSchema = z.object({
   path: z.literal(rulesPath),
 });
 const projectSchema = z.strictObject({
+  requiredFeatures: z.tuple([z.literal('size-range')]).optional(),
   skippedSeamIds: skippedSeamIdsSchema.optional(),
   editable: editableSchema.optional(),
   gradingRules: gradingRulesSchema.optional(),
@@ -371,79 +484,7 @@ const projectSchema = z.strictObject({
     )
     .optional(),
   seamTurns: z.literal(true).optional(),
-  patternMarks: z
-    .array(
-      z.object({
-        id: identifier,
-        pieceId: identifier,
-        mode: z.enum([
-          'line',
-          'curve',
-          'polygon',
-          'rectangle',
-          'ellipse',
-          'measure-point',
-          'measure-line',
-          'measure-edge',
-          'callout',
-          'pin',
-          'topstitch-edge',
-          'grainline',
-          'cut-fold',
-          'notch',
-          'drill',
-          'hardware',
-          'lacing',
-          'label',
-        ]),
-        points: z.array(point).max(256),
-        text: z.string().optional(),
-        stitchMm: z.number().min(1).max(10).optional(),
-        clothFold: clothFoldSchema.optional(),
-        iron: ironSchema.optional(),
-        skipFitting: z.literal(true).optional(),
-        meshMm: cellMm.optional(),
-        hold: placementSchema.optional(),
-        foldGuide: z.boolean().optional(),
-        techCardFoldKey: identifier.optional(),
-        techCardFoldKind: z.enum(['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r']).optional(),
-        foldAtSeam: z
-          .object({
-            seamId: z.string().min(1),
-            side: z.enum(['a', 'b']),
-            toward: z.literal('inside'),
-          })
-          .optional(),
-        stitchFinish: stitchFinishSchema.optional(),
-        tangentFractions: z.array(point.nullable()).max(256).optional(),
-        incomingTangentFractions: z.array(point.nullable()).max(256).optional(),
-        seamTrim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
-        stitchOn: z.enum(['sewing', 'cut']).optional(),
-        edges: z.tuple([identifier, identifier]).optional(),
-        edgeFraction: z.number().min(0).max(1).optional(),
-        notchDistance: notchDistanceSchema.optional(),
-        pinScope: z.enum(['box', 'lasso', 'piece']).optional(),
-        drillDiameterMm: z.number().positive().max(50).optional(),
-        placementKind: z.enum(['drill', 'landmark', 'button', 'buttonhole']).optional(),
-        placementSizeMm: z.number().min(1).max(100).optional(),
-        buttonRow: buttonRowSchema.optional(),
-        hardware: hardwareSchema.optional(),
-        reinforcement: reinforcementSchema.optional(),
-        garmentLabel: garmentLabelSchema.optional(),
-        waistband: waistbandSchema.optional(),
-        lacing: lacingSchema.optional(),
-        guideline: z.boolean().optional(),
-        beginsOnEdge: z.boolean().optional(),
-        pointBindings: pointLineBindingsSchema.optional(),
-        internalSource: z.string().min(1).optional(),
-        stationPair: pairSchema.optional(),
-        internalRecipe: recipeSchema.optional(),
-        selectionGroup: z.string().min(1).max(128).optional(),
-        linkedMirror: z.object({ sourceId: identifier, axisId: identifier }).optional(),
-        offsetMm: z.number().min(0.5).max(130).optional(),
-      }),
-    )
-    .optional(),
+  patternMarks: archiveMarks.optional(),
   artwork: z
     .array(
       png.extend({
@@ -590,6 +631,8 @@ function assertProjectPointBindings(marks: readonly PatternMark[]) {
 
 export function parseShirtProject(value: unknown): ShirtProjectDocument {
   const { mannequin, ...project } = projectSchema.parse(value);
+  if (!!project.requiredFeatures !== !!project.editable?.sizeRange)
+    throw Error('Missing required size range data.');
   if (project.source.expandedSha256 && !project.gradingRules)
     throw new Error('The saved project needs its original grading rules.');
   if (!project.pieces.length && !project.draftSheets?.length)
@@ -908,9 +951,13 @@ export async function makeShirtProjectDownload(
     callouts,
     editable,
     gradingRules,
+    sizeSnapshot,
     skippedSeamIds,
   }: ShirtProjectState,
 ) {
+  const range =
+    sizeSnapshot ??
+    (editable && !source.draft ? await captureSizeRange(fixture, source, gradingRules) : undefined);
   const [original, preview, prints] = await Promise.all([
     primaryDxf(fixture, source),
     previewPng ? readPng(previewPng) : undefined,
@@ -940,7 +987,8 @@ export async function makeShirtProjectDownload(
   const uploaded = source.uploadedBytes !== undefined;
   const project = parseShirtProject({
     schemaVersion: projectSchemaVersion,
-    editable,
+    requiredFeatures: range?.archive ? ['size-range'] : undefined,
+    editable: editable && { ...editable, sizeRange: range?.archive },
     skippedSeamIds,
     gradingRules: rules,
     size: fixture.projection.sizeToken,
@@ -1039,6 +1087,7 @@ export async function makeShirtProjectDownload(
   if (rules && ruleBytes) entries[rulesPath] = new Uint8Array(ruleBytes);
   if (preview) entries[previewPath] = [preview.bytes, { level: 0 }];
   for (const { path, bytes } of prints) entries[path] = [bytes, { level: 0 }];
+  range?.assertCurrent();
   return {
     blob: new Blob([new Uint8Array(zipSync(entries))], { type: 'application/zip' }),
     fileName: `lekalo-shirt-${project.size}.zip`,
@@ -1119,5 +1168,11 @@ export async function readShirtProjectArchive(archive: File) {
       blob: new Blob([await verified(item.path, item)], { type: 'image/png' }),
     })),
   );
-  return { document, project, editable: project.editable, artwork };
+  const range = project.editable.sizeRange;
+  if (range && !('file' in document)) throw Error('A saved size range needs a source pattern.');
+  const rangeEntries =
+    range && 'file' in document
+      ? await restoreSizeRange(document, project.size, range, assertProjectPointBindings)
+      : [];
+  return { document, project, editable: project.editable, artwork, rangeEntries };
 }

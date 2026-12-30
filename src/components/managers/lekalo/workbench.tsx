@@ -127,6 +127,7 @@ import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
+import { captureSizeRange, installArchiveEntries } from './grading/size-archive';
 import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import {
   makeShirtProjectDownload,
@@ -3139,7 +3140,7 @@ function ShirtWorkbench({
     return () => window.removeEventListener('cloth-iron-warning', notify);
   }, []);
   const [error, setError] = useState(false);
-  const [doneRefusal, setDoneRefusal] = useState('');
+  const [fileIssue, setFileIssue] = useState('');
   const run = useRef<AbortController | null>(null);
   const closeFitting = useCallback(() => {
     const active = run.current;
@@ -5204,6 +5205,9 @@ function ShirtWorkbench({
       skippedSeams,
     ],
   );
+  // Keep the receipt attached to the document that actually made it to the
+  // server. A later contour edit (including one made during the request) is local.
+  const [savedSnapshot, setSavedSnapshot] = useState<ShirtProjectState>();
   const fittingAdvancing = !playbackPaused && (running || settlingCloth);
   const canDrag = Boolean(!running && !settlingCloth && !playbackPaused && clothView?.grab);
   const pointTool = Boolean(fitMapKind || measuringSurface || movingPom || calloutPlacement);
@@ -5268,6 +5272,7 @@ function ShirtWorkbench({
     latestProject.current = undefined;
     documentOnServer.current = false;
     setRemoteProject(undefined);
+    setFileIssue('');
     setServerState('idle');
     const params = new URLSearchParams(window.location.search);
     if (!params.has('project') || params.get('project') === sampleProject) return;
@@ -5294,10 +5299,12 @@ function ShirtWorkbench({
   ) {
     const remoteProject = latestProject.current;
     setServerState('saving');
+    setFileIssue('');
     setError(false);
     setMessage('');
     try {
-      const archive = await makeShirtProjectDownload(fixture, source, snapshot);
+      const sizeSnapshot = snapshot.sizeSnapshot ?? await captureSizeRange(fixture, source, snapshot.gradingRules);
+      const archive = await makeShirtProjectDownload(fixture, source, { ...snapshot, sizeSnapshot });
       const saved = await savePatternProjectArchive(adminService, {
         archive: archive.blob,
         title: techCardEntry
@@ -5318,6 +5325,10 @@ function ShirtWorkbench({
       });
       acceptServerProject(saved);
       documentOnServer.current = true;
+      // The write succeeded, so retain its lock even if a different tab edited
+      // the range in the meantime. Never stage a stale DXF on the card.
+      sizeSnapshot?.assertCurrent();
+      setSavedSnapshot(project);
       setServerState('saved');
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
       return saved;
@@ -5326,10 +5337,14 @@ function ShirtWorkbench({
         setServerState('conflict');
         setError(true);
         setMessage('project changed');
+        setFileIssue('project changed');
       } else {
         setServerState('idle');
         setError(true);
-        setMessage('save failed');
+        const failure = reason instanceof Error && /^(Project exceeds|Size data changed|Review outdated|Missing saved pattern)/.test(reason.message)
+          ? reason.message : 'save failed';
+        setMessage(failure);
+        setFileIssue(failure);
       }
       return undefined;
     }
@@ -5373,6 +5388,7 @@ function ShirtWorkbench({
     setMessage('');
     try {
       await serverWrites.current;
+      setFileIssue('');
       const stored = await getPatternProjectArchive(adminService, id);
       const archive = await readShirtProjectArchive(stored.archive);
       if (!(await openDocument(archive.document, archive, true))) return false;
@@ -5383,6 +5399,7 @@ function ShirtWorkbench({
     } catch {
       setError(true);
       setMessage('open failed');
+      setFileIssue('open failed');
       return false;
     } finally {
       setImporting(false);
@@ -5402,17 +5419,17 @@ function ShirtWorkbench({
 
   async function finishTechCardPattern() {
     if (!techCardEntry) return;
-    setDoneRefusal('');
+    setFileIssue('');
     if (!techCardSeamContext || techCardSeamContext.techCardId !== techCardEntry.techCardId) {
       setError(true);
       setMessage('seams unavailable');
-      setDoneRefusal('seams unavailable');
+      setFileIssue('seams unavailable');
       return;
     }
     if (!techCardFoldContext || techCardFoldContext.techCardId !== techCardEntry.techCardId) {
       setError(true);
       setMessage('folds unavailable');
-      setDoneRefusal('folds unavailable');
+      setFileIssue('folds unavailable');
       return;
     }
     const prepared = prepareTechCardSeams(fixture, source, customSeams, techCardSeamContext);
@@ -5420,7 +5437,7 @@ function ShirtWorkbench({
       console.error('Lekalo seams not mapped', prepared.issues);
       setError(true);
       setMessage('seams not mapped');
-      setDoneRefusal('seams unmatched');
+      setFileIssue('seams unmatched');
       return;
     }
     const preparedFolds = prepareTechCardFolds(fixture, source, patternMarks, techCardFoldContext);
@@ -5428,13 +5445,13 @@ function ShirtWorkbench({
       console.error('Lekalo folds not mapped', preparedFolds.issues);
       setError(true);
       setMessage('folds not mapped');
-      setDoneRefusal('folds unmatched');
+      setFileIssue('folds unmatched');
       return;
     }
     if (!project.editable) {
       setError(true);
       setMessage('project unavailable');
-      setDoneRefusal('project unavailable');
+      setFileIssue('project unavailable');
       return;
     }
     const nextProject: ShirtProjectState = {
@@ -5442,9 +5459,12 @@ function ShirtWorkbench({
       patternMarks: preparedFolds.marks,
       editable: { ...project.editable, seams: prepared.seams },
     };
+    let sizeSnapshot: ShirtProjectState['sizeSnapshot'];
     let exported: NonNullable<Awaited<ReturnType<typeof makeShirtCardPatternDxf>>>;
     try {
+      sizeSnapshot = await captureSizeRange(fixture, source, sourceFiles?.rul);
       const candidate = await makeShirtCardPatternDxf(fixture, source, {
+        sizeSnapshot,
         techCardId: techCardEntry.techCardId,
         scope: lekaloEntryScope(techCardEntry),
         fileName: lekaloDoneFileName(techCardEntry),
@@ -5452,21 +5472,22 @@ function ShirtWorkbench({
       if (!candidate) {
         setError(true);
         setMessage('sizes missing');
+        setFileIssue('sizes missing');
         return;
       }
       exported = candidate;
-    } catch {
+    } catch (reason) {
       setError(true);
-      setMessage('export failed');
+      const detail = reason instanceof Error ? reason.message.split('; ')[0] : '';
+      const failure = detail ? 'export failed · ' + detail.slice(0, 180) : 'export failed';
+      setMessage(failure);
+      setFileIssue(failure);
       return;
     }
     setCustomSeams(prepared.seams);
     setPatternMarks(preparedFolds.marks);
-    const saved = await saveServerProject(false, undefined, nextProject);
-    if (!saved) {
-      setDoneRefusal('save failed');
-      return;
-    }
+    const saved = await saveServerProject(false, undefined, { ...nextProject, sizeSnapshot });
+    if (!saved) return;
     try {
       const file = new File([exported.blob], exported.fileName, { type: 'application/dxf' });
       const done = stageLekaloDone({
@@ -5485,7 +5506,7 @@ function ShirtWorkbench({
     } catch {
       setError(true);
       setMessage('export failed');
-      setDoneRefusal('export failed');
+      setFileIssue('export failed');
     }
   }
 
@@ -13133,8 +13154,7 @@ function ShirtWorkbench({
           [shirtMeasurementSpecKey(replacement), snapshot.measurementSpec ?? emptyMeasurementSpec],
           [shirtCalloutsKey(replacement), snapshot.callouts],
         ];
-        for (const [key, value] of entries)
-          if (value !== undefined) wsLocal.setItem(key, JSON.stringify(value));
+        installArchiveEntries([...entries, ...archive.rangeEntries]);
       }
       const edited = applyShirtPieceEdits(replacement, edits);
       const construction = readShirtConstructionEdits(edited);
@@ -17713,9 +17733,11 @@ function ShirtWorkbench({
   const documentTitle = techCardEntry
     ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
     : `${designName} · ${fixture.projection.sizeToken}`;
+  const savedDocument = serverState === 'saved' && savedSnapshot === project;
+  const compactStatus = serverState === 'saving' ? 'saving' : savedDocument ? 'saved' : '';
   const documentStatus = (
     <>
-      {serverState === 'saved' && (
+      {savedDocument && (
         <Text component='span' size='micro' variant='label'>
           saved
         </Text>
@@ -17748,11 +17770,6 @@ function ShirtWorkbench({
             disabled={running}
           />
         </div>
-      )}
-      {techCardEntry && doneRefusal && (
-        <Text component='span' role='alert' size='micro' variant='errorLabel'>
-          {doneRefusal}
-        </Text>
       )}
       {techCardEntry && (
         <Button
@@ -17807,6 +17824,16 @@ function ShirtWorkbench({
       data-lekalo-local-shirt=''
       data-fitting-engine={engine}
     >
+      {fileIssue && (
+        <div className='flex shrink-0 items-center justify-between gap-2 border-b px-3' role='alert'>
+          <Text component='span' variant='errorLabel' className='min-w-0 break-words'>
+            {fileIssue}
+          </Text>
+          <Button type='button' variant='underline' size='xs' onClick={() => setFileIssue('')}>
+            dismiss
+          </Button>
+        </div>
+      )}
       {sizeRangeFits && (
         <SizeRangeCompare
           sizes={sizeRangeFits}
@@ -19080,7 +19107,7 @@ function ShirtWorkbench({
               <CadWorkbenchFittingActionsV1
                 part='file'
                 desktop={!compactCommands}
-                fileTitle={documentTitle}
+                fileTitle={compactCommands && compactStatus ? compactStatus + ' · ' + documentTitle : documentTitle}
                 fileAction={compactCommands && (
                   <>
                     {documentStatus}
