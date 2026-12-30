@@ -126,6 +126,8 @@ export interface MeasurementSurfaceWorkbenchViewOptionsV1 {
   readonly exportCloth?: MeasurementSurfaceAcceptedClothV1;
   readonly captureRef?: RefObject<MeasurementSurfaceWorkbenchCaptureV1 | null>;
   readonly appearance?: MeasurementSurfaceWorkbenchAppearanceV1;
+  /** The body has just been drawn for the first time. */
+  readonly onFirstFrame?: () => void;
 }
 
 export type MeasurementSurfaceWorkbenchAppearanceV1 = Readonly<{
@@ -3312,6 +3314,8 @@ export function MeasurementWatertightSurfaceV1Stage({
   const acceptedClothRef = useRef(acceptedCloth);
   const exportClothRef = useRef(workbenchViewOptions?.exportCloth);
   exportClothRef.current = workbenchViewOptions?.exportCloth;
+  const onFirstFrameRef = useRef(workbenchViewOptions?.onFirstFrame);
+  onFirstFrameRef.current = workbenchViewOptions?.onFirstFrame;
   const measurementGuideRef = useRef(measurementGuide);
   const measurementGuideCameraViewRef = useRef(measurementGuideCameraView);
   // Survives stage rebuilds so a blur after a rebuild still restores the owner's camera.
@@ -4605,6 +4609,7 @@ export function MeasurementWatertightSurfaceV1Stage({
             syncGuideCamera(true);
             renderer.domElement.style.opacity = '1';
             hasReadyCanvasFrameRef.current = true;
+            onFirstFrameRef.current?.();
             readyFrame = requestAnimationFrame(() => {
               readyFrame = 0;
               if (!disposed) {

@@ -121,6 +121,8 @@ import {
   type ShirtArtworkCutUv,
   type ShirtArtworkImage,
 } from './artwork';
+import { createBodyBuild } from './body-build';
+import { BodyBuildView } from './body-build-view';
 import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
@@ -3025,6 +3027,22 @@ function ShirtWorkbench({
     () => resizeMannequin(mannequin?.profile ?? model, mannequinSizes),
     [mannequin, mannequinSizes],
   );
+  const [bodyBuild] = useState(() => createBodyBuild());
+  const bodyNumbers = useMemo(() => {
+    const cm = (name: string) => {
+      const valueMm = selectedModel.model?.measurements?.find(
+        (one) => one.name === 'BODY_MEASUREMENT_NAME_' + name,
+      )?.valueMm;
+      return valueMm ? Math.round(valueMm) / 10 : undefined;
+    };
+    return {
+      waist: cm('WAIST'),
+      hips: cm('HIP'),
+      chest: cm('CHEST'),
+      thigh: cm('THIGH'),
+      arm: cm('BICEP'),
+    };
+  }, [selectedModel]);
   // The stage draws a body for any model; the sizes it lacks or refuses are stand-ins there.
   const standInSizes = useMemo(
     () => Boolean(mannequin) && modelSizesState(selectedModel) !== 'complete',
@@ -23645,6 +23663,15 @@ function ShirtWorkbench({
                     poseError={pose.error}
                     onRetryPose={pose.retry}
                     onDisplayedBodyInputV1={setBody}
+                    buildDependencies={bodyBuild.dependencies}
+                    buildingView={
+                      <BodyBuildView
+                        build={bodyBuild}
+                        running={running}
+                        pieces={overlay?.pieces}
+                        numbers={bodyNumbers}
+                      />
+                    }
                     fittingOverlay={poseEditing ? undefined : overlay}
                     ownsFittingPlacement
                     acceptedCloth={clothView}
@@ -23657,6 +23684,7 @@ function ShirtWorkbench({
                       appearance: inspectionAppearance,
                       inspectionCamera,
                       exportCloth: fittedGarmentView,
+                      onFirstFrame: bodyBuild.shown,
                     }}
                     reserveViewportHeight
                   />

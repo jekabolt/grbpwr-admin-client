@@ -10,6 +10,7 @@ import { createModelMannequinPoseSessionBindingV1 } from 'components/managers/mo
 import { MODEL_OPEN_REFERENCE_DIRECT_NEUTRAL_POSE_V9 } from 'components/managers/model/components/model-open-reference-direct-pose-v9';
 import {
   ModelOpenReferencePreviewFromInput,
+  type ModelOpenReferencePreviewProps,
   type ModelOpenReferenceDirectPoseBindingV9,
 } from 'components/managers/lekalo/vendor/components/managers/model/components/model-open-reference-preview';
 import type { ModelOpenReferencePreviewInputV1 } from 'components/managers/model/components/model-open-reference-preview-input-v1';
@@ -25,6 +26,7 @@ import type {
 import type { ModelMannequinPoseDocumentV2 } from 'lib/cloth/body/model-mannequin-pose-document-v2';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -232,6 +234,10 @@ export type PatternImportDxfPhaseECadMannequinModelPickerViewPropsV1 = Readonly<
   onSaveMannequinArrangement?: CadWorkbenchPhysicalHostV1['onSaveMannequinArrangement'];
   onReadMannequinArrangement?: CadWorkbenchPhysicalHostV1['onReadMannequinArrangement'];
   arrangementSourceKey?: string;
+  /** Must stay the same object between renders: a new one rebuilds the body. */
+  buildDependencies?: ModelOpenReferencePreviewProps['buildDependencies'];
+  /** Covers the body until the stage has drawn it; mounted anew with every model. */
+  buildingView?: ReactNode;
 }>;
 
 export type PatternImportDxfPhaseECadMannequinPoseSessionV1 = Readonly<{
@@ -500,6 +506,8 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
   onSaveMannequinArrangement,
   onReadMannequinArrangement,
   arrangementSourceKey,
+  buildDependencies,
+  buildingView,
 }: PatternImportDxfPhaseECadMannequinModelPickerViewPropsV1) {
   const selected = selectedCadWorkbenchModelV1(models, modelId);
   const selectedRevision = selected ? modelFormRevisionKeyV1(selected) : null;
@@ -1224,9 +1232,10 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
           className={`relative flex flex-1 flex-col p-2 ${reserveViewportHeight ? 'min-h-72' : 'min-h-0 overflow-hidden'}`}
           data-cad-measurement-model-preview=''
         >
-          <div className={`min-h-0 flex-1 ${stagedPieces ? 'px-24' : ''}`}>
+          <div className={`relative min-h-0 flex-1 ${stagedPieces ? 'px-24' : ''}`}>
             <ModelOpenReferencePreviewFromInput
               key={selectedRevision}
+              buildDependencies={buildDependencies}
               input={modelPreviewInputFromSavedModelV1(selected)}
               modelId={`tech-card-base-model:${selected.id ?? 0}`}
               modelContentRevision={selectedRevision ?? 'tech-card-base-model:unbound'}
@@ -1247,6 +1256,9 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
                   : undefined
               }
             />
+            {buildingView && (
+              <Fragment key={`building:${selectedRevision}`}>{buildingView}</Fragment>
+            )}
           </div>
           {stagedPieces}
         </div>
