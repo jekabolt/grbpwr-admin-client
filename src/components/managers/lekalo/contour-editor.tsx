@@ -99,6 +99,7 @@ import {
 type Piece = ShirtFixture['pieces'][number];
 type Point = ShirtPoint;
 type Edge = { index: number; ratio: number; startId: string; endId: string };
+export type ContourSelection = { selection: Selection; at?: string; next?: string };
 type Selection = { ids: string[]; edge?: Edge; chain?: [string, string] };
 type CurveGrip = { curve: WorkspaceOutlineCurve; handle: Handle; anchor: Point; vertexId: string };
 type Hit =
@@ -238,6 +239,7 @@ export function ShirtPieceHandles(props: Props) {
             openDesk={binding.join}
             openLines={binding.openLines}
             nativeIds={binding.nativeIds}
+            selections={binding.selections}
             enterEdge={binding.enterEdge}
             covered={binding.covered}
             stage={binding.stage}
@@ -294,6 +296,7 @@ function ContourEditor({
   openDesk,
   openLines,
   nativeIds,
+  selections,
   enterEdge,
   covered,
   projectName,
@@ -323,7 +326,8 @@ function ContourEditor({
   desk?: DeskBinding;
   openLines: (reference?: BoundaryReference, focus?: string, tool?: DeskTool) => void;
   nativeIds: Map<string, string>;
-  enterEdge?: Point;
+  selections: Map<string, ContourSelection>;
+  enterEdge?: Point & { inverse?: DOMMatrix };
   covered: boolean;
   openDesk?: (entry: Entry) => void;
 }) {
@@ -375,7 +379,15 @@ function ContourEditor({
   const deskState = useContext(DeskState)!;
   const surface = useContext(Surface);
   const [selection, setSelection] = useState<Selection>(() => {
-    if (!enterEdge) return empty;
+    if (!enterEdge) {
+      const saved = selections.get(id);
+      if (!saved || saved.selection.ids.some((key) => indexOf(key) < 0)) return empty;
+      const { selection: old, at, next } = saved;
+      if (!old.edge) return old;
+      const index = at ? indexOf(at) : -1;
+      if (index < 0 || vertices[(index + 1) % count]?.vertexId !== next) return empty;
+      return { ...old, edge: { ...old.edge, index } };
+    }
     let best = Infinity,
       at = 0;
     for (let i = 0; i < vertices.length; i++) {
@@ -398,6 +410,14 @@ function ContourEditor({
     const edge = edgeAt(at, enterEdge);
     return { edge, ids: range(edge.startId, edge.endId) };
   });
+  useLayoutEffect(() => {
+    const i = selection.edge?.index;
+    selections.set(id, {
+      selection,
+      at: i === undefined ? undefined : vertices[i]?.vertexId,
+      next: i === undefined ? undefined : vertices[(i + 1) % count]?.vertexId,
+    });
+  }, [id, selection, selections, vertices, count]);
   const innerPaths = useMemo(() => {
     if (!plan.internal) return [];
     const { source, marks } = plan.internal;
@@ -1176,7 +1196,7 @@ function ContourEditor({
     const layer = group.current;
     if (!enterEdge || !layer) return;
     const contact = claimContact(surface, layer);
-    const matrix = layer.getScreenCTM()?.inverse();
+    const matrix = enterEdge.inverse ?? layer.getScreenCTM()?.inverse();
     if (!contact || !matrix || (!selection.edge && !only)) return;
     const { client, event } = contact;
     gesture.current = {
@@ -1821,7 +1841,10 @@ function ContourEditor({
     const labels = Array.from(layer.querySelectorAll('text')).concat(lengths);
     if (!labels.length) return;
     const bounds = layer.ownerSVGElement.getBoundingClientRect();
-    const occupied: DOMRect[] = [];
+    const occupied = Array.from(
+      layer.ownerSVGElement.querySelectorAll('[data-layout-delta],[data-layout-name]'),
+      (node) => node.getBoundingClientRect(),
+    );
     for (const label of labels) label.removeAttribute('transform');
     const offsets = labels.map((label) => {
       const box = label.getBoundingClientRect();

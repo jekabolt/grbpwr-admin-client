@@ -300,235 +300,224 @@ function PairShapes(props: Props & { large?: boolean }) {
           : marks?.[k]?.pointMm ?? (id === active ? check.at : check.peer);
         const inward = mark && mark.x > (box.minX + box.maxX) / 2;
         return (
-          <svg
-            key={k + id}
-            x={(k * width) / 2}
-            width={width / 2}
-            height={height}
-            viewBox={[(k * width) / 2, 0, width / 2, height].join(' ')}
-            overflow={props.focus ? 'hidden' : 'visible'}
-          >
-            <g transform={'translate(' + x + ' ' + y + ')'}>
-              {previous && (
-                <polygon
-                  points={points(previous.map((v) => v.pointMm))}
-                  stroke={ink}
-                  strokeDasharray='4 4'
-                  strokeOpacity={0.65}
-                  fill='none'
-                  vectorEffect='non-scaling-stroke'
-                />
-              )}
-              <path
-                data-pair-outline={id}
-                fillRule='evenodd'
-                d={(material.length ? material : [outline])
-                  .map((ring) => 'M ' + points(ring) + ' Z')
-                  .join(' ')}
-                fill={
-                  large
-                    ? 'var(--color-pageBg)'
-                    : id === highlighted
-                      ? 'var(--color-highlightColor)'
-                      : 'var(--color-labelColor)'
-                }
-                fillOpacity={large ? 0.78 : id === highlighted ? 0.08 : 0.06}
-                stroke={large ? color : 'var(--color-labelColor)'}
-                strokeWidth={large ? 1 : 1.1}
+          <g key={k + id} transform={'translate(' + x + ' ' + y + ')'}>
+            {previous && (
+              <polygon
+                points={points(previous.map((v) => v.pointMm))}
+                stroke={ink}
+                strokeDasharray='4 4'
+                strokeOpacity={0.65}
+                fill='none'
                 vectorEffect='non-scaling-stroke'
               />
-              {features && (
-                <g data-pair-features={id}>
-                  <CadTablePieceFeatureMarks
-                    features={features}
-                    materialRings={material}
-                    unit={large ? unit : unit * 0.55}
-                    hiddenLayers={new Set(['pieceLabel', 'materialLabel'])}
-                    // The transparent edge owns the tap target on this read-only layer.
-                    notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
-                  />
-                </g>
-              )}
-              {stitch && (
-                <polygon
-                  points={points(stitch)}
-                  fill='none'
-                  stroke='var(--color-labelColor)'
-                  strokeOpacity={0.6}
-                  strokeDasharray='4 3'
-                  vectorEffect='non-scaling-stroke'
+            )}
+            <path
+              data-pair-outline={id}
+              fillRule='evenodd'
+              d={(material.length ? material : [outline])
+                .map((ring) => 'M ' + points(ring) + ' Z')
+                .join(' ')}
+              fill={
+                large
+                  ? 'var(--color-pageBg)'
+                  : id === highlighted
+                    ? 'var(--color-highlightColor)'
+                    : 'var(--color-labelColor)'
+              }
+              fillOpacity={large ? 0.78 : id === highlighted ? 0.08 : 0.06}
+              stroke={large ? color : 'var(--color-labelColor)'}
+              strokeWidth={large ? 1 : 1.1}
+              vectorEffect='non-scaling-stroke'
+            />
+            {features && (
+              <g data-pair-features={id}>
+                <CadTablePieceFeatureMarks
+                  features={features}
+                  materialRings={material}
+                  unit={large ? unit : unit * 0.55}
+                  hiddenLayers={new Set(['pieceLabel', 'materialLabel'])}
+                  // The transparent edge owns the tap target on this read-only layer.
+                  notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
                 />
-              )}
-              {runs.map((run, i) => {
-                const gap = tailOf(change, k, run);
-                const span = changedSpan(change, k, run);
-                const reverse = k === 1 && change.row?.seam.direction === 'reversed';
-                const arrow = direction(run, reverse);
-                const pin =
-                  props.pin && id === props.selected
-                    ? pinPoint(run, reverse, props.pin)
-                    : undefined;
-                return (
-                  <g key={i}>
-                    <polyline
-                      data-pair-edge={id}
-                      points={points(run.samples)}
-                      stroke={color}
-                      strokeWidth={large ? 1.75 : 2}
-                      strokeLinecap='round'
-                      strokeLinejoin='round'
-                      vectorEffect='non-scaling-stroke'
-                      fill='none'
-                    />
-                    {span && (
-                      <polyline
-                        data-pair-section=''
-                        points={points(span)}
-                        stroke={large ? color : ink}
-                        strokeWidth={large ? 2.25 : 3}
-                        strokeLinecap='round'
-                        strokeLinejoin='round'
-                        fill='none'
-                        vectorEffect='non-scaling-stroke'
-                      />
-                    )}
-                    {gap && (
-                      <g data-pair-excess=''>
-                        <circle
-                          cx={gap.end.x}
-                          cy={-gap.end.y}
-                          r={unit * (large ? 12 : 7)}
-                          fill={paper}
-                          fillOpacity={0.65}
-                          stroke={ink}
-                          strokeWidth={1.4}
-                          vectorEffect='non-scaling-stroke'
-                        />
-                        <polyline
-                          points={points(gap.tail)}
-                          stroke={ink}
-                          strokeWidth={large ? 2.5 : 3}
-                          strokeLinecap='round'
-                          fill='none'
-                          vectorEffect='non-scaling-stroke'
-                        />
-                      </g>
-                    )}
-                    {pin && (
-                      <g data-pair-pin='' transform={'translate(' + pin.x + ' ' + -pin.y + ')'}>
-                        <circle r={unit * 10} fill={paper} stroke={ink} strokeWidth={unit * 1.5} />
-                        <path
-                          d='M-5 0H5M0 -5V5'
-                          stroke={ink}
-                          strokeWidth={1.6}
-                          transform={'scale(' + unit + ')'}
-                        />
-                      </g>
-                    )}
-                    {arrow && (
-                      <path
-                        d='M-4 -4L2 0L-4 4'
-                        transform={
-                          'translate(' +
-                          arrow.p.x +
-                          ' ' +
-                          -arrow.p.y +
-                          ') rotate(' +
-                          arrow.angle +
-                          ') scale(' +
-                          unit +
-                          ')'
-                        }
-                        fill='none'
-                        stroke={color}
-                        strokeWidth={1.35}
-                        vectorEffect='non-scaling-stroke'
-                      />
-                    )}
-                  </g>
-                );
-              })}
-              {props.walk?.plan && (
-                <WalkOverlay
-                  plan={props.walk.plan}
-                  progress={props.walk.progress}
-                  side={k}
-                  id={id}
-                  unit={unit}
-                  color={color}
-                />
-              )}
-              {mark && (
-                <g data-pair-mark=''>
-                  <circle
-                    cx={mark.x}
-                    cy={-mark.y}
-                    r={unit * 5}
-                    fill={ink}
-                    stroke={paper}
-                    strokeWidth={unit * 1.5}
-                  />
-                  <text
-                    x={mark.x + (inward ? -1 : 1) * unit * 9}
-                    textAnchor={inward ? 'end' : 'start'}
-                    y={-mark.y - unit * 6}
-                    fontSize={unit * 12}
-                    stroke={paper}
-                    strokeWidth={unit * 4}
-                    paintOrder='stroke'
-                    fill={ink}
-                  >
-                    Notch {(props.notchIndex ?? check.index!) + 1}
-                    {large && marks?.[k] ? ' · ' + amount(marks[k]!.arcMm) : ''}
-                  </text>
-                </g>
-              )}
-              {large &&
-                runs.map((run, i) => (
+              </g>
+            )}
+            {stitch && (
+              <polygon
+                points={points(stitch)}
+                fill='none'
+                stroke='var(--color-labelColor)'
+                strokeOpacity={0.6}
+                strokeDasharray='4 3'
+                vectorEffect='non-scaling-stroke'
+              />
+            )}
+            {runs.map((run, i) => {
+              const gap = tailOf(change, k, run);
+              const span = changedSpan(change, k, run);
+              const reverse = k === 1 && change.row?.seam.direction === 'reversed';
+              const arrow = direction(run, reverse);
+              const pin =
+                props.pin && id === props.selected ? pinPoint(run, reverse, props.pin) : undefined;
+              return (
+                <g key={i}>
                   <polyline
-                    key={'hit' + i}
-                    data-select-piece={id}
+                    data-pair-edge={id}
                     points={points(run.samples)}
-                    stroke='transparent'
-                    strokeWidth={44}
+                    stroke={color}
+                    strokeWidth={large ? 1.75 : 2}
+                    strokeLinecap='round'
+                    strokeLinejoin='round'
                     vectorEffect='non-scaling-stroke'
                     fill='none'
-                    className='pointer-events-auto cursor-pointer'
                   />
-                ))}
-              {large &&
-                props.pin &&
-                props.selected === id &&
-                runs.length === 1 &&
-                (['start', 'end'] as const).map((end) => {
-                  const reverse = k === 1 && change.row?.seam.direction === 'reversed';
-                  const p = pinPoint(runs[0]!, reverse, end);
-                  if (!p) return null;
-                  return (
-                    <circle
-                      key={end}
-                      data-pin-end={end}
-                      data-pin-piece={id}
-                      cx={p.x}
-                      cy={-p.y}
-                      r={22 * unit}
-                      fill='transparent'
-                      className='pointer-events-auto cursor-pointer'
+                  {span && (
+                    <polyline
+                      data-pair-section=''
+                      points={points(span)}
+                      stroke={large ? color : ink}
+                      strokeWidth={large ? 2.25 : 3}
+                      strokeLinecap='round'
+                      strokeLinejoin='round'
+                      fill='none'
+                      vectorEffect='non-scaling-stroke'
                     />
-                  );
-                })}
-              {id === active && check.target && (
+                  )}
+                  {gap && (
+                    <g data-pair-excess=''>
+                      <circle
+                        cx={gap.end.x}
+                        cy={-gap.end.y}
+                        r={unit * (large ? 12 : 7)}
+                        fill={paper}
+                        fillOpacity={0.65}
+                        stroke={ink}
+                        strokeWidth={1.4}
+                        vectorEffect='non-scaling-stroke'
+                      />
+                      <polyline
+                        points={points(gap.tail)}
+                        stroke={ink}
+                        strokeWidth={large ? 2.5 : 3}
+                        strokeLinecap='round'
+                        fill='none'
+                        vectorEffect='non-scaling-stroke'
+                      />
+                    </g>
+                  )}
+                  {pin && (
+                    <g data-pair-pin='' transform={'translate(' + pin.x + ' ' + -pin.y + ')'}>
+                      <circle r={unit * 10} fill={paper} stroke={ink} strokeWidth={unit * 1.5} />
+                      <path
+                        d='M-5 0H5M0 -5V5'
+                        stroke={ink}
+                        strokeWidth={1.6}
+                        transform={'scale(' + unit + ')'}
+                      />
+                    </g>
+                  )}
+                  {arrow && (
+                    <path
+                      d='M-4 -4L2 0L-4 4'
+                      transform={
+                        'translate(' +
+                        arrow.p.x +
+                        ' ' +
+                        -arrow.p.y +
+                        ') rotate(' +
+                        arrow.angle +
+                        ') scale(' +
+                        unit +
+                        ')'
+                      }
+                      fill='none'
+                      stroke={color}
+                      strokeWidth={1.35}
+                      vectorEffect='non-scaling-stroke'
+                    />
+                  )}
+                </g>
+              );
+            })}
+            {props.walk?.plan && (
+              <WalkOverlay
+                plan={props.walk.plan}
+                progress={props.walk.progress}
+                side={k}
+                id={id}
+                unit={unit}
+                color={color}
+              />
+            )}
+            {mark && (
+              <g data-pair-mark=''>
                 <circle
-                  cx={check.target.x}
-                  cy={-check.target.y}
-                  r={unit * 4}
-                  fill={paper}
-                  stroke={purple}
+                  cx={mark.x}
+                  cy={-mark.y}
+                  r={unit * 5}
+                  fill={ink}
+                  stroke={paper}
                   strokeWidth={unit * 1.5}
                 />
-              )}
-            </g>
-          </svg>
+                <text
+                  x={mark.x + (inward ? -1 : 1) * unit * 9}
+                  textAnchor={inward ? 'end' : 'start'}
+                  y={-mark.y - unit * 6}
+                  fontSize={unit * 12}
+                  stroke={paper}
+                  strokeWidth={unit * 4}
+                  paintOrder='stroke'
+                  fill={ink}
+                >
+                  Notch {(props.notchIndex ?? check.index!) + 1}
+                  {large && marks?.[k] ? ' · ' + amount(marks[k]!.arcMm) : ''}
+                </text>
+              </g>
+            )}
+            {large &&
+              runs.map((run, i) => (
+                <polyline
+                  key={'hit' + i}
+                  data-select-piece={id}
+                  points={points(run.samples)}
+                  stroke='transparent'
+                  strokeWidth={44}
+                  vectorEffect='non-scaling-stroke'
+                  fill='none'
+                  className='pointer-events-auto cursor-pointer'
+                />
+              ))}
+            {large &&
+              props.pin &&
+              props.selected === id &&
+              runs.length === 1 &&
+              (['start', 'end'] as const).map((end) => {
+                const reverse = k === 1 && change.row?.seam.direction === 'reversed';
+                const p = pinPoint(runs[0]!, reverse, end);
+                if (!p) return null;
+                return (
+                  <circle
+                    key={end}
+                    data-pin-end={end}
+                    data-pin-piece={id}
+                    cx={p.x}
+                    cy={-p.y}
+                    r={22 * unit}
+                    fill='transparent'
+                    className='pointer-events-auto cursor-pointer'
+                  />
+                );
+              })}
+            {id === active && check.target && (
+              <circle
+                cx={check.target.x}
+                cy={-check.target.y}
+                r={unit * 4}
+                fill={paper}
+                stroke={purple}
+                strokeWidth={unit * 1.5}
+              />
+            )}
+          </g>
         );
       })}
       {contacts[0] && contacts[1] && (

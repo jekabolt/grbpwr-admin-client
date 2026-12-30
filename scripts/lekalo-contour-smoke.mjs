@@ -1431,6 +1431,16 @@ try {
     const { constructTest } = await import('./lekalo-contour-studio.mjs');
     for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440, 390, 1180])
       await constructTest({ editor, useWebKit, width });
+  } else if (process.argv.includes('--one-paper')) {
+    const { onePaper } = await import('./lekalo-contour-studio.mjs');
+    for (const width of useWebKit ? [390, 1180] : [1440, 390, 1180]) {
+      if (
+        process.argv.some((a) => a.startsWith('--width=')) &&
+        !process.argv.includes('--width=' + width)
+      )
+        continue;
+      await onePaper({ editor, center, useWebKit, width });
+    }
   } else if (process.argv.includes('--studio')) {
     const { studio } = await import('./lekalo-contour-studio.mjs');
     for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440, 390, 1180])

@@ -4,10 +4,13 @@ import type { ShirtDxfSource } from './export-project';
 import { Command } from './contour-controls';
 import { coords } from './contour-review';
 import type { FitProps } from './desk-fit-view';
+import { seeSeam } from './desk-fit';
 import { inspectPattern, checkDxf } from './studio-check';
-import type { PaneProps } from './contour-desk';
 export function CheckBoard({
   state,
+  selected,
+  balance,
+  preview,
   skipped,
   tolerance,
   name,
@@ -16,23 +19,42 @@ export function CheckBoard({
   keep,
   source,
   grades,
-}: Omit<FitProps, 'initial'> & { source?: ShirtDxfSource; grades?: () => void }) {
+}: Omit<FitProps, 'initial'> & {
+  source?: ShirtDxfSource;
+  grades?: () => void;
+  balance?: (id: string) => void;
+  preview?: boolean;
+}) {
   const f = state.plan.candidate;
   const report = useMemo(
     () => inspectPattern(state.plan, skipped, tolerance),
     [state.plan, skipped, tolerance],
   );
-  const [cursor, page] = useState(0),
-    [fit, reset] = useState(0),
-    [cameras] = useState<PaneProps['cameras']>(() => new Map());
+  const [cursor, page] = useState(() =>
+      selected
+        ? Math.max(
+            0,
+            report.findIndex((r) => r.seam === selected),
+          )
+        : 0,
+    ),
+    [fit, reset] = useState(0);
   const [dxf, setDxf] = useState<{ status: string; ok: boolean }>();
   const row = report[cursor]!;
   const count = (level: string) => report.filter((r) => r.level === level).length;
   const id = f.pieces.some((p) => p.pieceId === row.id) ? row.id : f.pieces[0]!.pieceId;
+  const change = useMemo(() => {
+    if (!row.seam || skipped.has(row.seam)) return;
+    try {
+      return seeSeam(state, id, row.seam, skipped, tolerance).change;
+    } catch {
+      return undefined;
+    }
+  }, [row, id, state, skipped, tolerance]);
   return (
     <section data-fit-board='Check' className='flex min-h-0 flex-1 flex-col bg-bgColor text-small'>
       <header className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-1'>
-        <Command onClick={close}>← Edit</Command>
+        <Command onClick={close}>{preview ? '← Preview' : '← Edit'}</Command>
         <span className='shrink-0'>
           {f.projection.sizeToken} · {count('blocked')} blocked · {count('check')} to review
         </span>
@@ -84,11 +106,14 @@ export function CheckBoard({
       <div className='flex min-h-0 flex-1'>
         {canvas({
           id,
+          companions: row.peer ? [row.peer] : [],
+          seamId: row.seam,
+          change,
+          canEdit: !preview,
           source: state.source,
           fixture: f,
           active: true,
           fit,
-          cameras,
           activate: () => {},
           interrupt: () => {},
           handles: (unit) => (
@@ -124,6 +149,7 @@ export function CheckBoard({
         role='status'
       >
         <span className={row.level === 'blocked' ? 'text-error' : 'text-labelColor'}>
+          {preview && 'Preview · '}
           {row.level === 'ok' ? 'Checked' : row.level === 'check' ? 'Review' : 'Blocked'} ·{' '}
           {name(id)}
           {row.peer && ' ↔ ' + name(row.peer)} ·{' '}
@@ -132,12 +158,15 @@ export function CheckBoard({
       </div>
       <footer className='flex shrink-0 items-center gap-1 border-t border-borderColor px-1'>
         <Command onClick={close}>Back</Command>
+        {row.seam && row.peer && row.peer !== row.id && !skipped.has(row.seam) && balance && (
+          <Command onClick={() => balance(row.seam!)}>Balance</Command>
+        )}
         <Command label='Fit drawing' onClick={() => reset(fit + 1)}>
           ⛶
         </Command>
         <div className='ml-auto'>
           <Command main label='Edit finding' onClick={() => keep(state, id, row.seam)}>
-            {row.seam ? 'Edit pair' : 'Edit piece'}
+            {preview ? 'Keep & edit' : row.seam ? 'Edit pair' : 'Edit piece'}
           </Command>
         </div>
       </footer>

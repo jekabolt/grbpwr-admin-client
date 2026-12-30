@@ -48,7 +48,8 @@ export async function studio({ editor, center, useWebKit, width }) {
   }
 
   await ctl(/^rotate right$/i);
-  assert.ok((await first.getAttribute('transform')).includes('rotate(15)'));
+  const angle = (transform) => Number(transform.match(/rotate\(([^)]+)\)/)[1]);
+  assert.ok(Math.abs(angle(await first.getAttribute('transform')) - angle(before) - 15) < 1e-6);
   const p = await center(first.locator(':scope > polygon'));
   await page.mouse.move(p.x, p.y);
   await page.mouse.down();
@@ -189,4 +190,161 @@ export async function constructTest({ editor, width, useWebKit }) {
   await main(/^redo$/i);
   await page.close();
   console.log('Construction preview, cancel, grouped undo and redo passed', width);
+}
+
+export async function onePaper({ editor, center, useWebKit, width }) {
+  const touch = width !== 1440;
+  const { page, button, settle } = await editor(touch, false, {
+    width,
+    height: width === 390 ? 844 : 820,
+  });
+  const desk = page.locator('[data-contour-desk]');
+  const press = async (el) => (touch ? el.tap({ timeout: 20000 }) : el.click({ timeout: 20000 }));
+  const main = (name) => press(button(name));
+  const ctl = (name) => press(desk.getByRole('button', { name }));
+  const svg = desk.locator('svg[data-desk-piece]');
+  const snap = async (label) => {
+    await page.waitForTimeout(140);
+    await page.screenshot({
+      path: 'test-results/unified/' + (useWebKit ? 'wk' : 'cr') + width + '-' + label + '.png',
+    });
+  };
+  await main(/^selection options$/i);
+  await main(/^shared table$/i);
+  const seam = desk.getByLabel('Join seam on table');
+  const key = await seam.evaluate(
+    (el) => Array.from(el.options).find((v) => v.textContent === 'Right side').value,
+  );
+  await seam.selectOption(key);
+  await desk.locator('[data-layout-delta]').waitFor({ timeout: 10000 });
+  const paper = await svg.elementHandle();
+  await ctl(/^arrange pieces$/i);
+  await ctl(/^rotate left$/i);
+  await ctl(/^arrange pieces$/i);
+  await ctl(/^fit all$/i);
+  const mark = svg.locator('[data-contour-point="BP_1:sewing:425"]');
+  const pt = await center(mark);
+  if (touch) await page.touchscreen.tap(pt.x, pt.y);
+  else await page.mouse.click(pt.x, pt.y);
+  const nearest = page.locator('[data-contour-picker] [data-picker-vertex] button').first();
+  if (await nearest.isVisible()) await press(nearest);
+  const picked = () =>
+    svg
+      .locator('[data-contour-point][aria-pressed=true]')
+      .evaluateAll((ns) => ns.map((n) => n.dataset.contourPoint));
+  const selection = await picked();
+  assert.ok(selection.length, 'Choose one contour point');
+  if (touch) await main(/^zoom in$/i);
+  else {
+    const mid = await center(svg);
+    await page.mouse.move(mid.x, mid.y);
+    await page.mouse.wheel(0, -65);
+  }
+  await snap('edit');
+  const view = () =>
+    svg.evaluate((el) => {
+      const box = el.viewBox.baseVal;
+      return {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        unit: box.width / el.clientWidth,
+        layout: Array.from(
+          el.querySelectorAll('[data-layout-piece]'),
+          (g) => g.dataset.layoutPiece + g.getAttribute('transform'),
+        ).sort(),
+      };
+    });
+  const start = await view();
+  async function unchanged(label, detail = false) {
+    await snap(label);
+    assert.equal(await svg.count(), 1, label);
+    assert.equal(await svg.evaluate((el, p) => el === p, paper), true, 'same paper ' + label);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    if (detail) return;
+    const next = await view();
+    assert.deepEqual(next.layout, start.layout, label);
+    for (const k of ['x', 'y', 'unit'])
+      assert.ok(
+        Math.abs(start[k] - next[k]) < 0.001,
+        label + ' ' + k + ' ' + start[k] + ' versus ' + next[k],
+      );
+  }
+  await main(/^selection options$/i);
+  await main(/^fit pattern$/i);
+  await unchanged('fit');
+  await ctl(/^balance$/i);
+  await unchanged('balance');
+  await ctl(/^true seam$/i);
+  await unchanged('joint', true);
+  await ctl(/^show whole pieces$/i);
+  await unchanged('whole');
+  await ctl(/^balance$/i);
+  await ctl(/^check pattern$/i);
+  await unchanged('check');
+  await ctl(/^balance$/i);
+  await unchanged('balance-again');
+  await ctl(/^back to contour$/i);
+  await unchanged('return');
+  assert.deepEqual(await picked(), selection, 'remember the selection');
+  await ctl(/^fit all$/i);
+  if (touch) {
+    await main(/^selection options$/i);
+    await main(/^fit pattern$/i);
+    await ctl(/^balance$/i);
+  }
+  const grab = svg.locator('[data-grab-contour]').first();
+  const peer = await grab.getAttribute('data-grab-contour');
+  const from = await grab.evaluate((el) => {
+    const len = el.getTotalLength(),
+      m = el.getScreenCTM();
+    for (let i = 1; i < 100; i++) {
+      const p = el.getPointAtLength((i * len) / 100).matrixTransform(m);
+      if (document.elementFromPoint(p.x, p.y) === el && p.y > 180) return { x: p.x, y: p.y };
+    }
+  });
+  assert.ok(from, 'Reachable peer edge');
+  const handle = await grab.evaluate((el, pt) => {
+    const p = new DOMPoint(pt.x, pt.y).matrixTransform(el.getScreenCTM().inverse());
+    return { x: p.x, y: p.y };
+  }, from);
+  async function attached() {
+    await svg.locator('[data-shirt-edit-contour]').waitFor({ timeout: 8000 });
+    await page.waitForTimeout(100);
+    const p = await svg
+      .locator('[data-layout-piece]')
+      .last()
+      .evaluate((el, pt) => {
+        const p = new DOMPoint(pt.x, pt.y).matrixTransform(el.getScreenCTM());
+        return { x: p.x, y: p.y };
+      }, handle);
+    const jump = Math.hypot(p.x - from.x, p.y - from.y);
+    console.log('Edge handoff (px)', width, jump);
+    assert.ok(jump < 1, 'Keep the same material point under the pointer');
+  }
+  if (touch && !useWebKit) {
+    const session = await page.context().newCDPSession(page);
+    const send = (type, ...touchPoints) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', { ...from, id: 1 });
+    await attached();
+    await send('touchMove', { x: from.x + 8, y: from.y + 4, id: 1 });
+    await send('touchMove', { x: from.x + 14, y: from.y + 6, id: 1 });
+    await send('touchEnd');
+    await session.detach();
+  } else {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await attached();
+    await page.mouse.move(from.x + 9, from.y + 5, { steps: 5 });
+    await page.mouse.up();
+  }
+  await snap('direct');
+  assert.equal(await svg.getAttribute('data-desk-piece'), peer, 'drag peer in place');
+  assert.ok((await picked()).length >= 2, 'edge selected');
+  const cancel = button(/^cancel$/i);
+  assert.ok(await cancel.isEnabled({ timeout: 4000 }), 'pending edit');
+  await press(cancel);
+  await settle();
+  await page.close();
+  console.log('One paper transition, rotation, selection, zoom, handoff passed', width);
 }

@@ -5,6 +5,8 @@ import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import { coords } from './contour-review';
 import { shownPrecisionCut } from './precision-pattern-preview';
 import { Command } from './contour-controls';
+import { useSurface } from './desk-surface';
+import { shirtStitchingContour } from './sewing';
 import { prepareWalk } from './desk-align';
 import { seamWalkContact } from './seam-walk';
 
@@ -16,7 +18,47 @@ export function place(p: Pose, v: Point) {
     y = p.origin.y - v.y;
   return { x: p.x + x * Math.cos(a) - y * Math.sin(a), y: p.y + x * Math.sin(a) + y * Math.cos(a) };
 }
-export function arrange(f: ShirtFixture, ids: string[], saved: Layout) {
+// Only display transforms change. Neither grain nor the source coordinates
+// are written back when turning the stitch lines towards one another.
+function faceSeam(f: ShirtFixture, seam: string, layout: Layout) {
+  const walk = prepareWalk(f, seam);
+  if (walk.status !== 'ready' || !walk.sections.length) return;
+  const pair = (['a', 'b'] as const).map((side) => {
+    const first = seamWalkContact(walk.sections[0]![side], 0);
+    const last = seamWalkContact(walk.sections.at(-1)![side], 1);
+    if (!first || !last || first.run.pieceId !== last.run.pieceId) return;
+    const id = first.run.pieceId,
+      pose = layout.get(id);
+    if (!pose) return;
+    const dx = last.at.x - first.at.x,
+      dy = first.at.y - last.at.y;
+    if (Math.hypot(dx, dy) < 0.01) return;
+    const angle = 90 - (Math.atan2(dy, dx) * 180) / Math.PI;
+    const mid = { x: (first.at.x + last.at.x) / 2, y: (first.at.y + last.at.y) / 2 };
+    const turned = { ...pose, angle: ((angle + 270) % 180) - 90, x: 0, y: 0 };
+    return { id, turned, mid };
+  });
+  const [a, b] = pair;
+  if (!a || !b || a.id === b.id) return;
+  if (place(a.turned, a.mid).x < 0) pair.reverse();
+  let edge = 0;
+  for (const [index, entry] of pair.entries()) {
+    const { id, turned, mid } = entry!;
+    const edgeOnLeft = place(turned, mid).x < 0;
+    if (edgeOnLeft !== (index === 1)) turned.angle += 180;
+    const xs = bounds(new Map([[id, turned]])).map((p) => p.x);
+    turned.x = edge - Math.min(...xs);
+    turned.y = -place(turned, mid).y;
+    edge =
+      turned.x + Math.max(...xs) + Math.max(58, Math.min(a.turned.width, b.turned.width) * 0.32);
+    layout.set(id, turned);
+  }
+  return new Map([
+    [a.id, a.turned],
+    [b.id, b.turned],
+  ]);
+}
+export function arrange(f: ShirtFixture, ids: string[], saved: Layout, seam?: string): Layout {
   const layout: Layout = new Map();
   // The active piece can come first even if another piece has already
   // been positioned. Reserve the entire rotated footprint before packing.
@@ -43,6 +85,10 @@ export function arrange(f: ShirtFixture, ids: string[], saved: Layout) {
     });
     edge += width + Math.max(45, width * 0.25);
   }
+  if (seam && !occupied.size && layout.size > 1) {
+    const pair = faceSeam(f, seam, layout);
+    if (pair && layout.size > 2) return arrange(f, ids, pair);
+  }
   return layout;
 }
 function bounds(layout: Layout) {
@@ -54,17 +100,22 @@ function bounds(layout: Layout) {
     ),
   );
 }
+export function useLayoutMemory() {
+  return useState<Layout>(() => new Map());
+}
 export function useLayoutTable(
   source: ShirtFixture,
   ids: string[],
   active: string,
   refit: () => void,
+  [saved, save]: ReturnType<typeof useLayoutMemory>,
+  seam?: string,
 ) {
-  const [saved, save] = useState<Layout>(() => new Map());
   const [moving, move] = useState(false);
   const [revision, reset] = useState(0);
-  const layout = arrange(source, ids, saved);
-  const frame = useMemo(() => bounds(layout), [source, ids.join('\0'), revision]);
+  const key = JSON.stringify([seam, ...ids.slice().sort()]);
+  const layout = useMemo(() => arrange(source, ids, saved, seam), [source, key, saved]);
+  const frame = useMemo(() => bounds(layout), [source, key, revision]);
   const drag = useRef<
     { id: string; pointer: number; start: Point; original: Pose; previous: Layout } | undefined
   >(undefined);
@@ -116,7 +167,7 @@ export function useLayoutTable(
     if (p) update(active, { ...p, angle: (p.angle + degrees) % 360 });
   }
   function grab(e: PointerEvent<SVGGElement>, id: string) {
-    if (e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0) return;
     tap.current = { id, pointer: e.pointerId, start: { x: e.clientX, y: e.clientY } };
     if (!moving) return;
     e.stopPropagation();
@@ -143,6 +194,7 @@ export function useLayoutTable(
   }
   return {
     layout,
+    key,
     frame,
     moving,
     move,
@@ -266,6 +318,41 @@ export function LayoutBar({
     </div>
   );
 }
+export function GrabContour({
+  source,
+  id,
+  unit,
+  edit,
+}: {
+  source: ShirtFixture;
+  id: string;
+  unit: number;
+  edit: (id: string, at: Point, event: globalThis.PointerEvent) => void;
+}) {
+  const piece = source.pieces.find((v) => v.pieceId === id);
+  if (!piece) return null;
+  const cut = shownPrecisionCut(source, piece);
+  const stitch = shirtStitchingContour(source, id);
+  return (
+    <path
+      data-grab-contour={id}
+      d={'M' + coords(cut) + 'Z' + (stitch ? 'M' + coords(stitch) + 'Z' : '')}
+      fill='none'
+      stroke='transparent'
+      strokeWidth={22 * unit}
+      pointerEvents='stroke'
+      style={{ cursor: 'crosshair' }}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        const matrix = e.currentTarget.getScreenCTM();
+        if (!matrix) return;
+        const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+        e.stopPropagation();
+        edit(id, { x: point.x, y: -point.y }, e.nativeEvent);
+      }}
+    />
+  );
+}
 export function TableInk({
   source,
   table,
@@ -276,7 +363,17 @@ export function TableInk({
   seam,
   brief,
   render,
+  edit,
+  change,
+  editActive,
+  lengths,
+  related,
 }: {
+  change?: import('./contour-fit').Change;
+  editActive?: boolean;
+  lengths?: Map<string, string>;
+  related?: import('./contour-fit').Change;
+  edit?: (id: string, at: Point, event: globalThis.PointerEvent) => void;
   source: ShirtFixture;
   table: Table;
   active: string;
@@ -287,6 +384,7 @@ export function TableInk({
   brief?: string;
   render: (id: string) => ReactNode;
 }) {
+  const surface = useSurface();
   const walk = useMemo(() => (seam ? prepareWalk(source, seam) : undefined), [source, seam]);
   const guides =
     walk?.status === 'ready'
@@ -298,22 +396,77 @@ export function TableInk({
           return [{ a: place(a, notch.a.point), b: place(b, notch.b.point), index }];
         })
       : [];
-  const section = walk?.status === 'ready' ? walk.sections[0] : undefined;
+  const sectionIndex = change?.check.index;
+  const notch = change?.check.kind === 'notch' ? guides[sectionIndex ?? 0] : undefined;
+  const section =
+    walk?.status === 'ready' ? walk.sections[sectionIndex ?? 0] ?? walk.sections[0] : undefined;
   const left = section && seamWalkContact(section.a, 0.5),
     right = section && seamWalkContact(section.b, 0.5);
   const contact = (side: typeof left) => {
     const pose = side && table.layout.get(side.run.pieceId);
     return pose && side ? place(pose, side.at) : undefined;
   };
-  const a = contact(left),
-    b = contact(right);
+  function fallback(k: number, entry = change) {
+    const part = (entry?.row?.sides ?? entry?.sides)?.[k]?.[0];
+    const pose = part && table.layout.get(part.pieceId);
+    const mid = part?.samples[Math.floor(part.samples.length / 2)];
+    return pose && mid ? place(pose, mid) : undefined;
+  }
+  const a = notch?.a ?? contact(left) ?? fallback(0),
+    b = notch?.b ?? contact(right) ?? fallback(1);
+  const from = related && fallback(0, related),
+    to = related && fallback(1, related);
+  const gap = related?.row?.differenceMm;
+  const labels = [...table.layout].map(([id, p]) => {
+    const top = Math.max(...bounds(new Map([[id, p]])).map((v) => v.y - p.y));
+    const length = lengths?.get(id);
+    return {
+      id,
+      x: p.x,
+      y: Math.max(
+        p.y - top - 9 * unit,
+        surface.center.y - (surface.h / 2 - (length ? 31 : 16)) * unit,
+      ),
+      half: 4 * unit * Math.max(name(id).length, length?.length ?? 0),
+      height: unit * (length ? 30 : 16),
+    };
+  });
+  // Labels stay horizontal. Try the free side of the connector first when
+  // a third piece puts its name under a dimension on narrow screens.
+  function dimension(start: Point, end: Point, caption: string) {
+    const x = (start.x + end.x) / 2,
+      y = (start.y + end.y) / 2;
+    const half = 4 * unit * caption.length;
+    const offset =
+      [-8, 17, -26, 35, -44].find((n) => {
+        const baseline = y + n * unit;
+        return labels.every(
+          (label) =>
+            Math.abs(label.x - x) > label.half + half + 4 * unit ||
+            baseline < label.y - label.height ||
+            baseline > label.y + 16 * unit,
+        );
+      }) ?? -8;
+    const point = { x, y: y + offset * unit };
+    labels.push({ ...point, id: '', half, height: 16 * unit });
+    return point;
+  }
+  const mainLabel = a && b && brief ? dimension(a, b, brief) : undefined;
+  const gapText = gap === undefined ? '' : Number(Math.abs(gap).toFixed(2)) + ' mm';
+  const relatedLabel = from && to && gapText ? dimension(from, to, gapText) : undefined;
 
   return (
     <>
       {[...table.layout]
         .sort(([x], [y]) => Number(x === active) - Number(y === active))
         .map(([id, p]) => {
-          const cut = shownPrecisionCut(source, source.pieces.find((s) => s.pieceId === id)!);
+          const piece = source.pieces.find((s) => s.pieceId === id);
+          if (!piece) return null;
+          const cut = shownPrecisionCut(source, piece);
+          const grab = edit && (editActive || id !== active) && !table.moving && (
+            <GrabContour source={source} id={id} unit={unit} edit={edit} />
+          );
+          const labelY = labels.find((label) => label.id === id)!.y - p.y;
           return (
             <g
               key={id}
@@ -332,7 +485,24 @@ export function TableInk({
                 ')'
               }
             >
+              {id === active && grab}
               {render(id)}
+              {(related?.row?.sides ?? related?.sides)
+                ?.flat()
+                .filter((p) => p.pieceId === id)
+                .map((part, k) => (
+                  <polyline
+                    key={k}
+                    data-linked-edge=''
+                    points={coords(part.samples)}
+                    pointerEvents='none'
+                    fill='none'
+                    stroke='var(--color-textColor)'
+                    strokeWidth={2}
+                    strokeDasharray='5 3'
+                    vectorEffect='non-scaling-stroke'
+                  />
+                ))}
               {(id !== active || table.moving) && (
                 <polygon
                   points={coords(cut)}
@@ -348,20 +518,60 @@ export function TableInk({
                   onClick={(e) => e.stopPropagation()}
                 />
               )}
+              {id !== active && grab}
               <text
+                data-layout-name={id}
+                transform={'rotate(' + -p.angle + ' ' + p.origin.x + ' ' + -p.origin.y + ')'}
                 x={p.origin.x}
-                y={-p.origin.y - p.height / 2 - 9 * unit}
+                y={-p.origin.y + labelY}
+                stroke='var(--color-bgColor)'
+                strokeWidth={4 * unit}
+                paintOrder='stroke'
                 pointerEvents='none'
                 fontSize={12 * unit}
                 fill={id === active ? 'var(--color-highlightColor)' : 'var(--color-labelColor)'}
                 textAnchor='middle'
               >
                 {name(id)}
+                {lengths?.has(id) && (
+                  <tspan x={p.origin.x} dy={-14 * unit}>
+                    {lengths.get(id)}
+                  </tspan>
+                )}
               </text>
             </g>
           );
         })}
       <g pointerEvents='none' fill='var(--color-highlightColor)'>
+        {from && to && (
+          <g data-related-span='' fill='var(--color-textColor)'>
+            <line
+              x1={from.x}
+              y1={from.y}
+              x2={to.x}
+              y2={to.y}
+              stroke='var(--color-labelColor)'
+              strokeDasharray='2 4'
+              vectorEffect='non-scaling-stroke'
+            />
+            {[from, to].map((p, i) => (
+              <circle key={i} cx={p.x} cy={p.y} r={3 * unit} />
+            ))}
+            {relatedLabel && (
+              <text
+                x={relatedLabel.x}
+                y={relatedLabel.y}
+                stroke='var(--color-bgColor)'
+                strokeWidth={4 * unit}
+                paintOrder='stroke'
+                fontSize={12 * unit}
+                textAnchor='middle'
+              >
+                {gapText}
+              </text>
+            )}
+          </g>
+        )}
         {guides.map(({ a, b, index }) => (
           <g key={index} data-layout-notch={index}>
             <line
@@ -369,7 +579,7 @@ export function TableInk({
               y1={a.y}
               x2={b.x}
               y2={b.y}
-              stroke='currentColor'
+              stroke='var(--color-highlightColor)'
               strokeDasharray='3 4'
               vectorEffect='non-scaling-stroke'
             />
@@ -378,7 +588,7 @@ export function TableInk({
             ))}
           </g>
         ))}
-        {a && b && brief && (
+        {a && b && mainLabel && (
           <g>
             <line
               x1={a.x}
@@ -391,8 +601,8 @@ export function TableInk({
             />
             <text
               data-layout-delta=''
-              x={(a.x + b.x) / 2}
-              y={Math.max(...bounds(table.layout).map((p) => p.y)) + 19 * unit}
+              x={mainLabel.x}
+              y={mainLabel.y}
               stroke='var(--color-bgColor)'
               strokeWidth={4 * unit}
               paintOrder='stroke'
