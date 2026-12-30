@@ -4277,6 +4277,7 @@ function ContourEditor({
                     <BorderDashedIcon />
                     {!edits && <span className='normal-case sm:hidden'>Tools</span>}
                     <span className='hidden sm:inline normal-case'>
+                      {!edits && 'Tools · '}
                       {cutMode || (!inner && !stitch && !net) ? 'Cut edge' : 'Stitch line'}
                     </span>
                   </Command>

@@ -367,8 +367,16 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+  [data-contour-focus] [data-desk-tools='lines'] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  [data-desk-tools='lines'] button:nth-child(5),
   [data-desk-tools='outline'] button:nth-child(6) {
     margin-left: 0;
+  }
+  [data-contour-focus] [data-internal-editor] > [data-pattern-navigation] {
+    bottom: calc(var(--drawing-bottom, var(--contour-footer) + 88px) + 8px);
   }
   [data-contour-focus] [data-contour-tools] [data-pattern-navigation] {
     bottom: calc(var(--contour-footer) + 96px + env(safe-area-inset-bottom));

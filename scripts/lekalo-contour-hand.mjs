@@ -319,6 +319,7 @@ export async function hand({ editor, center, useWebKit, width }) {
     ((mate.x - pivot.x) * (moved.x - pivot.x) + (mate.y - pivot.y) * (moved.y - pivot.y)) /
     (radius(mate) * radius(moved));
   assert.ok(cosine < -0.999, 'The handles share a tangent');
+  await ready('aligned');
   await main(/^continue adjacent tangents$/i);
   await ready('continue');
   await main(/^cancel$/i);

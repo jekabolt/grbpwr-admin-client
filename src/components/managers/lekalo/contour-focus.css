@@ -1111,13 +1111,6 @@
 }
 
 /* The draft is a view of the table. Keep the edit camera mounted underneath. */
-[data-contour-focus]:has([data-desk-panel='changes']) {
-  --reserve-side: 0px;
-  --reserve-end: 0px;
-}
-[data-contour-focus]:has([data-desk-panel='changes']) [data-contour-desk] {
-  bottom: env(safe-area-inset-bottom);
-}
 [data-contour-focus]:has([data-desk-panel='changes']) [data-contour-tools] > footer,
 [data-contour-focus]:has([data-desk-panel='changes']) [data-tool-rail] {
   display: none;
@@ -1346,7 +1339,9 @@
 }
 
 /* Draft review is transient. Opening it must never move the pattern. */
-[data-contour-focus] [data-contour-desk] [data-desk-panel='changes'][role='region'] {
+[data-contour-focus]
+  [data-contour-desk]
+  [data-desk-panel='changes'][data-drawing-summary][role='region'] {
   inset: var(--desk-rows, 3rem) 0 auto;
   margin-inline: auto;
   width: min(30rem, 100%);

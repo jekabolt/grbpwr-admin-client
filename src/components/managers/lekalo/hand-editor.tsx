@@ -958,6 +958,10 @@ export function HandEditor({
         : arc
           ? mm(arc.total)
           : '';
+  const protectedEnds =
+    tool === 'pen' && continueEnds && trial?.knots && nodes
+      ? Number(!nodes[0]?.outgoing) + Number(!nodes.at(-1)?.incoming)
+      : 0;
   const currentKnot = Math.min(knotIndex, (trial?.knots?.length ?? 0) - 1);
   const trialPoint = trial?.knots?.[currentKnot];
   const info = cursor && canvas.getBoundingClientRect();
@@ -1551,6 +1555,10 @@ export function HandEditor({
                   {readout && <span className='text-highlightColor'>{readout} </span>}
                   {guide?.label ??
                     (trial && !down ? preview?.note ?? (preview ? '' : 'Checking…') : status)}
+                  {!down &&
+                    preview &&
+                    protectedEnds > 0 &&
+                    (protectedEnds === 2 ? ' · Both corners kept' : ' · One corner kept')}
                 </>
               )}
             </div>

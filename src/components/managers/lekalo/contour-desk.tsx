@@ -1334,6 +1334,9 @@ export function ContourDesk({
       {panel && !board && (
         <div
           data-desk-panel={panel}
+          data-drawing-summary={
+            panel === 'changes' && state.past.every((step) => 'internal' in step) ? '' : undefined
+          }
           ref={reviewRegion}
           tabIndex={-1}
           role='region'

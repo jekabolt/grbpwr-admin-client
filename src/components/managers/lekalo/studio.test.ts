@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { section, shapeOffsets } from './studio';
 import { solveTargets } from './studio-solve';
 import { materialSamples } from './studio-grade';
-import { divisionSnap, handlePair, continueStroke, linePath } from './hand-geometry';
+import { divisionSnap, handlePair, continueStroke, continueNodes, linePath } from './hand-geometry';
 import type { Rule } from './desk-rule-schema';
 import { dist } from 'lib/grade-map/geom';
 const ring = [
@@ -132,6 +132,23 @@ describe('Canvas construction', () => {
       true,
       linePath([...pts, pts[0]!]),
     );
+    const corner = continueNodes(
+      linePath(pts.slice(0, 2)),
+      [{ x: 60, y: -40 }],
+      true,
+      true,
+      linePath([...pts, pts[0]!]),
+    );
+    expect(corner[0]?.outgoing).toBeUndefined();
+    expect(corner.at(-1)?.incoming).toBeUndefined();
+    const smooth = continueNodes(
+      linePath(pts.slice(0, 2)),
+      [{ x: 60, y: -40 }],
+      true,
+      true,
+      linePath([{ x: -30, y: -10 }, ...pts, { x: -30, y: -10 }]),
+    );
+    expect(smooth[0]?.outgoing?.y).toBeGreaterThan(0);
     expect(path[1]!.y).toBeLessThan(0);
     expect(path.at(-1)).toEqual(pts[1]);
   });

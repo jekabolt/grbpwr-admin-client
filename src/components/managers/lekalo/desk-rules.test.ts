@@ -1,3 +1,4 @@
+import { bendPath, linePath } from './hand-geometry';
 import { insertContourStations } from './contour-insert';
 import { stitchPiece } from './contour-stitch';
 import { gradedNotches } from './studio-grade';
@@ -262,6 +263,75 @@ it.skipIf(!original)(
     expect(splitRow.blocked).toBeUndefined();
     expect(splitRow.change?.columns?.[0]?.index).toBe(2);
     expect(splitRow.shapes[0]!.after?.length).toBe(ring.length + 1);
+    const transferred = splitRow.change!;
+    const largeGeometry = JSON.parse(transferred.columns![0]!.after!);
+    const largeEdits = JSON.parse(transferred.after!);
+    const largeSplit = document.rebuild(
+      applyWorkspacePattern(document.raw, largeGeometry),
+      largeEdits,
+    );
+    const undoSplit = await inspectGrade(
+      'L',
+      {
+        ...state,
+        source: changed,
+        root: splitState.plan,
+        plan: splitState.root,
+      },
+      reviewContour(changed, source, id, new Set()),
+      id,
+      async () => ({
+        ...data,
+        fixture: largeSplit,
+        geometryBefore: transferred.columns![0]!.after,
+        before: transferred.after,
+        document: { ...document, geometry: largeGeometry, fixture: largeSplit, edits: largeEdits },
+      }),
+      [],
+    );
+    expect(undoSplit.blocked).toBeUndefined();
+    expect(undoSplit.shapes[0]!.after).toHaveLength(ring.length);
+
+    const span = linePath(ring.slice(0, 2).map((v) => v.pointMm));
+    const seed = '9155dd2c-8a36-4c48-b356-322d559d4de5';
+    const curve = insertContourStations(
+      source,
+      source,
+      root.geometry!,
+      stitchPiece(source, piece)!,
+      { name: 'Back', ...shirtPieceDimensions(piece), moves: [] },
+      0,
+      {
+        kind: 'reshape',
+        start: ring[0]!.vertexId,
+        end: ring[1]!.vertexId,
+        lo: 0,
+        hi: span.total,
+        sewing: true,
+        seed,
+        points: bendPath(span, span.total / 2, 4),
+      },
+      true,
+      seed,
+    );
+    const curveBase = applyWorkspacePattern(source, curve.nextState);
+    const curved = applyShirtPieceEdits(curveBase, { [id]: curve.edit });
+    const shaped = await inspectGrade(
+      'L',
+      {
+        ...splitState,
+        plan: { ...root, base: curveBase, geometry: curve.nextState, candidate: curved },
+      },
+      reviewContour(source, curved, id, new Set()),
+      id,
+      grade,
+      [],
+      true,
+    );
+    expect(shaped.blocked).toBeUndefined();
+    expect(shaped.shapes[0]!.after!.length).toBeGreaterThan(ring.length);
+    expect(shaped.change?.columns?.[0]?.index).toBe(2);
+
     const profile = { defaultMm: 7, edges: [], corners: [] };
     const withAllowance = applyShirtPieceEdits(source, {
       [id]: { name: 'Back', ...shirtPieceDimensions(piece), moves: [], allowanceProfile: profile },

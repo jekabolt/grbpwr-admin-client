@@ -412,10 +412,21 @@ export function continueNodes(
   if (!join || !knots.length) return convert([start, ...knots, end]);
   const behind = pointAt(border, (project(border, start).s + border.total - 0.5) % border.total);
   const ahead = pointAt(border, (project(border, end).s + 0.5) % border.total);
+  // A hem or underarm corner is deliberate. Do not extend an adjacent
+  // seam across a turn of 60° or more. Leave that end of the drawn stroke untouched.
+  const inside = Math.min(0.5, arc.total / 3);
+  const tangent = (outer: Point, inner: Point) => {
+    const onEdge = direction(inner);
+    if (Math.hypot(outer.x, outer.y) < 1e-6) return onEdge;
+    const adjacent = direction(outer);
+    return dot(adjacent, onEdge) > 0.5 ? adjacent : undefined;
+  };
+  const entry = tangent(minus(start, behind), minus(pointAt(arc, inside), start));
+  const exit = tangent(minus(ahead, end), minus(end, pointAt(arc, arc.total - inside)));
   return convert([
-    { ...start, tangent: scale(direction(minus(start, behind)), dist(start, knots[0]!) / 3) },
+    { ...start, tangent: entry && scale(entry, dist(start, knots[0]!) / 3) },
     ...knots,
-    { ...end, incoming: scale(direction(minus(ahead, end)), dist(knots.at(-1)!, end) / 3) },
+    { ...end, incoming: exit && scale(exit, dist(knots.at(-1)!, end) / 3) },
   ]);
 }
 export function guideExtensions(p: Point, lines: readonly Point[][]) {
