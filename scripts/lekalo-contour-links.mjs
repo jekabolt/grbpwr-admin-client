@@ -24,20 +24,7 @@ export async function links({ editor, width, paired }) {
     await task.selectOption('side');
     assert.match(await board.innerText(), /Suggested points/i);
   } else {
-    const stations = await board
-      .locator('[data-fit-dimension] circle')
-      .evaluateAll((nodes) => nodes.map((c) => [c.cx.baseVal.value, c.cy.baseVal.value]));
-    assert.equal(stations.length, 2);
-    await ctl(/^choose reference points$/i);
-    await snap('choose');
-    for (const pair of stations) {
-      const [x, y] = await board.locator('[data-desk-piece]').evaluate((el, [x, y]) => {
-        const p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM());
-        return [p.x, p.y];
-      }, pair);
-      if (touch) await page.touchscreen.tap(x, y);
-      else await page.mouse.click(x, y);
-    }
+    await chooseReferences(board, page, touch, snap);
   }
   await snap('reference');
   await ctl(/^save fit reference$/i);
@@ -116,4 +103,23 @@ export async function links({ editor, width, paired }) {
   await settle();
   await page.close();
   console.log('Saved anchors, dependencies, resume, Apply and reopen passed', width, paired);
+}
+
+export async function chooseReferences(board, page, touch, snap) {
+  const stations = await board
+    .locator('[data-fit-dimension] circle')
+    .evaluateAll((nodes) => nodes.map((c) => [c.cx.baseVal.value, c.cy.baseVal.value]));
+  assert.equal(stations.length, 2);
+  const choose = board.getByRole('button', { name: /^choose reference points$/i });
+  if (touch) await choose.tap();
+  else await choose.click();
+  if (snap) await snap('choose');
+  for (const pair of stations) {
+    const [x, y] = await board.locator('[data-desk-piece]').evaluate((el, [x, y]) => {
+      const p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM());
+      return [p.x, p.y];
+    }, pair);
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+  }
 }

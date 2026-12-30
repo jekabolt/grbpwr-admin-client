@@ -30,6 +30,7 @@ export function checkHandGrade(
   grade: ShirtFixture,
   ids: ReadonlySet<string>,
   tolerance: Tolerance,
+  checked = checkShirtSize(grade, tolerance.unit, tolerance.limit),
 ) {
   const warnings: string[] = [],
     measurements: string[] = [];
@@ -55,7 +56,7 @@ export function checkHandGrade(
         (grade === now ? ' (' + signed(edited.mm - prior.mm) + ')' : ''),
     );
   }
-  const checks = checkShirtSize(grade, tolerance.unit, tolerance.limit).filter(({ seam: s }) =>
+  const checks = checked.filter(({ seam: s }) =>
     [s.sideA, s.sideB, ...(s.sideATail ?? []), ...(s.sideBTail ?? [])].some((side) =>
       ids.has(side.pieceId),
     ),

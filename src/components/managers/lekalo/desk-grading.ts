@@ -19,12 +19,10 @@ import { ringAt, readWatch, type Watch } from './desk-measures';
 import { assertRules } from './desk-rules';
 import { checkHandGrade, type GradeReader } from './hand-grades';
 import { contourDependencies } from './contour-dependencies';
+import { gradeReferences, projectReferences, referenceLines } from './desk-grade-references';
+import { seamChanges } from './grading/seam-report';
 import { checkShirtSize } from './size-range';
-import {
-  shirtConstructionFeatures,
-  shirtSeamCheckGeometry,
-  shirtSeamDisplayLengths,
-} from './sewing';
+import { shirtConstructionFeatures, shirtSeamDisplayLengths } from './sewing';
 import { mm, type DeskCommit, type reviewContour } from './contour-review';
 import type { DeskState } from './contour-session';
 type Review = ReturnType<typeof reviewContour>;
@@ -38,6 +36,7 @@ type Shape = {
   allowance?: Point[];
   notches?: Point[][];
   drawings?: Point[][];
+  references?: Point[][];
   sewing: boolean;
 };
 export type GradeRow = {
@@ -48,7 +47,17 @@ export type GradeRow = {
   notes: string[];
   change?: NonNullable<DeskCommit['range']>[number];
   embedded?: boolean;
-  checks?: { label: string; pieceId: string; seam: string; paths: Point[][]; existing: boolean }[];
+  audit?: ReturnType<typeof gradeAudit>;
+  references?: ReturnType<typeof projectReferences>['notes'];
+  checks?: {
+    label: string;
+    pieceId: string;
+    seam: string;
+    paths: Point[][];
+    existing: boolean;
+    issue: boolean;
+    context?: Shape;
+  }[];
 };
 export function displacement(s: Shape) {
   if (!s.after) return;
@@ -139,6 +148,133 @@ function addMeasures(
     else row.notes.push(label + ' · ' + mm(a.mm) + ' → ' + mm(b.mm));
   }
 }
+type Checks = ReturnType<typeof checkShirtSize>;
+export function gradeAudit(current: Checks, prior: Checks = current) {
+  const { state, lost } = seamChanges(current, prior, []);
+  const unplanned = current.filter(
+    (c) => c.report.source === 'No target' && c.report.raw !== undefined,
+  ).length;
+  const entries = current.map((c) => {
+    const { report, seam } = c;
+    const sections = report.sections.filter((s) => s.outside);
+    const raw = report.source === 'No target' && report.raw !== undefined;
+    const before = prior.find((p) => p.seam.id === seam.id);
+    const rawChanged =
+      raw &&
+      (before?.report.raw === undefined || Math.abs(before.report.raw - report.raw!) >= 0.02);
+    const unknown = report.length === 'NOT CHECKED' && (!raw || !!report.reason);
+    const issue = !!(c.lengthIssue || c.notchIssue || sections.length || unknown || rawChanged);
+    const detail = [
+      unknown
+        ? report.reason || 'Stitch line not verified'
+        : raw
+          ? 'Length difference ' +
+            (rawChanged && before?.report.raw != null
+              ? mm(Math.abs(before.report.raw)) + ' → '
+              : '') +
+            mm(Math.abs(report.raw!)) +
+            ' · no planned ease'
+          : c.lengthIssue && report.deviation !== undefined
+            ? 'Off plan by ' + mm(Math.abs(report.deviation))
+            : 'Within tolerance',
+      c.notchIssue,
+      sections.length ? sections.length + ' intervals outside tolerance' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return { check: c, existing: !state.has(seam.id), detail, issue };
+  });
+  const findings = entries.filter((entry) => entry.issue);
+  return {
+    total: current.length,
+    unplanned,
+    entries,
+    findings,
+    lost: lost.map((c) => c.seam.name),
+  };
+}
+// An issue on a neighbouring piece needs a drawing, but that piece must
+// never enter the transfer just because it is being inspected.
+function contextShape(base: ShirtFixture, next: ShirtFixture, id: string): Shape | undefined {
+  const sewing = !!ringAt(base, id, true) && !!ringAt(next, id, true);
+  const a = ringAt(base, id, sewing),
+    b = ringAt(next, id, sewing);
+  if (!a?.length || !b?.length) return;
+  const before = points(b),
+    original = points(a);
+  return {
+    id,
+    name: base.pieceDisplayNames.get(id) ?? id,
+    sewing,
+    base: original,
+    before,
+    after: before,
+    overlay: centered(before, original),
+  };
+}
+function addGradeChecks(
+  row: GradeRow,
+  audit: ReturnType<typeof gradeAudit>,
+  next: ShirtFixture,
+  base: ShirtFixture,
+) {
+  const context = new Map<string, Shape>();
+  row.checks = audit.entries
+    .flatMap(({ check: c, existing, detail, issue }) => {
+      const parts = c.stitching?.flat() ?? [];
+      const selected = row.shapes.find((v) => parts.some((p) => p.pieceId === v.id));
+      const id = parts[0]?.pieceId ?? c.seam.sideA.pieceId;
+      const s = selected ?? context.get(id) ?? contextShape(base, next, id);
+      if (s && !selected) context.set(id, s);
+      if (!s) {
+        if (issue)
+          row.warnings.push((existing ? 'Existing · ' : '') + c.seam.name + ' · ' + detail);
+        return [];
+      }
+      const a = box(s.after ?? s.before),
+        b = box(s.base);
+      const paths = parts
+        .filter((p) => p.pieceId === s.id)
+        .map((p) => p.samples.map((v) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy })));
+      return [
+        {
+          pieceId: s.id,
+          seam: c.seam.id,
+          paths,
+          label: c.seam.name + ' · ' + detail,
+          existing,
+          issue,
+          context: selected ? undefined : s,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        Number(b.issue) - Number(a.issue) ||
+        Number(a.existing) - Number(b.existing) ||
+        Number(!!a.context) - Number(!!b.context),
+    );
+}
+export function baseGradeRow(state: DeskState, review: Review, active: string): GradeRow {
+  const { unit, limit } = review.tolerance;
+  const next = state.plan.candidate;
+  const audit = gradeAudit(
+    checkShirtSize(next, unit, limit),
+    checkShirtSize(state.source, unit, limit),
+  );
+  const shape = contextShape(next, next, active);
+  if (shape)
+    shape.references = referenceLines(next, state.plan.geometry?.fitLandmarks ?? [], active);
+  const row: GradeRow = {
+    size: review.size,
+    shapes: shape ? [shape] : [],
+    audit,
+    notes: [],
+    warnings: audit.lost.map((name) => 'Missing seam · ' + name),
+  };
+  addGradeChecks(row, audit, next, next);
+  return row;
+}
 export async function inspectGrade(
   size: string,
   state: DeskState,
@@ -147,10 +283,16 @@ export async function inspectGrade(
   load: GradeReader | undefined,
   pins: Watch[],
   proportional = false,
+  label?: (id: string) => string,
 ): Promise<GradeRow> {
   const row: GradeRow = { size, shapes: [], warnings: [], notes: [] };
   const { source, plan } = state;
-  const ids = review.changedIds.size ? [...review.changedIds] : [active];
+  const references = gradeReferences(state, review.changedIds);
+  const ids = Array.from(
+    new Set([...review.changedIds, ...references.map((r) => r.anchor.pieceId)]),
+  );
+  const inspection = !ids.length;
+  if (inspection) ids.push(active);
   const geometry = plan.geometry;
   const entries = ids.map((id) => geometry?.pieces.find((p) => p.id === id));
   const embedded = entries.some((p) => !!p?.grades?.[size]);
@@ -177,7 +319,7 @@ export async function inspectGrade(
     const before = [...data];
     row.shapes.push({
       id,
-      name: source.pieceDisplayNames.get(id) ?? id,
+      name: label?.(id) ?? source.pieceDisplayNames.get(id) ?? id,
       sewing,
       base: points(base),
       before,
@@ -185,6 +327,20 @@ export async function inspectGrade(
     });
   }
   try {
+    const prior = target && checkShirtSize(target, review.tolerance.unit, review.tolerance.limit);
+    if (prior && target) {
+      row.audit = gradeAudit(prior);
+      if (
+        inspection &&
+        target.projection.sizeToken === size &&
+        doc?.raw.gradeSource?.sha256 === source.sha256 &&
+        doc.raw.archiveId === source.archiveId
+      ) {
+        addGradeChecks(row, row.audit, target, plan.candidate);
+        if (grade?.independent) row.notes.push('Independent size · saved version');
+        return row;
+      }
+    }
     if (grade?.independent) throw Error('Independent size or open draft. Changes protected.');
     if (
       !embedded &&
@@ -199,7 +355,9 @@ export async function inspectGrade(
         doc.raw.archiveId !== source.archiveId)
     )
       throw Error(reason || 'No verified grade assembly. View only.');
-    if (!review.changedIds.size) throw Error('Keep a contour change in the draft to transfer it.');
+    if (embedded && references.length)
+      throw Error('Cut outlines only. Fit references need a full size document.');
+    if (inspection && embedded) throw Error('Cut outlines only. No seam assembly to check.');
     if (row.shapes.length !== ids.length) throw Error('A changed piece has no matching grade.');
     if (state.past.some((s) => 'internal' in s && s.internal.darts !== undefined))
       throw Error('Grade dart changes with their own construction.');
@@ -273,6 +431,7 @@ export async function inspectGrade(
           doc.poms,
           doc.darts,
           structure.contourRules,
+          structure.fitLandmarks,
         ]);
         if (removed.some((v) => refs.includes(JSON.stringify(v.vertexId))))
           throw Error('A seam, lock or mark depends on a removed station.');
@@ -325,7 +484,25 @@ export async function inspectGrade(
       if (prior * future < 0 && Math.abs(prior) > 0.1)
         row.warnings.push(s.name + ' · size order changed');
     }
-    if (doc && target && base && grade?.check && grade.before !== undefined) {
+    if (doc && target && base && grade?.check && grade.before !== undefined && structure && prior) {
+      edits = syncSymmetryEdits(base, structure.symmetryLinks ?? [], doc.edits, edits);
+      let next = doc.rebuild(base, edits);
+      const projected = projectReferences(
+        references,
+        plan.candidate,
+        next,
+        structure.fitLandmarks,
+        label,
+      );
+      if (references.length) {
+        row.references = projected.notes;
+
+        if (
+          projected.result !== structure.fitLandmarks &&
+          (projected.result.length || structure.fitLandmarks?.length)
+        )
+          structure = { ...structure, fitLandmarks: projected.result };
+      }
       if (structure !== doc.geometry) {
         if (
           grade.geometryBefore === undefined ||
@@ -334,8 +511,6 @@ export async function inspectGrade(
           throw Error('Unresolved grade geometry. Review separately.');
         columns.push({ index: 2, before: grade.geometryBefore, after: JSON.stringify(structure) });
       }
-      edits = syncSymmetryEdits(base, structure?.symmetryLinks ?? [], doc.edits, edits);
-      let next = doc.rebuild(base, edits);
       let drawings = new Set<string>();
       if (review.marked.size) {
         if (
@@ -384,6 +559,9 @@ export async function inspectGrade(
         const a = box(s.after!),
           b = box(s.base);
         const translate = (v: Point) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy });
+        s.references = referenceLines(next, projected.result, s.id).map((line) =>
+          line.map(translate),
+        );
         if (s.sewing) s.allowance = points(ringAt(next, s.id, false)!).map(translate);
         s.drawings = next.authoredPatternMarks
           ?.filter((m) => m.pieceId === s.id && drawings.has(m.id))
@@ -407,50 +585,20 @@ export async function inspectGrade(
           );
         else row.notes.push(e.label);
       }
+      const all = checkShirtSize(next, review.tolerance.unit, review.tolerance.limit);
+      const audit = gradeAudit(all, prior);
+      row.audit = audit;
+      if (audit.lost.length) throw Error('Missing seams · ' + audit.lost.join(', '));
       const checks = checkHandGrade(
         source,
         plan.candidate,
         next,
         review.changedIds,
         review.tolerance,
+        all,
       );
-      row.notes.push(checks.count + ' seams checked');
-      const prior = checkShirtSize(target, review.tolerance.unit, review.tolerance.limit);
-      row.checks = checks.checks
-        .flatMap((c) => {
-          if (!c.lengthIssue && !c.notchIssue) return [];
-          const old = prior.find((v) => v.seam.id === c.seam.id);
-          const geometry = shirtSeamCheckGeometry(next, c.seam);
-          const parts = geometry?.sides.flat() ?? [];
-          const s = row.shapes.find((v) => parts.some((p) => p.pieceId === v.id));
-          if (!s) return [];
-          const a = box(s.after!),
-            b = box(s.base);
-          const paths = parts
-            .filter((p) => p.pieceId === s.id)
-            .map((p) => p.samples.map((v) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy })));
-          const difference = c.lengthIssue
-            ? c.lengthDeltaMm == null
-              ? 'Stitch unavailable'
-              : 'Gap ' +
-                (old?.lengthDeltaMm != null ? mm(Math.abs(old.lengthDeltaMm)) + ' → ' : '') +
-                mm(Math.abs(c.lengthDeltaMm))
-            : '';
-          return [
-            {
-              pieceId: s.id,
-              seam: c.seam.id,
-              paths,
-              label: [c.seam.name, difference, c.notchIssue].filter(Boolean).join(' · '),
-              existing:
-                !!old &&
-                c.notchIssue === old.notchIssue &&
-                c.lengthIssue === old.lengthIssue &&
-                Math.abs((c.lengthDeltaMm ?? 0) - (old.lengthDeltaMm ?? 0)) < 0.02,
-            },
-          ];
-        })
-        .sort((a, b) => Number(a.existing) - Number(b.existing));
+
+      addGradeChecks(row, audit, next, plan.candidate);
       row.warnings.push(
         ...checks.warnings.filter(
           (w) =>
@@ -461,13 +609,14 @@ export async function inspectGrade(
         ),
       );
       addMeasures(row, pins, target, next, doc.poms);
-      row.change = {
-        identity: shirtWorkspaceIdentity(target),
-        columns,
-        check: () => grade.check!(columns.map((c) => c.index)),
-        before: grade.before,
-        after: JSON.stringify(edits),
-      };
+      if (!inspection)
+        row.change = {
+          identity: shirtWorkspaceIdentity(target),
+          columns,
+          check: () => grade.check!(columns.map((c) => c.index)),
+          before: grade.before,
+          after: same(edits, doc.edits) ? grade.before : JSON.stringify(edits),
+        };
     } else {
       row.warnings.push('Cut outlines only. Stitch lines, allowances and notches not verified.');
       const fixture = (after: boolean) =>
@@ -502,16 +651,20 @@ export async function inspectGrade(
     for (const s of row.shapes) s.overlay = centered(s.after!, s.base);
   } catch (e) {
     row.blocked = (e as Error).message;
+    delete row.references;
     for (const s of row.shapes) {
       delete s.after;
       delete s.allowance;
       delete s.notches;
       delete s.drawings;
+      delete s.references;
     }
   }
   return row;
 }
 export function gradeCommit(geometry: WorkspacePatternGeometry, rows: GradeRow[]): DeskCommit {
+  if (new Set(rows.map((r) => r.size)).size !== rows.length)
+    throw Error('Duplicate size selection.');
   let updated = geometry;
   const range: NonNullable<DeskCommit['range']> = [];
   for (const row of rows) {

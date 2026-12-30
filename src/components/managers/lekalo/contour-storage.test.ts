@@ -163,3 +163,42 @@ it('restores a mixed transaction if the last write (darts) fails and reads pre-d
   expect(store.getItem('lekalo:shirt-darts:1:M')).toBe('[]');
   expect(store.data.size).toBe(1);
 });
+
+it('protects another size with pending recovery before writing any rows', () => {
+  const store = storage();
+  const write = contourWriter('M', store);
+  store.setItem('lekalo:contour-range-pending:1:L', 'pending');
+  const range = ['S', 'L'].map((identity) => ({
+    identity,
+    before: null,
+    after: '{}',
+    check: () => {},
+  }));
+  expect(() => write({}, undefined, undefined, undefined, range)).toThrow(/changed|recover/i);
+  expect(store.data.size).toBe(1);
+});
+
+it('refuses to roll back a third-party change to a size after an interrupted transfer', () => {
+  const store = storage();
+  const write = contourWriter('M', store);
+  write({ initial: true });
+  const grade = {
+    identity: 'L',
+    before: null,
+    after: '{}',
+    check: () => {},
+    columns: [{ index: 2 as const, before: null, after: '{}' }],
+  };
+  store.block('workspace-pieces:1:L', true);
+  expect(() => write({ new: true }, undefined, undefined, undefined, [grade])).toThrow(
+    'interrupted',
+  );
+  store.block('');
+  store.setItem('lekalo:shirt-pieces:1:L', 'external');
+  const pending = [...store.data];
+  expect(() => recoverContour('M', store)).toThrow(/another tab/);
+  expect([...store.data]).toEqual(pending);
+  store.removeItem('lekalo:shirt-pieces:1:L');
+  recoverContour('M', store);
+  expect([...store.data.values()]).toEqual(['{"initial":true}']);
+});

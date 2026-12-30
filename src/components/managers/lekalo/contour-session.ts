@@ -443,7 +443,19 @@ export function deskVersion(version: string, origin?: GradeOrigin) {
   // An older editor must refuse a linked draft rather than dropping its rule.
   return origin ? 'grading.' + contourStamp([version, gradeOrigin.parse(origin)]) : version;
 }
+const sizeIntent = z
+  .object({
+    sizes: z
+      .array(key)
+      .min(1)
+      .refine((values) => new Set(values).size === values.length),
+    scale: z.boolean(),
+    focus: key.optional(),
+  })
+  .strict();
+export type SizeIntent = z.infer<typeof sizeIntent>;
 const draftSchema = z.object({
+  sizeIntent: sizeIntent.optional(),
   origin: gradeOrigin.optional(),
   version: key,
   active: key,
@@ -519,5 +531,6 @@ export function restoreDesk(raw: string, source: ShirtFixture, root: ContourPlan
     markId: saved.markId,
     seam: saved.seam,
     watches: saved.watches,
+    sizeIntent: saved.sizeIntent,
   };
 }

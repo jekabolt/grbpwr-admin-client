@@ -1,3 +1,4 @@
+import { chooseReferences } from './lekalo-contour-links.mjs';
 import { capture } from './lekalo-desk-release.mjs';
 import assert from 'node:assert/strict';
 export async function rules({ editor, width, useWebKit }) {
@@ -153,7 +154,7 @@ export async function rules({ editor, width, useWebKit }) {
 }
 export async function realSizes({ editor, center, width, useWebKit }) {
   const touch = width !== 1440;
-  const { page, point, button, tools, outline } = await editor(touch, false, {
+  const { page, point, button, tools, outline, enter, settle } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -183,12 +184,37 @@ export async function realSizes({ editor, center, width, useWebKit }) {
         .map(([k]) => k.split(':').at(-1))
         .sort(),
     );
+  const conflict = process.argv.includes('--grade-conflict');
+  const only = process.argv.includes('--references-only');
+  const refs = only || conflict || process.argv.includes('--grade-references');
+  const references = () =>
+    page.evaluate(() =>
+      Object.entries(localStorage)
+        .filter(
+          ([k, v]) =>
+            k.includes('shirt-workspace-pieces:1:') &&
+            JSON.parse(v)?.fitLandmarks?.some((a) => a.pieceId === 'BP_1' && a.task === 'armhole'),
+        )
+        .map(([k]) => k.split(':').at(-1))
+        .sort(),
+    );
+  if (refs) {
+    await main(/^selection options$/i);
+    await main(/^fit pattern$/i);
+    const board = page.locator('[data-fit-board]');
+    await chooseReferences(board, page, touch);
+    await press(board.getByRole('button', { name: /^save fit reference$/i }));
+    await board.getByText('Saved reference').waitFor();
+    await press(board.getByRole('button', { name: /^back to contour$/i }));
+  }
   const before = await outline();
-  const p = await center(point);
-  if (touch) await page.touchscreen.tap(p.x, p.y);
-  else await page.mouse.click(p.x, p.y);
-  await tools.locator('footer input').first().fill('8');
-  await main(/^keep in draft$/i);
+  if (!only) {
+    const p = await center(point);
+    if (touch) await page.touchscreen.tap(p.x, p.y);
+    else await page.mouse.click(p.x, p.y);
+    await tools.locator('footer input').first().fill('8');
+    await main(refs ? /^keep$/i : /^keep in draft$/i);
+  }
   const joint = process.argv.includes('--grade-lines');
   let lineId;
   if (joint) {
@@ -207,24 +233,61 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     assert.ok(lineId);
   }
   await press(page.getByRole('button', { name: /^(draft changes|review draft)$/i }));
+  if (conflict)
+    await page.evaluate(() => {
+      // Capture the actual RUL document key. Its expanded file identity can differ from M.
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key.includes('lekalo:contour-draft:1:') && key.endsWith(':L:L')) {
+          window.gradeDraftKey = key;
+          Storage.prototype.getItem = read;
+        }
+        return read.call(this, key);
+      };
+    });
   await ctl(/^size range/i);
+  if (refs) {
+    await ctl(/^inspect M$/i);
+    assert.match(
+      await screen.locator('[data-size-preview=M] [data-grade-audit]').innerText(),
+      /20 seams/i,
+    );
+  }
   for (const size of ['XS', 'S', 'L', 'XL']) {
     await ctl(new RegExp('^inspect ' + size + '$', 'i'));
     const row = screen.locator('[data-size-preview="' + size + '"]');
     await row.waitFor({ timeout: 90000 });
+    if (refs) {
+      assert.match(await row.locator('[data-grade-audit]').innerText(), /20 seams/i);
+      assert.match(await row.locator('[data-grade-references]').innerText(), /armhole depth/i);
+      assert.equal(await screen.locator('[data-grade-reference]').count(), 1);
+      if (size === 'S') {
+        await ctl(/^browse all seams$/i);
+        await ctl(/^next check$/i);
+        assert.match(await row.innerText(), /2\/20/);
+        await snap('seams');
+        await ctl(/^review changes$/i);
+        assert.equal(await screen.locator('[data-grade-reference]').count(), 1);
+      }
+    }
     const report = await row.innerText();
     console.log('Grade', size, report.slice(0, 450));
     assert.doesNotMatch(report, /unavailable|no verified|anchors differ/i);
     if (joint) assert.ok(await screen.locator('[data-grade-drawing]').count(), report);
-    assert.ok(await screen.locator('[data-grade-shift]').count());
+    assert.equal(!!(await screen.locator('[data-grade-shift]').count()), !only);
     assert.equal(await screen.getByRole('dialog').count(), 0);
-    if (size === 'L') {
+    if (size === 'L' && !only) {
       await ctl(/^next check$/i);
       await ctl(/^previous check$/i);
     }
     if (size === 'S' || size === 'L') await ctl(new RegExp('^include ' + size + '$', 'i'));
   }
   await ctl(/^inspect L$/i);
+  if (conflict) {
+    await ctl(/^proportional$/i);
+    await screen.locator('[data-size-preview=L]').waitFor({ timeout: 90000 });
+    await screen.getByRole('button', { name: 'Exclude L' }).waitFor();
+  }
   await snap('graded');
   if (width === 390) {
     await page.setViewportSize({ width: 844, height: 390 });
@@ -235,6 +298,66 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   }
   await ctl(/^on table$/i);
   await snap('graded-overlay');
+  if (refs) {
+    assert.deepEqual(await references(), []);
+    const dependency =
+      conflict &&
+      (await page.evaluate(() => {
+        const draft = Object.keys(localStorage).find((k) => k.includes('lekalo:contour-draft:1:'));
+        const key = draft.replace('contour-draft:1:', 'shirt-size-range:1:').replace(/:M$/, '');
+        const previous = localStorage.getItem(key);
+        if (!window.gradeDraftKey) throw Error('Missing L draft identity');
+        localStorage.setItem(key, JSON.stringify({ L: { independent: true } }));
+        return { key, previous, other: window.gradeDraftKey };
+      }));
+    await settle();
+    await page.reload({ waitUntil: 'commit', timeout: 120000 });
+    await enter(true);
+    await press(page.getByRole('button', { name: /^resume$/i }));
+    if (dependency) {
+      await page.locator('[data-desk-panel=conflict]').waitFor({ timeout: 8000 });
+      assert.deepEqual(await moved(), []);
+      await page.evaluate(({ key, previous, other }) => {
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+        localStorage.setItem(other, JSON.stringify({ active: 'BP_1' }));
+      }, dependency);
+      await settle();
+      await page.reload({ waitUntil: 'commit', timeout: 120000 });
+      await enter(true);
+      await press(page.getByRole('button', { name: /^resume$/i }));
+    }
+    await screen.locator('[data-size-preview=L]').waitFor({ timeout: 90000 });
+    if (conflict) {
+      assert.equal(
+        await screen.getByRole('button', { name: 'Proportional' }).getAttribute('aria-pressed'),
+        'true',
+      );
+      await screen.getByText(/independent size or open draft/i).waitFor({ timeout: 5000 });
+      assert.ok(await screen.getByRole('button', { name: 'On table' }).isDisabled());
+      await snap('conflict');
+      await ctl(/^exclude L$/i);
+      await ctl(/^on table$/i);
+      await ctl(/^apply 2 sizes$/i);
+      await ctl(/^confirm sizes$/i);
+      await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
+      const ids = await references();
+      assert.equal(ids.length, 2);
+      assert.ok(ids.includes('S') && !ids.includes('L'));
+      assert.deepEqual(await moved(), ids);
+      await ctl(/^undo$/i);
+      assert.deepEqual(await references(), []);
+      assert.deepEqual(await moved(), []);
+      await page.close();
+      return;
+    }
+    for (const size of ['S', 'L']) {
+      await ctl(new RegExp('^inspect ' + size + '$', 'i'));
+      await screen.getByRole('button', { name: 'Exclude ' + size }).waitFor({ timeout: 60000 });
+    }
+    await snap('resumed');
+    await ctl(/^on table$/i);
+  }
   const labelFits = await page.getByRole('button', { name: /^apply 3 sizes$/i }).evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -268,6 +391,15 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     await ctl(/^dismiss$/i);
   }
   await ctl(/^apply 3 sizes$/i);
+  if (refs) {
+    await snap('confirm');
+    if (width === 1440) {
+      await ctl(/^review size S$/i);
+      await screen.locator('[data-size-preview=S]').waitFor({ timeout: 90000 });
+      await ctl(/^on table$/i);
+      await ctl(/^apply 3 sizes$/i);
+    }
+  }
   await ctl(/^confirm sizes$/i);
   await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
   const drawn = () =>
@@ -279,16 +411,52 @@ export async function realSizes({ editor, center, width, useWebKit }) {
       lineId,
     );
   if (joint) assert.equal(await drawn(), 3);
+  const kept = await references();
+  if (refs) {
+    assert.equal(kept.length, 3);
+    assert.ok(kept.includes('S') && kept.includes('L'));
+  }
   const saved = await moved();
-  assert.equal(saved.length, 3);
-  assert.ok(saved.includes('S') && saved.includes('L'));
+  assert.equal(saved.length, only ? 0 : 3);
+  if (!only) assert.ok(saved.includes('S') && saved.includes('L'));
   await ctl(/^undo$/i);
   assert.deepEqual(await moved(), []);
+  if (refs) assert.deepEqual(await references(), []);
   if (joint) assert.equal(await drawn(), 0);
   if (!joint) assert.equal(await outline(), before);
   await ctl(/^redo$/i);
   if (joint) assert.equal(await drawn(), 3);
   assert.deepEqual(await moved(), saved);
+  if (refs) assert.deepEqual(await references(), kept);
+  if (only && width === 1440) {
+    // Simulate a crash during a multi-size undo, after M and S but before L.
+    const journal = await page.evaluate(() => {
+      const prefix = 'lekalo:shirt-workspace-pieces:1:';
+      const identities = Object.keys(localStorage)
+        .filter((k) => k.startsWith(prefix) && JSON.parse(localStorage[k])?.fitLandmarks?.length)
+        .map((k) => k.slice(prefix.length));
+      const family = identities.find((id) => !/:(S|L)$/.test(id));
+      if (!family || identities.length !== 3) throw Error('Expected three size records');
+      const key = 'lekalo:contour-range-pending:1:' + family;
+      const base = ['pieces', 'pattern-marks', 'workspace-pieces', 'seams', 'darts'].map((part) =>
+        localStorage.getItem('lekalo:shirt-' + part + ':1:' + family),
+      );
+      const grades = identities
+        .filter((id) => id !== family)
+        .map((id) => [id, localStorage[prefix + id], 2]);
+      const after = [...base, null, null];
+      after[2] = null;
+      localStorage.setItem(key, JSON.stringify({ base, grades, after }));
+      localStorage.removeItem(prefix + family);
+      localStorage.removeItem(prefix + identities.find((id) => id.endsWith(':S')));
+      return key;
+    });
+    assert.deepEqual(await references(), ['L']);
+    await page.reload({ waitUntil: 'commit', timeout: 120000 });
+    await enter();
+    assert.deepEqual(await references(), kept);
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), journal), null);
+  }
   console.log('RUL atomic transfer', width);
   await page.close();
 }
