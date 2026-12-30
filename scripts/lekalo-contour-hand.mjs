@@ -472,6 +472,8 @@ export async function together({ editor, center, useWebKit, width }) {
   await main(/^redo$/i);
   assert.equal((await saved()).past.length, 2);
   await ctl(/^draft changes$/i);
+  await screen.locator('[data-desk-panel=changes]').waitFor();
+  assert.equal(await screen.locator('[data-table-actions]:visible').count(), 0);
   const grades = screen.locator('[data-contour-size]');
   if (await grades.count()) {
     await ctl(/^check sizes$/i);

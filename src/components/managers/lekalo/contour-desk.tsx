@@ -1597,7 +1597,7 @@ export function ContourDesk({
                 ))}
             </div>
           </div>
-          {(change || onTable) && (
+          {!panel && (change || onTable) && (
             <div data-table-actions=''>
               {change && (
                 <Command label='Align seam' pressed={alignment.on} onClick={alignment.toggle}>
