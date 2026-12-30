@@ -996,6 +996,13 @@
   min-width: 0;
   overflow-x: auto;
 }
+/* Let the seam report wrap before the adjacent action leaves the viewport. */
+[data-fit-impact] > button:first-child {
+  flex-shrink: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 @media (min-width: 52rem) and (min-height: 31.26rem) {
   [data-fit-board='Balance'] [data-fit-work]:not(:has([data-contour-keypad])) [data-fit-controls] {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.5fr);

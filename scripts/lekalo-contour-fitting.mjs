@@ -35,6 +35,7 @@ export async function fitting({ editor, center, useWebKit, width }) {
             el.querySelector('header'),
             el.querySelector('footer'),
             el.querySelector('[data-fit-controls]'),
+            ...el.querySelectorAll('[data-fit-impact]'),
           ].every((e) => e.scrollWidth <= e.clientWidth + 1),
         ),
         'Fit controls overflow',
