@@ -221,11 +221,9 @@ it.skipIf(!source || !rule || !existsSync(rule))(
     localStorage.setItem(sizeRangeKey(base), JSON.stringify(changes));
     const range = (await collectSizeRange(files, base))!;
     expect(range.rows.map((r) => r.size)).toEqual(['L', 'S']);
-    const download = async (
-      fixture: ShirtFixture,
-      sourceFile: typeof original,
-      sourceFiles: Parameters<typeof collectSizeRange>[0],
-    ) => {
+    // Match File > Export. Only recovery injects a previously captured range.
+    // The full export must include even the siblings without explicit changes.
+    const download = async (fixture: ShirtFixture, sourceFile: typeof original) => {
       const { blob } = await makeShirtProjectDownload(fixture, sourceFile, {
         placements: fixture.pieces.map(({ pieceId, positionM, sourceCenterMm }) => ({
           pieceId,
@@ -234,12 +232,11 @@ it.skipIf(!source || !rule || !existsSync(rule))(
           rotationRowMajor: [1, 0, 0, 0, 1, 0, 0, 0, 1] as const,
         })),
         gradingRules: files.rul,
-        collectSizeRange: () => collectSizeRange(sourceFiles, fixture),
         editable: { geometry: { pieces: [], removed: [] }, edits: {}, seams: [] },
       });
       return readShirtProjectArchive(new File([blob], 'range.zip'));
     };
-    const first = await download(base, original, files);
+    const first = await download(base, original);
     expect(first.project.requiredFeatures).toEqual(['size-range']);
     const reopened = first.document;
     if (!('file' in reopened)) throw Error('Missing archived pattern.');
@@ -266,7 +263,7 @@ it.skipIf(!source || !rule || !existsSync(rule))(
       const open = await collectSizeRange(reopened, fixture);
       expect(open?.rows.find((r) => r.size === size)?.cut).toBeUndefined();
     }
-    const second = await download(restored, dxf, reopened);
+    const second = await download(restored, dxf);
     expect(second.editable.sizeRange).toEqual(first.editable.sizeRange);
     const row = range.rows[0]!;
     for (const rows of [
@@ -303,7 +300,7 @@ it.skipIf(!source || !rule || !existsSync(rule))(
     }
     expect(readSizeRangeEdits(large.fixture)).toEqual(changes);
     expect(readSizeRangeEdits({ ...large.fixture, archiveId: 'other' })).toEqual({});
-    const archiveL = await download(large.fixture, large.source, files);
+    const archiveL = await download(large.fixture, large.source);
     const fromL = archiveL.document;
     if (!('file' in fromL)) throw Error('Missing archived L.');
     emptyStorage();
