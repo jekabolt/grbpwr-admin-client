@@ -15,7 +15,14 @@ import { stitchStations } from './contour-stitch';
 import type { ContourMove } from './contour-geometry';
 
 export type LengthTarget = { start: string; end: string; lengthMm: number };
-export type Proposal = { move: ContourMove; target?: LengthTarget; repair?: Repair };
+export type Proposal = {
+  move: ContourMove;
+  target?: LengthTarget;
+  repair?: Repair;
+  preserveDrawing?: boolean;
+  positions?: import('./grading/edge-position').EdgePosition[];
+};
+
 export type PairStep = { pieceId: string } & (
   | { move: ContourMove; target: LengthTarget }
   | { repair: Repair }
@@ -44,6 +51,7 @@ export type ContourPlan = {
   adjust: (step: PairStep) => ContourPlan;
 };
 export type DeskCommit = {
+  draft?: string | null;
   rules?: import('./desk-rule-schema').Rule[];
   geometry?: import('./workspace-pieces').WorkspacePatternGeometry;
   range?: import('./contour-storage').RangeChange[];

@@ -8,7 +8,11 @@ import {
   shirtSeamCheckGeometry,
   shirtUnverifiedStitchPieces,
 } from './sewing';
-import { pairShirtPatternSeam, savedShirtPatternSeam } from './fashioncraft-pattern-seams';
+import {
+  confirmedPleat,
+  pairShirtPatternSeam,
+  savedShirtPatternSeam,
+} from './fashioncraft-pattern-seams';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import { seamChains } from './seam-chain';
 import { checkMarkReferences } from './sheet-mark-references';
@@ -194,6 +198,7 @@ function checkNotches(
   const countA = a.notches?.length ?? 0;
   const countB = b.notches?.length ?? 0;
   if (!countA && !countB && !seam.sectionEase?.length) return;
+  if (confirmedPleat(fixture, seam)) return;
   if ((!countA || !countB) && !seam.notchSections && !seam.proportional) return;
 
   const readSections = (walk: typeof direction) => {

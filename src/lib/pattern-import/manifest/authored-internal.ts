@@ -36,6 +36,44 @@ export function authoredInternalVertices(
   ]);
 }
 
+// Old CAD diamonds have two tips and a single pair of waist points. Lekalo
+// also writes the actual legs as equally sampled paths in opposite directions.
+function pairedDartLegs(vertices: number[]) {
+  if (vertices.length === 8) return true;
+  if (vertices.length < 8 || vertices.length % 4 !== 0) return false;
+  const tip = vertices.length / 2;
+  const dx = vertices[tip] - vertices[0];
+  const dy = vertices[tip + 1] - vertices[1];
+  const length = Math.hypot(dx, dy);
+  if (!length) return false;
+  const ux = dx / length,
+    uy = dy / length;
+  let previous = 0,
+    side = 0;
+  // The writer rounds both legs and both tips to grid units independently.
+  const tolerance = 4;
+  for (let i = 2; i < tip; i += 2) {
+    const j = vertices.length - i;
+    const ax = vertices[i] - vertices[0],
+      ay = vertices[i + 1] - vertices[1];
+    const bx = vertices[j] - vertices[0],
+      by = vertices[j + 1] - vertices[1];
+    const station = ((ax + bx) * ux + (ay + by) * uy) / 2;
+    const width = (ax - bx) * uy - (ay - by) * ux;
+    if (
+      station < previous - tolerance ||
+      station > length + tolerance ||
+      Math.abs((ax - bx) * ux + (ay - by) * uy) > tolerance ||
+      Math.abs((ax + bx) * uy - (ay + by) * ux) > tolerance ||
+      width * side < -tolerance
+    )
+      return false;
+    if (Math.abs(width) > tolerance) side = Math.sign(width);
+    previous = station;
+  }
+  return side !== 0;
+}
+
 export function parseManifestAuthoredInternal(
   value: unknown,
   internalCount: number,
@@ -67,8 +105,8 @@ export function parseManifestAuthoredInternal(
       vertices.length > 2 * MAX_AUTHORED_INTERNAL_VERTICES ||
       vertices.length % 2 !== 0 ||
       (label === 'draft-cad:dart' && (closed || vertices.length !== 6)) ||
-      (label === 'draft-cad:fish-eye' && (!closed || vertices.length !== 8)) ||
       !vertices.every((coordinate) => Number.isSafeInteger(coordinate)) ||
+      (label === 'draft-cad:fish-eye' && (!closed || !pairedDartLegs(vertices))) ||
       (quadratic !== undefined &&
         (label !== 'draft-cad:french-curve' || closed || !isQuadraticGrid(quadratic)))
     )

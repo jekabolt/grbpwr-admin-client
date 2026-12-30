@@ -13,6 +13,7 @@ import { mapCutSpanToSewing } from './authored-yoke';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import {
   shirtWorkspaceIdentity,
+  type ShirtWorkspaceRef,
   type ShirtFixture,
   type ShirtSeam,
   type ShirtSide,
@@ -58,7 +59,7 @@ export type ShirtCustomSeam = Readonly<{
   sectionEase?: SectionEase;
 }>;
 
-export const shirtSeamStorageKey = (fixture: ShirtFixture) =>
+export const shirtSeamStorageKey = (fixture: ShirtWorkspaceRef) =>
   `lekalo:shirt-seams:1:${shirtWorkspaceIdentity(fixture)}`;
 
 export function shirtConstructionFeatures(fixture: ShirtFixture, pieceId: string) {

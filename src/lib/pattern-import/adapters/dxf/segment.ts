@@ -160,7 +160,7 @@ const letterRank = (t: string) => LETTER_ORDER.indexOf(LETTER_ALIAS[t] ?? t);
 const isLetterSize = (t: string) => letterRank(t) >= 0;
 const isNumericSize = (t: string) => /^\d{1,3}([.,]\d)?(\/\d{1,3})?$/.test(t);
 
-function rankSizes(tokens: string[]): string[] {
+export function rankSizes(tokens: string[]): string[] {
   const uniq = [...new Set(tokens)];
   if (uniq.every(isLetterSize)) return uniq.sort((a, b) => letterRank(a) - letterRank(b));
   if (uniq.every(isNumericSize))

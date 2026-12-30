@@ -36,7 +36,7 @@ export function shirtCanvasNotches(fixture: ShirtFixture) {
       const group = notch.authoredGroup && groups.get(notch.authoredGroup.groupId);
       const anchor = group ? group.anchor : notch.seg[0];
       // The sewing glyph remains visible when the allowance and its duplicate notch are hidden.
-      const point = cadTableNotchSegments([anchor, anchor], features.seamAllowance, false)[0]?.segment[0] ?? anchor;
+      const point = cadTableNotchSegments([anchor, anchor], features.seamAllowance, false, anchor, notch)[0]?.segment[0] ?? anchor;
       notches.set(id, {
         id,
         pieceId,

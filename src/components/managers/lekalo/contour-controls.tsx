@@ -109,6 +109,8 @@ export type NumberField = {
   unit?: string;
   disabled?: boolean;
   invalid?: boolean;
+  switchSign?: () => void;
+  inlineLabel?: boolean;
 };
 export function Fields({
   items,
@@ -144,6 +146,7 @@ export function Fields({
       else hidePad();
       return;
     }
+    if (key === '±' && item.switchSign) return item.switchSign();
     const text = typeKeypadKeyV1(item.value, key, fresh.current);
     if (text === null) return;
     fresh.current = false;

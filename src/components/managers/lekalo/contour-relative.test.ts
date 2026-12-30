@@ -68,6 +68,77 @@ describe('piece-relative edits', () => {
     expect(p.point.y).toBeCloseTo(5);
     expect(p.precise).toBe(true);
   });
+  it('projects a measured stitch station normally across a changing allowance in either direction', () => {
+    const stations = [
+      { x: 0, y: 8 },
+      { x: 100, y: 18 },
+    ].map((pointMm, i) => ({ pointMm, vertexId: 's' + i }));
+    const path = pathOf(
+      [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ],
+      false,
+    )!;
+    for (const reverse of [false, true]) {
+      const at = locateOnRun(stations, stations, path, reverse, reverse ? 40 : 60)!;
+      expect(at.precise).toBe(true);
+      expect(at.cut).toEqual({ x: 60, y: 14 });
+      expect(at.ratio).toBeCloseTo(0.6);
+    }
+    const doubled = [...stations, { pointMm: { x: 0, y: 25 }, vertexId: 's2' }];
+    expect(locateOnRun(doubled, doubled, path, false, 60)?.precise).toBe(false);
+  });
+  it('offsets each segment of a bent side by exactly five regardless of winding', () => {
+    for (const vertices of [ring, [...ring].reverse()]) {
+      const ids = vertices
+        .filter((v) => ['v0', 'v1', 'v2'].includes(v.vertexId))
+        .map((v) => v.vertexId);
+      for (const amount of [5, -5]) {
+        const move = offsetRun(vertices, ids, amount, { before: 0, after: 0 });
+        expect(move.offsets).toHaveLength(3);
+        ids.slice(0, -1).forEach((key, i) => {
+          const axis = outwardNormal(
+            vertices,
+            vertices.findIndex((v) => v.vertexId === key),
+            true,
+          )!;
+          for (const id of ids.slice(i, i + 2)) {
+            const v = move.offsets!.find((o) => o.vertexId === id)!;
+            expect(v.dx * axis.x + v.dy * axis.y).toBeCloseTo(amount, 7);
+          }
+        });
+      }
+    }
+  });
+  it('measures along both legs from either end and handles the closing edge', () => {
+    const stations = [ring[4]!, ring[0]!, ring[1]!];
+    const path = pathOf(
+      stations.map((v) => v.pointMm),
+      false,
+    )!;
+    const a = locateOnRun(ring, stations, path, false, 120)!;
+    const b = locateOnRun(ring, stations, path, true, 40)!;
+    expect(a.point).toEqual({ x: 20, y: 0 });
+    expect(dist(a.point, b.point)).toBeCloseTo(0);
+    expect(a.index).toBe(0);
+    expect(a.ratio).toBeCloseTo(1 / 3);
+    expect(locateOnRun(ring, stations, path, true, 161)).toBeUndefined();
+  });
+  it('keeps the stitch path distinct from the cut and projects the mark back', () => {
+    const selected = ring.slice(0, 2);
+    const stitch = stitchingRun(selected, [
+      { x: 5, y: 5 },
+      { x: 90, y: 5 },
+      { x: 90, y: 90 },
+      { x: 5, y: 90 },
+    ])!;
+    expect(stitch.total).toBeCloseTo(55);
+    const p = locateOnRun(ring, selected, stitch, false, 20)!;
+    expect(p.cut.x).toBeCloseTo(25);
+    expect(p.point.y).toBeCloseTo(5);
+    expect(p.precise).toBe(true);
+  });
 });
 async function example() {
   const { fixture } = await readShirtDraftProject({

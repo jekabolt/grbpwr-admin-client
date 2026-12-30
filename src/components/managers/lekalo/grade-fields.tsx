@@ -47,7 +47,7 @@ export function ShirtGradeFields({
     <details className='border-t border-hairline pt-2' onToggle={(event) => {
       if (!event.currentTarget.open) onFocus();
     }}>
-      <summary className='cursor-pointer text-micro'>Grading</summary>
+      <summary className='cursor-pointer text-micro'>FREE GRADE EDIT</summary>
       <div className='space-y-2 pt-2' aria-label='Grade contour controls'>
         {Object.keys(grades).length > 0 && <>
           <div className='flex items-end gap-2'>

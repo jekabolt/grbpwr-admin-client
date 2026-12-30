@@ -346,6 +346,46 @@ export function sewingNotchDistances(side: Side, saved: SavedSewingSide, reverse
   if (marks && marks.every((m) => m !== undefined)) return marks.map((m) => m.mm);
 }
 
+// Use the very same oriented paths for the preview, manual stations and
+// stitching. A manually selected station never becomes a mark on the cut.
+export function sewingRegistrationSide(side: Side, saved: SavedSewingSide, reverse: boolean) {
+  const chain = resolveChain(side, saved, reverse);
+  if ('status' in chain || chain.runs.length !== 1 || chain.runs[0].source !== 'sewing') return;
+  const ordered = [...(saved.notches ?? [])];
+  if (reverse) ordered.reverse();
+  const projected = projectNotches(side, chain, ordered, notchProjectionMm);
+  if ('status' in projected) return;
+  const run = chain.runs[0];
+  const points = [run.sewing.segments[0].a, ...run.sewing.segments.map((s) => s.b)];
+  const interior = projected.filter(
+    ({ arcMm }) => Math.min(arcMm, chain.length - arcMm) >= minimumNotchSectionMm,
+  );
+  const ends = projected.filter(
+    ({ arcMm }) => Math.min(arcMm, chain.length - arcMm) < minimumNotchSectionMm,
+  );
+  return {
+    length: chain.length,
+    points,
+    interior,
+    ends,
+    reverse,
+    piece: run.pieceId,
+    at: (mm: number) => station(chain, mm, false).pointMm,
+    witness: [
+      run.pieceId,
+      saved.spans[0].cutStations.map((p) => [p.x, p.y]),
+      points.map((p) => [p.x, p.y]),
+      projected.map(({ mark, arcMm }) => [
+        arcMm,
+        mark.on,
+        mark.point.x,
+        mark.point.y,
+        mark.sourceId,
+      ]),
+    ],
+  };
+}
+
 function station(chain: Chain, arcMm: number, before: boolean): SewingPathStation {
   const run =
     chain.runs.find(

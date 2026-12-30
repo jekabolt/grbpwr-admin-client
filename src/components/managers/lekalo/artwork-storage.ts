@@ -1,4 +1,5 @@
 import { openWorkspaceDb } from 'lib/workspace/storage';
+import { sha256Hex } from 'lib/features/sha256';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { getShirtArtworkPieces, type ShirtArtworkImage, type ShirtArtworkPiece } from './artwork';
@@ -18,7 +19,7 @@ type StoredPrint = Readonly<{
   scope: string;
   pieceId: string;
   fileName: string;
-  blob: Blob;
+  blob: Blob | ArrayBuffer;
   placement?: ShirtPrintPlacement;
 }>;
 
@@ -48,10 +49,23 @@ async function transact<T>(
   }
 }
 
+async function putPrint(record: StoredPrint & { blob: Blob }) {
+  try {
+    await transact('readwrite', (store) => store.put(record));
+  } catch (error) {
+    // Some WebKit stores cannot prepare Blob data. Retry the same PNG bytes
+    // in a fresh transaction, without hiding quota or permission errors.
+    if (!(error instanceof DOMException) || error.name !== 'UnknownError') throw error;
+    const bytes = await record.blob.arrayBuffer();
+    await transact('readwrite', (store) => store.put({ ...record, blob: bytes }));
+  }
+}
+
 async function loadImage(
-  { fileName, blob, placement }: StoredPrint,
+  { fileName, blob: stored, placement }: StoredPrint,
   piece: ShirtArtworkPiece,
 ): Promise<ShirtArtworkImage> {
+  const blob = stored instanceof ArrayBuffer ? new Blob([stored], { type: 'image/png' }) : stored;
   if (blob.size > maxFileBytes) throw new Error('Choose a PNG under 16 MB.');
   const header = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
   if (
@@ -80,8 +94,9 @@ async function loadImage(
 
   try {
     const position = placement ?? defaultShirtPrintPlacement(piece, image, fileName);
+    const sha256 = await sha256Hex(blob);
     const chart = paintShirtPrint(piece, image, position);
-    return { fileName, bytes: blob, imageUrl, ...chart, placement: position };
+    return { fileName, bytes: blob, sha256, imageUrl, ...chart, placement: position };
   } catch (reason) {
     URL.revokeObjectURL(imageUrl);
     throw reason;
@@ -129,13 +144,36 @@ export async function restoreShirtArtwork(
     const record = { ...print, scope };
     const image = await loadImage(record, piece);
     disposeImage(image);
-    await transact('readwrite', (store) => store.put(record));
+    await putPrint(record);
   }
 }
 
-export function useShirtArtwork(fixture: ShirtFixture) {
+// A grading edit rebuilds the fixture without necessarily changing a print
+// chart. Releasing its texture on every edit also drops the PNG during undo.
+function samePrintCharts(a: readonly ShirtArtworkPiece[], b: readonly ShirtArtworkPiece[]) {
+  return (
+    a.length === b.length &&
+    a.every(({ pieceId, boundsMm: p }, i) => {
+      const q = b[i].boundsMm;
+      return (
+        pieceId === b[i].pieceId &&
+        p.minX === q.minX &&
+        p.minY === q.minY &&
+        p.maxX === q.maxX &&
+        p.maxY === q.maxY
+      );
+    })
+  );
+}
+export function useShirtArtwork(fixture: ShirtFixture, source: ShirtFixture = fixture) {
   const scope = artworkScope(fixture);
   const pieces = useMemo(() => getShirtArtworkPieces(fixture), [fixture]);
+  const [charts, setCharts] = useState({ source, pieces });
+  if (
+    charts.source !== source ||
+    (charts.pieces !== pieces && !samePrintCharts(charts.pieces, pieces))
+  )
+    setCharts({ source, pieces });
   const [snapshot, setSnapshot] = useState(() => initialSnapshot(scope));
   const current = useRef<{
     scope: string;
@@ -143,7 +181,7 @@ export function useShirtArtwork(fixture: ShirtFixture) {
   } | null>(null);
 
   useEffect(() => {
-    const rows = new Map(pieces.map((piece) => [piece.pieceId, piece]));
+    const rows = new Map(charts.pieces.map((piece) => [piece.pieceId, piece]));
     const images = new Map<string, ShirtArtworkImage>();
     let alive = true;
     let status: Status = 'loading';
@@ -172,7 +210,7 @@ export function useShirtArtwork(fixture: ShirtFixture) {
             };
             replacement = await loadImage(record, piece);
             if (!alive) return;
-            await transact('readwrite', (store) => store.put(record));
+            await putPrint(record);
           } else {
             await transact('readwrite', (store) => store.delete([scope, pieceId]));
           }
@@ -224,7 +262,7 @@ export function useShirtArtwork(fixture: ShirtFixture) {
       current.current = null;
       images.forEach(disposeImage);
     };
-  }, [scope, pieces]);
+  }, [scope, charts]);
 
   const state = snapshot.scope === scope ? snapshot : initialSnapshot(scope);
   return {

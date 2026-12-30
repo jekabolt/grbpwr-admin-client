@@ -3,7 +3,7 @@
 // real reader and refuses the package unless every size comes back within 0.1 mm.
 import { strToU8, zipSync } from 'fflate';
 import { readDxf, segmentDxf, bareSize } from 'lib/pattern-import/adapters/dxf';
-import { packRul } from 'lib/pattern-import/adapters/rul';
+import { packRul, type RulPackOptions } from 'lib/pattern-import/adapters/rul';
 import type { ExportResult } from './formats';
 
 export type DxfRulWriteOptions = {
@@ -15,6 +15,8 @@ export type DxfRulWriteOptions = {
   base?: string;
   /** Grade-rule table name. Default: `stem`. */
   tableName?: string;
+  retainSewingVertices?: boolean;
+  cutStations?: RulPackOptions['cutStations'];
   now?: Date;
 };
 
@@ -55,6 +57,8 @@ export function writeDxfRulArchive(
     base: opts.base,
     name: opts.tableName?.trim() || stem,
     now: opts.now,
+    retainSewingVertices: opts.retainSewingVertices,
+    cutStations: opts.cutStations,
     product: 'grbpwr admin',
     author: 'GRBPWR',
   });

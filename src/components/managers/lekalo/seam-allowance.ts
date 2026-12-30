@@ -342,32 +342,55 @@ export function allowanceCutSpan(
 
 /** Carry a boundary mark out with the cut while retaining its original sewing correspondence. */
 export function moveAllowanceNotch(
-  notch: CadTableNotch, originalCut: readonly ShirtPoint[],
-  sewing: readonly ShirtPoint[], cut: readonly ShirtPoint[],
+  notch: CadTableNotch,
+  originalCut: readonly ShirtPoint[],
+  sewing: readonly ShirtPoint[],
+  cut: readonly ShirtPoint[],
 ): CadTableNotch {
   const net = closestOnPolyline(notch.at, sewing, true);
   const original = closestOnPolyline(notch.at, originalCut, true);
   if (Math.min(net.d, original.d) > 0.75) return notch;
-  const a = sewing[net.seg]!, b = sewing[(net.seg + 1) % sewing.length]!;
+  const target = allowanceCutPoint(net, sewing, cut) ?? closestOnPolyline(notch.at, cut, true).q;
+  const direction = minus(notch.seg[1], notch.seg[0]);
+  return {
+    ...notch,
+    at: target,
+    seamSourceAt: notch.seamSourceAt ?? notch.at,
+    seg: [target, advance(target, direction, 1)],
+  };
+}
+
+/** First outward intersection. A graded notch must not fall back to another edge. */
+export function allowanceCutPoint(
+  net: { seg: number; q: ShirtPoint },
+  sewing: readonly ShirtPoint[],
+  cut: readonly ShirtPoint[],
+) {
+  const a = sewing[net.seg]!,
+    b = sewing[(net.seg + 1) % sewing.length]!;
   const vector = minus(b, a);
   const hand = Math.sign(signedArea(sewing));
   const outward = { x: hand * vector.y, y: -hand * vector.x };
-  let target = closestOnPolyline(notch.at, cut, true).q;
+  return firstAllowanceHit(net.q, outward, cut);
+}
+
+export function firstAllowanceHit(
+  origin: ShirtPoint,
+  outward: ShirtPoint,
+  cut: readonly ShirtPoint[],
+) {
+  let target: ShirtPoint | undefined;
   let gap = Infinity;
   for (const [i, start] of cut.entries()) {
     const delta = minus(cut[(i + 1) % cut.length]!, start);
     const determinant = cross(outward, delta);
     if (Math.abs(determinant) < 1e-8) continue;
-    const relative = minus(start, net.q);
+    const relative = minus(start, origin);
     const t = cross(relative, delta) / determinant;
     const s = cross(relative, outward) / determinant;
     if (t < -1e-7 || s < -1e-7 || s > 1 + 1e-7 || t >= gap) continue;
     gap = t;
     target = advance(start, delta, Math.max(0, Math.min(1, s)));
   }
-  const direction = minus(notch.seg[1], notch.seg[0]);
-  return {
-    ...notch, at: target, seamSourceAt: notch.seamSourceAt ?? notch.at,
-    seg: [target, advance(target, direction, 1)],
-  };
+  return target;
 }

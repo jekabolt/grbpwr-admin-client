@@ -77,7 +77,7 @@ export function CadTablePieceFeatureMarks({
         notch,
         anchor,
         strokeLength: group?.strokeLength ?? Math.hypot(b.x - a.x, b.y - a.y),
-        paths: cadTableNotchSegments(notch.seg, notchAllowance, showNotchAllowance, anchor),
+        paths: cadTableNotchSegments(notch.seg, notchAllowance, showNotchAllowance, anchor, notch),
       };
     });
   }, [notches, notchAllowance, showNotchAllowance]);

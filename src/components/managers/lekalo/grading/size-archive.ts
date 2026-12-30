@@ -215,11 +215,7 @@ export async function restoreSizeRange(
     applyShirtCustomSeams(f, seams);
     entries.push([shirtSeamStorageKey(f), seams]);
   }
-  if (tracked.size)
-    entries.push([
-      sizeRangeKey(base),
-      Object.fromEntries([...tracked].filter(([, row]) => row.independent)),
-    ]);
+  if (tracked.size) entries.push([sizeRangeKey(base), Object.fromEntries(tracked)]);
   if (new Set(entries.map(([key]) => key)).size !== entries.length || !entries.length)
     throw Error('Duplicate or empty size range.');
   return entries;

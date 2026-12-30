@@ -48,4 +48,11 @@ it.skipIf(!original)('anchors a moved notch to the visible sewing glyph when the
     point: { x: 100, y: 65 },
     sourcePoint: { x: 100, y: 65 },
   });
+  const visible = () => shirtCanvasNotches({ ...fixture, pieceFeatures }).get(notch.markId!)!.point;
+  notch.seamSourceAt = { x: 100, y: 67 };
+  expect(visible()).toEqual({ x: 100, y: 65 });
+  notch.reviewedStation = true;
+  expect(visible()).toEqual({ x: 100, y: 67 });
+  notch.seamSourceAt = { x: 99, y: 67 };
+  expect(visible()).toEqual({ x: 100, y: 65 });
 });

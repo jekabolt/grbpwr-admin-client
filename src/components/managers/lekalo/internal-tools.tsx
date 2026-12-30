@@ -653,7 +653,7 @@ export function InternalTools({
               {current && ref && (
                 <>
                   <span className='text-labelColor'>
-                    {current.reference.kind === 'mark'
+                    {current.reference.kind !== 'boundary'
                       ? 'Internal line'
                       : current.reference.role === 'sewing-boundary'
                         ? 'Stitch line'

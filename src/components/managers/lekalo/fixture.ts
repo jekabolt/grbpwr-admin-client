@@ -32,10 +32,43 @@ import type { ElasticPaths } from './elastic';
 import type { ProjectedDart } from './darts';
 import type { PatternMark } from './pattern-marks';
 import type { AllowanceProfile } from './seam-allowance';
+import type { GradeSheet } from './grading/document';
+import type { WorkspacePatternGeometry } from './workspace-pieces';
 
 export const SHIRT_SCOPE = 'TECH_CARD_BOM_PURPOSE_MAIN';
 
 export type ShirtPoint = Readonly<{ x: number; y: number }>;
+
+export type GradeArtwork = {
+  features?: CadTablePieceFeatures;
+  sewing?: readonly ShirtPoint[];
+  darts?: readonly ProjectedDart[];
+  hardware?: readonly import('./grading/hardware').HardwareGlyph[];
+  fastenerMarks?: ReadonlySet<object>;
+};
+
+function nativeFeatures(
+  native: DxfPieceCandidate['dxf'],
+  sewing?: readonly ShirtPoint[],
+  grainDirected?: boolean,
+): CadTablePieceFeatures {
+  const { features } = native;
+  return {
+    pieceLabel: native.savedDisplayName ?? native.identity,
+    materialLabel: null,
+    quantity: native.quantity ?? native.instances ?? 1,
+    grain: features.find((feature) => feature.kind === 'grain') ?? null,
+    grainDirected,
+    fold: features.find((feature) => feature.kind === 'fold') ?? null,
+    internal: features
+      .filter((feature) => feature.kind === 'internal')
+      .filter((feature) => !(feature.closed && sewing && sameSewingOutline(feature.pts, sewing))),
+    notches: features.filter((feature) => feature.kind === 'notch'),
+    drills: features.filter((feature) => feature.kind === 'drill'),
+    pointMarks: native.pointMarks,
+    textMarks: native.textMarks,
+  };
+}
 type Triple = readonly [number, number, number];
 
 export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>> &
@@ -44,6 +77,13 @@ export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>>
     panelLayout?: PanelLayout;
     /** Unedited pattern whose guides were expanded with the same grading rules. */
     gradeSource?: ShirtFixture;
+    importedGrading?: ReadonlyMap<string, GradeSheet>;
+    /** Source table only. Rebuilt on opening the project's original DXF and RUL. */
+    importedRuleTable?: import('lib/pattern-import/adapters/rul').RulTable;
+    gradeSeamMatches?: readonly import('./grading/seam-registration').SeamMatch[];
+    gradingOrigin?: Readonly<{ base: string; geometry: WorkspacePatternGeometry }>;
+    /** Derived from the opened source, never accepted from an archive. */
+    gradingOriginKey?: string;
     chestGradeSource?: ShirtFixture;
     chestGradeFixtures?: ReadonlyMap<string, ShirtFixture>;
     patternSlots?: ReadonlyMap<string, PatternSlotKey>;
@@ -178,7 +218,7 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
     { id: 'local-lekalo-shirt', name: fileName ?? 'allsizes-l-m-s-xl-xs.dxf', bytes },
     { sagittaMm: 0.05, keepFills: true },
   );
-  const segmentation = segmentDxf(source);
+  const segmentation = segmentDxf(source, { retainNotchDirection: true });
   const sourceSizeTokens = segmentation.sizes.map(({ token }) => token);
   const ungradedIdentities = new Set(
     segmentation.pieces.filter(({ cut, uni }) => !!cut && uni).map(({ identity }) => identity),
@@ -212,6 +252,7 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
     gradeDimensions.set(identity, sizes);
   }
   const authoredPieces = new Map<string, DxfPieceCandidate['dxf']>();
+  const gradeArtwork = new Map<string, Map<string, GradeArtwork>>();
   const gradedFusingSources = new Map<string, Map<string, InterfacingSource>>();
   for (const { candidates } of dxfFastPath(source, segmentation).families) {
     for (const candidate of candidates as DxfPieceCandidate[]) {
@@ -220,8 +261,16 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
       const sizes =
         gradedFusingSources.get(native.identity) ?? new Map<string, InterfacingSource>();
       const block = segmentation.pieces.find(({ block }) => block === native.block);
+      const sewing =
+        native.features.find((feature) => feature.kind === 'seam')?.pts ?? block?.seam?.pts;
+      const marks = gradeArtwork.get(native.identity) ?? new Map<string, GradeArtwork>();
+      marks.set(native.size || 'Sample', {
+        sewing,
+        features: nativeFeatures(native, sewing, block?.grain?.directed),
+      });
+      gradeArtwork.set(native.identity, marks);
       sizes.set(native.size || 'Sample', {
-        sewing: native.features.find((feature) => feature.kind === 'seam')?.pts ?? block?.seam?.pts,
+        sewing,
         internals: native.features.flatMap((feature) =>
           feature.kind === 'internal'
             ? [{ layer: feature.label || 'Internal', closed: feature.closed, points: feature.pts }]
@@ -249,6 +298,7 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
     gradeContours,
     authoredPieces,
     gradedFusingSources,
+    gradeArtwork,
     notchPoints,
   };
 }
@@ -511,21 +561,8 @@ export function shirtFixtureFromCatalog(
           ? { cutPathId, sewingPathId, cut: block.cut.pts, sewing: sewing }
           : undefined;
       pieceFeatures.set(pieceKey, {
+        ...nativeFeatures(native, sewing, block.grain?.directed),
         pieceLabel: native.savedDisplayName ?? piece.pieceId,
-        materialLabel: null,
-        quantity: native.quantity ?? native.instances ?? 1,
-        grain: features.find((feature) => feature.kind === 'grain') ?? null,
-        grainDirected: block.grain?.directed,
-        fold: features.find((feature) => feature.kind === 'fold') ?? null,
-        internal: features
-          .filter((feature) => feature.kind === 'internal')
-          .filter(
-            (feature) => !(feature.closed && sewing && sameSewingOutline(feature.pts, sewing)),
-          ),
-        notches: features.filter((feature) => feature.kind === 'notch'),
-        drills: features.filter((feature) => feature.kind === 'drill'),
-        pointMarks: native.pointMarks,
-        textMarks: native.textMarks,
         seamAllowance,
       });
       if (!sewing || sewing.length < 3) return piece;
@@ -571,10 +608,15 @@ export function shirtFixtureFromCatalog(
     gradeDimensions,
     gradeContours,
     gradedFusingSources,
+    ...(catalog.gradeArtwork?.size ? { gradeArtwork: catalog.gradeArtwork } : {}),
   };
 }
 
-export function shirtWorkspaceIdentity(fixture: ShirtFixture) {
+export type ShirtWorkspaceRef = Pick<ShirtFixture, 'sha256' | 'archiveId' | 'canonicalShirt'> & {
+  projection: Pick<ShirtFixture['projection'], 'sizeToken'>;
+};
+
+export function shirtWorkspaceIdentity(fixture: ShirtWorkspaceRef) {
   if (fixture.archiveId)
     return fixture.sha256 + ':' + fixture.archiveId + ':' + fixture.projection.sizeToken;
   return fixture.canonicalShirt

@@ -20,13 +20,18 @@ import type { ShirtDxfSource, ShirtProjectState } from './export-project';
 import { activeColorway } from './colorways';
 import { markLabel, markPath } from './pattern-marks';
 import { drawWaistbandLogo, logoWaistbands } from './waistband-logo';
+import { exchangeArtwork, exchangeFeatures, reviewedNotchWarnings } from './grading/exchange-art';
+import type { WorkspacePatternGeometry } from './workspace-pieces';
 
 function writeButtonNotes(fixture: ShirtFixture) {
   const notes = new Map<string, { at: ShirtPoint; text: string }[]>();
   const recorded = new Set<string>();
   for (const { id, a, diameterMm, finish } of fixture.authoredFasteners ?? []) {
     const details = buttonFinishDetails(finish);
-    if (finish?.underbutton) details.push(underbuttonLabel(finish.underbutton) + ' · ' + finish.underbutton.diameterMm + ' mm');
+    if (finish?.underbutton)
+      details.push(
+        underbuttonLabel(finish.underbutton) + ' · ' + finish.underbutton.diameterMm + ' mm',
+      );
     if (!details.length) continue;
     const kind = buttonCatalog.find(([value]) => value === finish?.button)?.[1];
     const text = [kind, ...details].filter(Boolean).join(' / ');
@@ -69,14 +74,25 @@ export function shirtPatternWriteJob(
       const key = patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey);
       const features = fixture.pieceFeatures.get(key);
       const allowanceMm = fixture.authoredAllowances?.get(piece.pieceId);
-      const hasAuthoredCut = Boolean(fixture.authoredAllowances?.has(piece.pieceId) || fixture.authoredFinishes?.has(piece.pieceId));
-      const finishCut = fixture.authoredDartCuts?.get(piece.pieceId) ?? fixture.finishingCuts?.get(piece.pieceId);
-      const baseCut = finishCut ? [...finishCut] :
-        hasAuthoredCut && features?.seamAllowance ? [...features.seamAllowance.cut] : outline;
+      const hasAuthoredCut = Boolean(
+        fixture.authoredAllowances?.has(piece.pieceId) ||
+          fixture.authoredFinishes?.has(piece.pieceId),
+      );
+      const finishCut =
+        fixture.authoredDartCuts?.get(piece.pieceId) ?? fixture.finishingCuts?.get(piece.pieceId);
+      const baseCut = finishCut
+        ? [...finishCut]
+        : hasAuthoredCut && features?.seamAllowance
+          ? [...features.seamAllowance.cut]
+          : outline;
       const construction = zipperFoldConstruction(fixture, piece.pieceId, baseCut);
       const cut = [...construction.outline];
-      const seam = finishCut || construction.outline !== baseCut ? [...(features?.seamAllowance?.sewing ?? nativeSewing ?? outline)] :
-        hasAuthoredCut ? [...(features?.seamAllowance?.sewing ?? nativeSewing ?? outline)] : nativeSewing;
+      const seam =
+        finishCut || construction.outline !== baseCut
+          ? [...(features?.seamAllowance?.sewing ?? nativeSewing ?? outline)]
+          : hasAuthoredCut
+            ? [...(features?.seamAllowance?.sewing ?? nativeSewing ?? outline)]
+            : nativeSewing;
       const logo = logoBands.get(piece.pieceId)?.logo?.text;
       const bounds = bboxOf(cut);
       const textMarks = [...(features?.textMarks ?? []), ...(buttonNotes.get(piece.pieceId) ?? [])];
@@ -101,23 +117,33 @@ export function shirtPatternWriteJob(
               zip.stockMm + ' mm stock',
               zip.settings.tapeMm + ' mm tape',
               zip.settings.article && finishMaterialLabel(zip.settings.article),
-            ].filter(Boolean).join(' / '),
+            ]
+              .filter(Boolean)
+              .join(' / '),
           });
         }
-        return layouts.flatMap(({ lines }) => lines.map(({ lane, vertices }) => ({
-          kind: 'internal' as const,
-          pts: vertices.map(({ at }) => at),
-          origin: 'operator' as const,
-          closed: false,
-          confidence: 1,
-          ranges: [],
-          label: lane === 'tape' ? 'Zipper tape' : lane === 'bartack' ? 'Zipper bartack' : 'Zipper mounting stitches',
-        })));
+        return layouts.flatMap(({ lines }) =>
+          lines.map(({ lane, vertices }) => ({
+            kind: 'internal' as const,
+            pts: vertices.map(({ at }) => at),
+            origin: 'operator' as const,
+            closed: false,
+            confidence: 1,
+            ranges: [],
+            label:
+              lane === 'tape'
+                ? 'Zipper tape'
+                : lane === 'bartack'
+                  ? 'Zipper bartack'
+                  : 'Zipper mounting stitches',
+          })),
+        );
       });
-      if (logo) textMarks.push({
-        at: { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 },
-        text: 'Logo: ' + logo,
-      });
+      if (logo)
+        textMarks.push({
+          at: { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 },
+          text: 'Logo: ' + logo,
+        });
       return {
         identity: piece.pieceId,
         code: piece.pieceId,
@@ -151,10 +177,17 @@ export function shirtPatternWriteJob(
             fold: features?.fold ?? null,
             notches: features?.notches ?? [],
             drills: features?.drills ?? [],
-            internal: [...(features?.internal ?? []), ...zipperMarks,
+            internal: [
+              ...(features?.internal ?? []),
+              ...zipperMarks,
               ...construction.folds.map(({ path }) => ({
-                kind: 'internal' as const, pts: [...path], origin: 'operator' as const,
-                closed: false, confidence: 1, ranges: [], label: 'Zipper fold',
+                kind: 'internal' as const,
+                pts: [...path],
+                origin: 'operator' as const,
+                closed: false,
+                confidence: 1,
+                ranges: [],
+                label: 'Zipper fold',
               })),
             ],
             pointMarks: features?.pointMarks,
@@ -192,9 +225,15 @@ export function makeShirtSlotDxfs(fixture: ShirtFixture, source: ShirtDxfSource)
   if (!fixture.patternSlots?.size) return [];
   const job = shirtPatternWriteJob(fixture, source);
   return Object.values(shirtPatternSlots).flatMap((scope) => {
-    const specs = job.pieces.filter((piece) => (fixture.patternSlots?.get(piece.identity) ?? PURPOSE.main) === scope.scopeKey);
+    const specs = job.pieces.filter(
+      (piece) => (fixture.patternSlots?.get(piece.identity) ?? PURPOSE.main) === scope.scopeKey,
+    );
     if (!specs.length) return [];
-    const result = writeDxfDetailed({ ...job, scope, pieces: specs.map((piece) => scopedSpec(piece, scope)) });
+    const result = writeDxfDetailed({
+      ...job,
+      scope,
+      pieces: specs.map((piece) => scopedSpec(piece, scope)),
+    });
     return [{ name: purposeWord(scope), dxfText: result.dxfText }];
   });
 }
@@ -272,7 +311,8 @@ function shirtCardPatternWriteJob(
   for (const [token, grade] of options.sizeSnapshot?.peers ?? []) {
     const specs = shirtPatternWriteJob(grade, source, options.techCardId).pieces;
     const byId = new Map(specs.map((p) => [p.identity, p]));
-    if (byId.size !== specs.length || specs.some((p) => !currentIdentities.has(p.identity))) return null;
+    if (byId.size !== specs.length || specs.some((p) => !currentIdentities.has(p.identity)))
+      return null;
     peers.set(token, byId);
   }
   let complete = true;
@@ -308,10 +348,12 @@ function shirtCardPatternWriteJob(
     });
     // A block label belongs to the identity across the nest. A raw code in
     // the open size must not erase a name authored on a different size.
-    const displayName = piece.displayName !== piece.identity
-      ? piece.displayName
-      : sourceTokens.map((token) => peers.get(token)?.get(piece.identity)?.displayName)
-          .find((name) => name && name !== piece.identity) ?? piece.displayName;
+    const displayName =
+      piece.displayName !== piece.identity
+        ? piece.displayName
+        : sourceTokens
+            .map((token) => peers.get(token)?.get(piece.identity)?.displayName)
+            .find((name) => name && name !== piece.identity) ?? piece.displayName;
     return { ...piece, displayName, ungraded: false, sizes: pieceSizes };
   });
 
@@ -357,7 +399,13 @@ export async function makeShirtCardPatternDxf(
   if (rul && source.rangeFiles) {
     const { file } = source.rangeFiles;
     job.source.files = [
-      { name: file.name, sha256: await fileSha256Hex(file), bytes: file.size, kind: 'dxf', pages: 1 },
+      {
+        name: file.name,
+        sha256: await fileSha256Hex(file),
+        bytes: file.size,
+        kind: 'dxf',
+        pages: 1,
+      },
       { name: rul.name, sha256: await fileSha256Hex(rul), bytes: rul.size, kind: 'dxf', pages: 0 },
     ];
   }
@@ -379,51 +427,83 @@ export async function makeShirtCardPatternDxf(
   };
 }
 
-export function makeShirtGradedCutsDxf(fixture: ShirtFixture, source: ShirtDxfSource) {
+export function makeShirtGradedCutsDxf(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  preferredOrder: readonly string[] = [],
+) {
+  return makeShirtGradedDxf(fixture, source, preferredOrder);
+}
+
+export function makeShirtGradedDxf(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  preferredOrder: readonly string[],
+  construction?: WorkspacePatternGeometry,
+) {
   const job = shirtPatternWriteJob(fixture, source);
-  const tokens = [...new Set(job.pieces.flatMap(({ identity }) => [
-    ...(fixture.gradeContours.get(identity)?.keys() ?? []),
-  ]))];
+  const present = new Set(
+    job.pieces.flatMap(({ identity, sizes }) => [
+      sizes[0]!.sizeToken,
+      ...(fixture.gradeContours.get(identity)?.keys() ?? []),
+    ]),
+  );
+  const tokens = [...new Set([...preferredOrder.filter((s) => present.has(s)), ...present])];
   if (tokens.length < 2) return undefined;
   const sizes = tokens.map((token, rank) => ({
-    token, name: token, sizeId: rank + 1, sourceLabel: token, rank,
+    token,
+    name: token,
+    sizeId: rank + 1,
+    sourceLabel: token,
+    rank,
   }));
   const graded: WriteJob = {
     ...job,
     pieces: job.pieces.map((piece) => {
       const sample = piece.sizes[0]!;
       const outlines = fixture.gradeContours.get(piece.identity);
+      const artwork = construction && exchangeArtwork(fixture, construction, piece.identity);
+      const hasSeam =
+        !!artwork && (!!sample.seam || [...artwork.values()].some((a) => a.sewing?.length));
       return {
         ...piece,
-        allowance: { ...piece.allowance, meaning: 'cut', allowanceMm: 0 },
+        allowance: hasSeam
+          ? { ...piece.allowance, meaning: 'both' }
+          : { ...piece.allowance, meaning: 'cut', allowanceMm: 0 },
         sizes: sizes.flatMap(({ token, sizeId, rank }) => {
           const cut = token === sample.sizeToken ? sample.cut : outlines?.get(token);
           if (!cut) return [];
-          return [{
-            ...sample,
-            rank,
-            sizeToken: token,
-            sizeId,
-            cut: [...cut],
-            seam: null,
-            grain: null,
-            fold: null,
-            notches: [],
-            drills: [],
-            internal: [],
-            pointMarks: undefined,
-            textMarks: undefined,
-            bbox: bboxOf(cut),
-            areaMm2: Math.abs(areaOf(cut)),
-          }];
+          if (artwork && token === sample.sizeToken) return [{ ...sample, sizeId, rank }];
+          return [
+            {
+              ...sample,
+              rank,
+              sizeToken: token,
+              sizeId,
+              cut: [...cut],
+              ...exchangeFeatures(artwork?.get(token)),
+              bbox: bboxOf(cut),
+              areaMm2: Math.abs(areaOf(cut)),
+            },
+          ];
         }),
       };
     }),
     sizes,
   };
+  const { dxfText, plan } = writeDxfDetailed(graded, {
+    retainCutVertices: true,
+    retainSewingVertices: construction ? true : undefined,
+    retainNotchDirection: construction ? true : undefined,
+  });
   return {
-    blob: new Blob([writeDxfDetailed(graded).dxfText], { type: 'application/dxf' }),
-    fileName: 'lekalo-graded-cut-outlines.dxf',
+    blob: new Blob([dxfText], { type: 'application/dxf' }),
+    pieces: graded.pieces,
+    offsets: plan.offsets,
+    warnings: [...plan.warnings, ...reviewedNotchWarnings(graded.pieces, construction)],
+    construction: !!construction,
+    fileName: construction ? 'lekalo-graded-pattern.dxf' : 'lekalo-graded-cut-outlines.dxf',
+    tokens,
   };
 }
 
@@ -431,7 +511,9 @@ export async function makeShirtPatternImage(
   fixture: ShirtFixture,
   source: ShirtDxfSource,
   format: 'png' | 'jpg',
-  options: Pick<ShirtProjectState, 'artwork' | 'patternMarks' | 'color' | 'colorways'> & { includeArtwork?: boolean } = {},
+  options: Pick<ShirtProjectState, 'artwork' | 'patternMarks' | 'color' | 'colorways'> & {
+    includeArtwork?: boolean;
+  } = {},
 ) {
   const { plan, dxfText } = writeDxfDetailed(shirtPatternWriteJob(fixture, source));
   const fileName = `lekalo-shirt-${fixture.projection.sizeToken}-pattern.${format}`;
@@ -447,7 +529,9 @@ export async function makeShirtPatternImage(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.translate(margin, margin);
   ctx.scale(scale, scale);
-  const logoBands = logoWaistbands(options.includeArtwork === false ? [] : fixture.authoredPatternMarks ?? []);
+  const logoBands = logoWaistbands(
+    options.includeArtwork === false ? [] : fixture.authoredPatternMarks ?? [],
+  );
   const colors = options.colorways && activeColorway(options.colorways)?.design;
   const logoCaptions = new Map<string, { text: string; x: number; top: number }>();
   if (options.artwork?.size || logoBands.size) {
@@ -456,8 +540,13 @@ export async function makeShirtPatternImage(
       const piece = pieces.get(identity);
       const print = options.artwork?.get(identity);
       const band = logoBands.get(identity);
-      if (!piece || !print && !band) continue;
-      const cloth = colors?.pieceColors[identity] ?? band?.fabricColor ?? colors?.color ?? options.color ?? '#e7d9c8';
+      if (!piece || (!print && !band)) continue;
+      const cloth =
+        colors?.pieceColors[identity] ??
+        band?.fabricColor ??
+        colors?.color ??
+        options.color ??
+        '#e7d9c8';
       const image = print ? new Image() : drawWaistbandLogo(piece.boundsMm, band!, cloth);
       if (!image) continue;
       const objectUrl = print && !print.chartUrl ? URL.createObjectURL(print.bytes) : undefined;
@@ -482,9 +571,12 @@ export async function makeShirtPatternImage(
         }
         if (band && !print) {
           const corners = [
-            { x: minX, y: minY }, { x: maxX, y: minY },
-            { x: maxX, y: maxY }, { x: minX, y: maxY },
-          ].map((point) => applyAffine(transform, point))
+            { x: minX, y: minY },
+            { x: maxX, y: minY },
+            { x: maxX, y: maxY },
+            { x: minX, y: maxY },
+          ]
+            .map((point) => applyAffine(transform, point))
             .map(({ x, y }) => model.mapSourceMm(x, y));
           logoCaptions.set(name, {
             text: displayName,

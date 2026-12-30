@@ -8,6 +8,34 @@ import type { AuthoredQuadraticGrid } from '../types';
 
 const grid: AuthoredQuadraticGrid = [0, 0, 3_000_000, 0, 10_000_000, 0];
 
+it('retains the original dart diamond and paired samples on a rotated double-ended dart', () => {
+  const entry = {
+    index: 0,
+    label: 'draft-cad:fish-eye',
+    closed: true,
+    vertices: [0, 0, 3, 5, 0, 10, -3, 5],
+  };
+  expect(parseManifestAuthoredInternal([entry], 1)).toEqual([entry]);
+  const leg = (sign: number) =>
+    [0, 0.2, 0.4, 0.53, 0.75, 1].map((t) => {
+      const offset = sign * 5 * Math.sin(Math.PI * t);
+      return { x: 357.24 + 42 * t + 0.8 * offset, y: -11.567 + 56 * t - 0.6 * offset };
+    });
+  const vertices = authoredInternalVertices([...leg(1), ...leg(-1).slice(1, -1).reverse()]);
+  const sampled = { ...entry, vertices };
+  expect(parseManifestAuthoredInternal([sampled], 1)).toEqual([sampled]);
+  for (const invalid of [
+    { ...sampled, closed: false },
+    { ...sampled, label: 'draft-cad:dart' },
+    { ...sampled, vertices: vertices.slice(0, 6) },
+    { ...sampled, vertices: vertices.slice(0, -2) },
+    { ...sampled, vertices: vertices.with(3, vertices[3] + 1000) },
+    { ...sampled, vertices: vertices.map(() => 0) },
+    { ...sampled, vertices: vertices.with(2, NaN) },
+  ])
+    expect(parseManifestAuthoredInternal([invalid], 1)).toBeNull();
+});
+
 describe('the fixed-grid French curve contract', () => {
   it('samples the actual quadratic midpoint even when start, control and end are collinear', () => {
     expect(sampleAuthoredQuadratic(grid)).toEqual([

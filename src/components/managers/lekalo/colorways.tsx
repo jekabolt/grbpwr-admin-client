@@ -35,6 +35,7 @@ export function ShirtColorwayMenu({
   sizes,
   onSizeChange,
   sizeDisabled,
+  localCuts,
   grades,
   onChange,
   disabled,
@@ -44,6 +45,7 @@ export function ShirtColorwayMenu({
   sizes: readonly string[];
   onSizeChange: (size: string) => void;
   sizeDisabled: boolean;
+  localCuts?: readonly string[];
   grades?: {
     options: readonly { size: string; color: string }[];
     shown: readonly string[];
@@ -82,11 +84,17 @@ export function ShirtColorwayMenu({
           </Text>
           <Text component='span' size='micro' className='shrink-0 whitespace-nowrap'>
             · Size {size}
+            {localCuts?.length ? ' · LOCAL CUT' : ''}
           </Text>
         </>
       }
     >
       <div className='w-56 space-y-2'>
+        {!!localCuts?.length && (
+          <Text component='p' size='micro' role='status'>
+            Size {size} uses the local cut for {localCuts.join(', ')}. The grading table keeps its own outline.
+          </Text>
+        )}
         {sizes.length > 1 && (
           <Select
             name='project-size'

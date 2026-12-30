@@ -44,7 +44,9 @@ export function foldedSpan(
   const cutA = path(short.cutStations),
     cutB = path(long.cutStations);
   const project = (p: Point) => nearest(p, b);
-  const candidates = marks.map(project).filter((h) => h.arcMm > 0 && h.arcMm < b.length);
+  const candidates = marks
+    .map((mark) => ({ ...project(mark), mark }))
+    .filter((h) => h.arcMm > 0 && h.arcMm < b.length);
   const heads = turns.flatMap(({ fold, path: points }) => {
     if (!fold.preFold || !fold.beforeSewing || fold.angle !== 180 || points.length < 2) return [];
     const ends = [project(points[0]!), project(points.at(-1)!)];
@@ -61,6 +63,7 @@ export function foldedSpan(
   const returns: {
     lo: number;
     hi: number;
+    marks: readonly Point[];
     outer: readonly Point[];
     inner: readonly Point[];
     outerAtEnd: boolean;
@@ -90,6 +93,8 @@ export function foldedSpan(
     returns.push({
       lo,
       hi,
+      marks:
+        start.arcMm === lo ? [start.mark, turn.mark, end.mark] : [end.mark, turn.mark, start.mark],
       outer: outer.guide,
       inner: inner.guide,
       outerAtEnd: start.arcMm === hi,
@@ -110,6 +115,11 @@ export function foldedSpan(
     from: Point;
     to: Point;
     catchPoint: Point;
+    // Keep material distances in sewing order, even when the display run is reversed.
+    catchMm: number;
+    startMm: number;
+    endMm: number;
+    marks: readonly Point[];
   }[] = [];
   let begin = 0,
     from = 0,
@@ -144,6 +154,10 @@ export function foldedSpan(
         from: fold.outerAtEnd ? last.b.cut : other.cut,
         to: fold.outerAtEnd ? other.cut : last.b.cut,
         catchPoint: last.a.sewing,
+        catchMm: last.a.arcMm,
+        startMm: fold.lo,
+        endMm: fold.hi,
+        marks: fold.marks,
       });
     }
     begin = hi;

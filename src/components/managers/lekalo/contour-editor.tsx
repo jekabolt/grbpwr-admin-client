@@ -1,3 +1,4 @@
+import { stitchCorner } from './grading/contour-ruler';
 import { prepareWalk } from './desk-align';
 import { seamWalkContact } from './seam-walk';
 import { AtDrawing } from './canvas-input';
@@ -52,7 +53,12 @@ import { footOnSegment } from 'lib/pattern-import/semantics/geom';
 import { polylineLength } from 'lib/fusing-dxf/edge-runs';
 import { DraftShape } from './contour-draft';
 import { ContourAllowance } from './contour-allowance';
+import { EdgeAllowance, type EdgePreview } from './grading/edge-allowance';
 import type { ContourOperation } from './contour-session';
+import type { ContourRuler, RulerReading } from './grading/contour-ruler';
+import { moveMeasuredNotch } from './grading/measured-notch';
+import { rulerNotchIssue, rulerReference } from './grading/ruler-notch';
+import { gradeLocation } from './grading/contour-resume';
 import { ContourDesk, type Entry, type DeskBinding } from './contour-desk';
 import { seamLabel, namedSeam, seamBrief, PairPreview, PairTable } from './contour-pair';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
@@ -140,6 +146,8 @@ type Tab = 'move' | 'zone' | 'length' | 'curve' | 'along';
 type Panel =
   | 'delete'
   | 'actions'
+  | 'boundary'
+  | 'edge-allowance'
   | 'allowance'
   | 'linked'
   | 'pick'
@@ -168,6 +176,16 @@ type Props = {
   projectName: string;
   pieces: { id: string; label: string }[];
   onPiece: (id: string) => void;
+  initialVertex?: string;
+  initialLine?: ContourRuler;
+  pairedLine?: ContourRuler;
+  origin?: import('./contour-session').GradeOrigin;
+  originName?: string;
+  onGradeRuler?: (origin: import('./contour-session').GradeOrigin) => void;
+  resumeGrade?: (link: import('./contour-session').GradeOrigin, raw: string) => void;
+  gradeSize?: string;
+  gradeLabels?: ReadonlyMap<string, string>;
+  onGradePoint?: (vertex: string, reading?: RulerReading) => void;
   onFit: () => void;
   onExit: () => void;
   undo?: () => void;
@@ -213,6 +231,13 @@ function local(client: Point, matrix: DOMMatrix) {
 }
 export function ShirtPieceHandles(props: Props) {
   const root = useMemo(() => props.begin(), [props.fixture]);
+  const originName = useMemo(
+    () =>
+      props.origin?.view.ruler
+        ? gradeLocation({ root, source: props.fixture }, props.origin)?.name
+        : undefined,
+    [props.origin, props.fixture, root],
+  );
   if (!props.canvas) return null;
   return (
     <ContourDesk
@@ -221,6 +246,9 @@ export function ShirtPieceHandles(props: Props) {
       grades={props.grades}
       poms={props.poms}
       first={props.displayed.pieceId}
+      origin={props.origin}
+      returnToPiece={props.onPiece}
+      resumeGrade={props.resumeGrade}
       root={root}
       canvas={props.canvas}
       unit={props.unit}
@@ -235,9 +263,20 @@ export function ShirtPieceHandles(props: Props) {
         const authored = geometry.pieces.find((p) => p.id === active);
         return (
           <ContourEditor
-            key={active}
+            key={JSON.stringify([active, props.initialVertex])}
             {...props}
+            originName={originName}
+            pairedLine={binding.ruler?.line}
             {...(session ? props.resolve(active, plan) : {})}
+            initialVertex={props.origin?.pieceId === active ? props.origin.vertex : undefined}
+            initialLine={
+              !session && props.origin?.pieceId === active ? props.initialLine : undefined
+            }
+            gradeLabels={
+              active === (props.origin?.pieceId ?? props.displayed.pieceId)
+                ? props.gradeLabels
+                : undefined
+            }
             desk={session ? binding : undefined}
             openDesk={binding.join}
             openLines={binding.openLines}
@@ -305,6 +344,15 @@ function ContourEditor({
   projectName,
   pieces,
   onPiece,
+  initialVertex,
+  pairedLine,
+  initialLine,
+  origin: gradeOrigin,
+  originName,
+  onGradeRuler,
+  gradeSize,
+  gradeLabels,
+  onGradePoint,
   onFit,
   onExit,
   undo,
@@ -346,7 +394,11 @@ function ContourEditor({
   const [preserve, setPreserve] = useState(true);
   const [limitText, setLimitText] = useState('0.25');
 
-  const [cutId, setCutId] = useState<string>();
+  const [edgePreview, setEdgePreview] = useState<EdgePreview>();
+  const [cutId, setCutId] = useState<string | undefined>(
+    initialVertex ? cutDisplayed.pieceId : undefined,
+  );
+
   const net =
     fixture.authoredAllowances?.has(cutDisplayed.pieceId) ||
     fixture.authoredFinishes?.has(cutDisplayed.pieceId);
@@ -382,6 +434,18 @@ function ContourEditor({
   const deskState = useContext(DeskState)!;
   const surface = useContext(Surface);
   const [selection, setSelection] = useState<Selection>(() => {
+    if (!enterEdge && initialLine && !stitch)
+      return {
+        ids: initialLine.ids,
+        edge: {
+          startId: initialLine.start.vertex,
+          endId: initialLine.end.vertex,
+          index: indexOf(initialLine.start.vertex),
+          ratio: 0,
+        },
+      };
+    if (!enterEdge && !stitch && initialVertex && indexOf(initialVertex) >= 0)
+      return { ids: [initialVertex] };
     if (!enterEdge) {
       const saved = selections.get(id);
       if (!saved || saved.selection.ids.some((key) => indexOf(key) < 0)) return empty;
@@ -456,9 +520,9 @@ function ContourEditor({
   const [direction, setDirection] = useState<Direction | undefined>(() =>
     selection.ids.length ? (selection.edge || selection.chain ? 'Outside' : 'Down') : undefined,
   );
-  const [fromEnd, setFromEnd] = useState(false);
-  const [sewing, setSewing] = useState(false);
-  const [arcText, setArcText] = useState('');
+  const [fromEnd, setFromEnd] = useState(initialLine?.fromEnd ?? false);
+  const [sewing, setSewing] = useState(initialLine?.reading.stitching ?? false);
+  const [arcText, setArcText] = useState(initialLine ? String(initialLine.reading.mm) : '');
   const [lengthDelta, setLengthDelta] = useState(false);
   const [raw, setRaw] = useState(false);
   const [single, setSingle] = useState(false);
@@ -466,7 +530,31 @@ function ContourEditor({
   const [smooth, setSmooth] = useState<ReadonlySet<string>>(new Set());
   const [locked, setLocked] = useState(false);
   const [hover, setHover] = useState<Edge>();
-  const [tab, setTab] = useState<Tab>('move');
+  const [tab, setTab] = useState<Tab>(initialLine ? 'along' : 'move');
+  const draftLine = desk?.ruler?.line;
+  const namedLine = pairedLine ?? initialLine;
+  const pairedCorner = useMemo(
+    () =>
+      !net && inner && namedLine && initialVertex && gradeOrigin?.view.ruler
+        ? stitchCorner(
+            namedLine,
+            initialVertex,
+            inner.contours[0].vertices,
+            cutDisplayed.contours[0].vertices,
+          )
+        : undefined,
+    [net, inner, namedLine, initialVertex, gradeOrigin, cutDisplayed],
+  );
+  const measuredLine =
+    tab !== 'along'
+      ? undefined
+      : initialLine?.ids === selection.ids
+        ? initialLine
+        : draftLine?.ids === selection.ids
+          ? draftLine
+          : undefined;
+  const revising = measuredLine && measuredLine === draftLine ? desk?.ruler?.id : undefined;
+  const corner = measuredLine && (fromEnd ? measuredLine.end : measuredLine.start);
   const [reviewKey, setReviewKey] = useState<string>();
   const tableExit = useRef<(() => void) | undefined>(undefined);
   const [panel, setPanel] = useState<Panel>();
@@ -497,6 +585,27 @@ function ContourEditor({
   const [choices, setChoices] = useState<Hit[]>([]);
   const [reach, setReach] = useState<Reach>({ before: 0, after: 0 });
   const group = useRef<SVGGElement>(null);
+  const [edgeDock, setEdgeDock] = useState({ right: false, top: false });
+  // Place the numeric keypad opposite the real edge, also on a rotated iPad.
+  useLayoutEffect(() => {
+    if (panel !== 'edge-allowance' || !namedLine || !canvas) return;
+    const place = () => {
+      const m = group.current?.getScreenCTM();
+      const points = namedLine.stitch?.pts;
+      if (!m || !points?.length) return;
+      const box = canvas.getBoundingClientRect();
+      const mapped = points.map((p) => new DOMPoint(p.x, -p.y).matrixTransform(m));
+      const xs = mapped.map((p) => p.x),
+        ys = mapped.map((p) => p.y);
+      const right = Math.min(...xs) + Math.max(...xs) < box.left + box.right;
+      const top = Math.min(...ys) + Math.max(...ys) > box.top + box.bottom;
+      setEdgeDock((old) => (old.right === right && old.top === top ? old : { right, top }));
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [panel, namedLine, canvas, unit]);
   const dock = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const pressedLine = useRef<SVGPolylineElement | null>(null);
@@ -514,6 +623,9 @@ function ContourEditor({
   };
   const selected = new Set(selection.ids);
   const only = selection.ids.length === 1 ? vertices[first] : undefined;
+  const namedVertex = stitch ? pairedCorner?.vertexId : initialVertex;
+  const boundaryChoice =
+    only && tab === 'move' && pairedCorner && initialVertex && only.vertexId === namedVertex;
   const deletion = useMemo(() => {
     if (panel !== 'delete' || !only) return;
     try {
@@ -579,11 +691,38 @@ function ContourEditor({
       notchCutSpan(fixture, displayed, ends) ?? stations.map((v) => v.pointMm),
       false,
     );
-    return { stations, cut, stitch: stitchingRun(stations, shirtStitchingContour(fixture, id)) };
-  }, [tab, first, last, vertices, fixture, displayed, id, stitch, cutDisplayed]);
+    return {
+      stations,
+      cut,
+      stitch: measuredLine
+        ? measuredLine.stitch
+        : stitchingRun(stations, shirtStitchingContour(fixture, id)),
+    };
+  }, [tab, first, last, vertices, fixture, displayed, id, stitch, cutDisplayed, measuredLine]);
   const arc = sewing ? along?.stitch : along?.cut;
   const location =
     along && arc ? locateOnRun(vertices, along.stations, arc, fromEnd, num(arcText)) : undefined;
+  const previewNotch = () => {
+    if (!measuredLine || !corner || !gradeOrigin || !location?.precise) return;
+    const line = {
+      ...measuredLine,
+      notchAt: location.cut,
+      notchMiss: location.miss,
+      fromEnd,
+      reading: { side: corner.side, mm: num(arcText), stitching: sewing },
+    };
+    if (!revising) return { issue: rulerNotchIssue(fixture, id, line) };
+    if (num(arcText) <= 0) return { issue: 'Enter a positive distance.' };
+    const mark = fixture.authoredPatternMarks?.find((m) => m.id === revising);
+    if (!mark) return { issue: 'Select the notch again.' };
+    try {
+      return { stroke: moveMeasuredNotch(fixture, id, mark, line).stroke };
+    } catch (reason) {
+      return { issue: reason instanceof Error ? reason.message : 'Review the measured position.' };
+    }
+  };
+  const draftNotch = previewNotch();
+  const notchIssue = draftNotch?.issue;
   // Use the physical ends, independent of digitising order.
   const ends = arc?.pts ?? lengthPoints?.map((v) => v.pointMm);
   const endNames =
@@ -822,7 +961,7 @@ function ContourEditor({
       if (next.proposal.repair && !exact?.review) throw new Error('Wait for notch verification.');
       if (desk || keep) stage([{ pieceId: id, proposal: next.proposal }], switchTo);
       else {
-        (plan ?? prepare(next.proposal)).apply();
+        (plan ?? prepare(next.proposal)).apply(initialVertex ? { draft: null } : undefined);
         if (switchTo) onPiece(switchTo);
       }
       if (dock.current?.contains(document.activeElement)) canvas?.focus({ preventScroll: true });
@@ -1049,12 +1188,77 @@ function ContourEditor({
     setSewing(!!stitch || (!!span && !!stitchingRun(span, shirtStitchingContour(fixture, id))));
     setTab('along');
   }
+  function resumeRuler() {
+    if (!draftLine || dirty || (stitch && !pairedCorner)) return;
+    if (stitch) setCutId(id);
+    choose(
+      {
+        ids: draftLine.ids,
+        edge: {
+          startId: draftLine.start.vertex,
+          endId: draftLine.end.vertex,
+          index: cutDisplayed.contours[0].vertices.findIndex(
+            (v) => v.vertexId === draftLine.start.vertex,
+          ),
+          ratio: 0,
+        },
+      },
+      'along',
+    );
+    setFromEnd(draftLine.fromEnd);
+    setSewing(draftLine.reading.stitching);
+    setArcText(String(draftLine.reading.mm));
+    setChoices([]);
+  }
   function placeAlong(notch: boolean) {
-    if (!location || !location.precise) return;
+    if (revising && (!notch || num(arcText) === measuredLine?.reading.mm)) return;
+    if (!location || !location.precise || (notch && notchIssue)) return;
     const { index, ratio, cut } = location;
     guard(() => {
       if (notch) {
-        onNotch(cut);
+        const mm = num(arcText);
+        if (corner && measuredLine && gradeOrigin && onGradeRuler && mm > 0) {
+          // Keep the ruler as view state, not as a second edit. The first
+          // backup is written synchronously, before React updates the origin.
+          const point = gradeLabels?.get(corner.vertex);
+          if (!point || gradeOrigin.pieceId !== id || gradeOrigin.size !== gradeOrigin.projectSize)
+            throw Error('Check the starting corner before adding a notch.');
+          const returnTo = {
+            ...gradeOrigin,
+            point,
+            vertex: corner.vertex,
+            view: { ...gradeOrigin.view, ruler: { side: corner.side, stitching: sewing, mm } },
+          };
+          const reference = rulerReference({
+            ids: measuredLine.ids,
+            fromEnd,
+            reading: returnTo.view.ruler,
+          });
+          stage(
+            [
+              {
+                pieceId: id,
+                operation: revising
+                  ? {
+                      kind: 'revise-notch',
+                      at: cut,
+                      id: revising,
+                      previous: measuredLine.reading.mm,
+                      reference,
+                    }
+                  : {
+                      kind: 'notch',
+                      at: cut,
+                      id: crypto.randomUUID(),
+                      reference,
+                    },
+              },
+            ],
+            undefined,
+            returnTo,
+          );
+          onGradeRuler(returnTo);
+        } else onNotch(cut);
         choose(empty);
         return;
       }
@@ -1770,7 +1974,7 @@ function ContourEditor({
       if (e.key === 'Enter' && tab === 'along' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        placeAlong(false);
+        placeAlong(!!revising);
         return;
       }
       if (e.key === 'Enter' && draft && !(e.target instanceof HTMLButtonElement)) {
@@ -1940,7 +2144,37 @@ function ContourEditor({
     });
     guard(() => setDraft(curveDraft(activeGrip, p)));
   }
-  const dirty = !!(draft || pending || panel === 'allowance');
+  const dirty = !!(draft || pending || panel === 'allowance' || panel === 'edge-allowance');
+  const gradeVertex = stitch
+    ? boundaryChoice && initialVertex
+    : corner?.vertex ?? only?.vertexId ?? (gradeOrigin?.view.ruler && initialVertex);
+  const gradePoint = !desk &&
+    !dirty &&
+    gradeVertex &&
+    gradeLabels?.has(gradeVertex) &&
+    onGradePoint && (
+      <Command
+        label={initialVertex ? 'Return to grading' : 'Grade selected point'}
+        onClick={() => {
+          open();
+          guard(() =>
+            onGradePoint(
+              gradeVertex,
+              corner && location && num(arcText) > 0
+                ? {
+                    side: corner.side,
+                    mm: num(arcText),
+                    stitching: sewing,
+                  }
+                : undefined,
+            ),
+          );
+        }}
+      >
+        <span className='normal-case'>Grading · {gradeSize}</span>
+      </Command>
+    );
+
   const ruler = useDeskRuler({
     scene,
     snapping: deskState.snapping,
@@ -1976,6 +2210,7 @@ function ContourEditor({
     };
   });
   const warning =
+    notchIssue ||
     error ||
     exact?.error ||
     (tab === 'along' &&
@@ -2296,6 +2531,33 @@ function ContourEditor({
   const curveKey = tab === 'curve' ? activeGrip?.vertexId : only?.vertexId;
   const menu = () => {
     switch (panel) {
+      case 'edge-allowance':
+        return (
+          namedLine &&
+          initialVertex && (
+            <EdgeAllowance
+              fixture={fixture}
+              id={id}
+              line={namedLine}
+              right={edgeDock.right}
+              flip={() => setEdgeDock((d) => ({ ...d, right: !d.right }))}
+              touch={touch}
+              preview={setEdgePreview}
+              close={() => open()}
+              keep={(delta) =>
+                guard(() => {
+                  operate({
+                    kind: 'edge-allowance',
+                    start: namedLine.start.vertex,
+                    end: namedLine.end.vertex,
+                    delta,
+                  });
+                  choose({ ids: [namedVertex ?? initialVertex] });
+                })
+              }
+            />
+          )
+        );
       case 'allowance':
         return (
           <ContourAllowance
@@ -3375,6 +3637,22 @@ function ContourEditor({
             cy={-fieldAnchor.y}
           />
         )}
+        {edgePreview && (
+          <g pointerEvents='none' data-allowance-preview=''>
+            <polygon
+              points={coords([...edgePreview.before, ...[...edgePreview.after].reverse()])}
+              fill={stroke}
+              fillOpacity={0.22}
+            />
+            <polyline
+              points={coords(edgePreview.after)}
+              stroke={stroke}
+              strokeWidth={3}
+              fill='none'
+              vectorEffect='non-scaling-stroke'
+            />
+          </g>
+        )}
         <polygon
           data-contour-basis={stitch || (!inner && net) ? 'sewing' : 'cut'}
           data-shirt-edit-contour=''
@@ -4146,6 +4424,13 @@ function ContourEditor({
                 </Command>
               }
             >
+              {gradePoint}
+              {draftLine && !measuredLine && !dirty && (
+                <Command onClick={resumeRuler}>Edit distance</Command>
+              )}
+              {namedLine && initialVertex && !dirty && (
+                <Command onClick={() => open('edge-allowance')}>{namedLine.name} allowance</Command>
+              )}
               {(!surface || (pad !== undefined && !panel && !covered)) && (
                 <Command label='Fit piece' onClick={surface ? () => surface.setView() : onFit}>
                   <EnterFullScreenIcon />
@@ -4253,7 +4538,7 @@ function ContourEditor({
                   }
                   let final = prepare(draft.proposal);
                   for (const adjustment of history) final = final.adjust(adjustment.step);
-                  final.apply();
+                  final.apply(initialVertex ? {} : undefined);
                   clearDraft();
                 }}
                 close={() => setPanel('seams')}

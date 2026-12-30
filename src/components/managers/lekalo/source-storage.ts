@@ -133,6 +133,10 @@ export async function readActivePatternSource(
           : undefined,
       card: 'card' in saved && saved.card ? readStoredCard(saved.card) : undefined,
       rul,
+      gradingBase:
+        'gradingBase' in saved && typeof saved.gradingBase === 'string'
+          ? saved.gradingBase
+          : undefined,
       size: 'size' in saved && typeof saved.size === 'string' ? saved.size : undefined,
       archiveId:
         'archiveId' in saved && typeof saved.archiveId === 'string' ? saved.archiveId : undefined,
@@ -155,4 +159,9 @@ export async function readDraftProjects() {
     store.getAll(IDBKeyRange.bound('draft:', 'draft;')),
   );
   return rows.filter(isShirtDraftProject).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// An untitled desk does not own the active file of another tab.
+export function rememberDraft(project: ShirtDraftProject) {
+  return documentStore('readwrite', (store) => store.put(project, 'draft:' + project.id));
 }

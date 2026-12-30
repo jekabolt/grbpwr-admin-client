@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { GenericPopover, Button, buttonVariants, ChevronDownIcon, Glyph, Text } from 'ui';
@@ -13,12 +13,14 @@ export function CadWorkbenchFittingActionsV1({
   children,
   part = 'all',
   fileAction,
-  fileTitle,
+  fileTitle: fileName,
+  patternSize,
   desktop,
 }: Readonly<{
   part?: 'file' | 'history' | 'all';
-  fileAction?: ReactNode;
+  fileAction?: ReactNode | ((leave: (next: () => void) => void) => ReactNode);
   fileTitle?: string;
+  patternSize?: string;
   desktop?: boolean;
   file: readonly Action[];
   undo?: () => void;
@@ -26,6 +28,12 @@ export function CadWorkbenchFittingActionsV1({
   children?: ReactNode;
 }>) {
   const [open, setOpen] = useState(false);
+  const destination = useRef<() => void>(undefined);
+  function leave(next: () => void) {
+    destination.current = next;
+    setOpen(false);
+  }
+  const fileTitle = fileName && patternSize ? fileName + ' · ' + patternSize : fileName;
   const Container = fileTitle ? 'h1' : 'div';
   return (
     <Container
@@ -40,11 +48,28 @@ export function CadWorkbenchFittingActionsV1({
           className={commands.fileMenu}
           open={open}
           onOpenChange={setOpen}
+          contentProps={{
+            onCloseAutoFocus: (event) => {
+              const next = destination.current;
+              if (!next) return;
+              destination.current = undefined;
+              event.preventDefault();
+              next();
+            },
+          }}
           openElement={
             <>
               {fileTitle ? (
-                <span className='truncate text-micro font-bold tracking-normal normal-case sm:text-control'>
-                  {fileTitle}
+                <span className='flex min-w-0 items-center text-micro font-bold tracking-normal normal-case sm:text-control'>
+                  <span className='truncate'>{fileName}</span>
+                  {patternSize && (
+                    <span
+                      className='max-w-[65%] shrink-0 truncate whitespace-pre'
+                      data-current-pattern-size={patternSize}
+                    >
+                      {' · ' + patternSize}
+                    </span>
+                  )}
                 </span>
               ) : (
                 'File'
@@ -72,7 +97,7 @@ export function CadWorkbenchFittingActionsV1({
                 {fileTitle}
               </Text>
             )}
-            {fileAction}
+            {typeof fileAction === 'function' ? fileAction(leave) : fileAction}
             {file.map(({ label, run, disabled }) => (
               <Button
                 key={label}

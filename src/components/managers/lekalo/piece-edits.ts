@@ -31,6 +31,7 @@ import type { CadTablePieceFeatures } from 'components/managers/lekalo/vendor/co
 import {
   shirtWorkspaceIdentity,
   type ShirtFixture,
+  type ShirtWorkspaceRef,
   type ShirtPoint,
   type ShirtSide,
 } from './fixture';
@@ -58,6 +59,7 @@ export type ShirtPieceEdit = Readonly<{
     edgeLength?: EdgeLengthAdjustment;
     exactVertex?: true;
     offsets?: readonly Offset[];
+    allowanceOnly?: true;
     // Separate material stations. Older cut-based edits retain their original interpolation.
     stitch?: { offsets: readonly Offset[] };
     dx: number;
@@ -67,7 +69,10 @@ export type ShirtPieceEdit = Readonly<{
 }>;
 export type ShirtPieceEdits = Readonly<Record<string, ShirtPieceEdit>>;
 
-type MapPoint = ((point: ShirtPoint) => ShirtPoint) & { sewing?: (p: ShirtPoint) => ShirtPoint };
+type MapPoint = ((point: ShirtPoint) => ShirtPoint) & {
+  sewing?: (p: ShirtPoint) => ShirtPoint;
+  drawing?: (p: ShirtPoint) => ShirtPoint;
+};
 const identityPoint: MapPoint = (point) => point;
 type Piece = ShirtFixture['pieces'][number];
 
@@ -120,12 +125,14 @@ export function mapShirtPiece(
     piece.contours[0].vertices.map(({ vertexId, pointMm }) => [vertexId, pointMm]),
   );
   const steps: MapPoint[] = [scale];
+  const allowanceSteps = new Set<number>();
   for (const {
     vertexId,
     endVertexId,
     anchorStart,
     curveControl,
     offsets,
+    allowanceOnly,
     stitch,
     edgeLength,
     dx,
@@ -141,6 +148,7 @@ export function mapShirtPiece(
         pointMm: currentPoint(pointMm),
       }));
       if (stitch) exact.set(steps.length, stitch.offsets);
+      if (allowanceOnly) allowanceSteps.add(steps.length);
       steps.push(stationDisplacement(boundary, offsets, radius));
       continue;
     }
@@ -178,6 +186,12 @@ export function mapShirtPiece(
     });
   }
   const map: MapPoint = (point) => steps.reduce((current, step) => step(current), point);
+  if (allowanceSteps.size) {
+    // A wider cut moves edge notches, but must not drag a nearby drill,
+    // fold or pocket with the falloff used for a shape correction.
+    const shape = steps.filter((_, i) => !allowanceSteps.has(i));
+    map.drawing = (point) => shape.reduce((current, step) => step(current), point);
+  }
   if (stations && exact.size) {
     const points = stations.map((s) => s.pointMm);
     const indices = new Map(stations.map((s, i) => [s.vertexId, i]));
@@ -236,6 +250,8 @@ export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
       (move) =>
         move &&
         typeof move.vertexId === 'string' &&
+        (move.allowanceOnly === undefined ||
+          (move.allowanceOnly === true && move.stitch?.offsets?.length === 0)) &&
         (move.stitch === undefined ||
           (move.offsets !== undefined &&
             !!move.stitch &&
@@ -359,7 +375,7 @@ export function readShirtPieceEdits(fixture: ShirtFixture): ShirtPieceEdits {
   }
 }
 
-export const shirtPieceStorageKey = (fixture: ShirtFixture) =>
+export const shirtPieceStorageKey = (fixture: ShirtWorkspaceRef) =>
   `lekalo:shirt-pieces:1:${shirtWorkspaceIdentity(fixture)}`;
 
 function mapContour<
@@ -389,10 +405,11 @@ export function mapShirtPieceFeatures(
   map: MapPoint,
   mapInternalPoint?: (point: ShirtPoint, anchor: ShirtPoint) => ShirtPoint,
 ): CadTablePieceFeatures {
+  const drawing = map.drawing ?? map;
   const axes = <T extends { a: ShirtPoint; b: ShirtPoint }>(line: T): T => ({
     ...line,
-    a: map(line.a),
-    b: map(line.b),
+    a: drawing(line.a),
+    b: drawing(line.b),
   });
   const grain = features.grain && axes(features.grain);
   if (grain)
@@ -405,7 +422,9 @@ export function mapShirtPieceFeatures(
     internal: features.internal.map((mark) => {
       const anchor = mark.pts[0] ?? mark.authoredQuadratic?.[0];
       const move =
-        mapInternalPoint && anchor ? (point: ShirtPoint) => mapInternalPoint(point, anchor) : map;
+        mapInternalPoint && anchor
+          ? (point: ShirtPoint) => mapInternalPoint(point, anchor)
+          : drawing;
       return {
         ...mark,
         pts: mark.pts.map(move),
@@ -442,9 +461,9 @@ export function mapShirtPieceFeatures(
         depthMm: length(a, b),
       };
     }),
-    drills: features.drills.map((mark) => ({ ...mark, at: map(mark.at) })),
-    pointMarks: features.pointMarks?.map((mark) => ({ ...mark, at: map(mark.at) })),
-    textMarks: features.textMarks?.map((mark) => ({ ...mark, at: map(mark.at) })),
+    drills: features.drills.map((mark) => ({ ...mark, at: drawing(mark.at) })),
+    pointMarks: features.pointMarks?.map((mark) => ({ ...mark, at: drawing(mark.at) })),
+    textMarks: features.textMarks?.map((mark) => ({ ...mark, at: drawing(mark.at) })),
     seamAllowance: features.seamAllowance && {
       ...features.seamAllowance,
       cut: features.seamAllowance.cut.map(map),
@@ -803,7 +822,7 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         ordered.map(({ pointMm }) => pointMm),
         side.trim,
       ),
-      fitSewingSamples: side.fitSewingSamples?.map(map),
+      fitSewingSamples: side.fitSewingSamples?.map(map.drawing ?? map),
     };
   };
   return {
@@ -829,7 +848,14 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
           ? {
               ...piece,
               contours: piece.contours.map((contour) =>
-                mapContour(contour, contour.role === 'sewing-boundary' ? map.sewing ?? map : map),
+                mapContour(
+                  contour,
+                  contour.role === 'sewing-boundary'
+                    ? map.sewing ?? map
+                    : contour.role === 'cut-boundary'
+                      ? map
+                      : map.drawing ?? map,
+                ),
               ),
             }
           : piece;

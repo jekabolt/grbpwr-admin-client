@@ -1,0 +1,1603 @@
+@media (any-pointer: coarse) {
+  .grade-hardware-side[data-selected='false'] {
+    display: none;
+  }
+}
+@container (width < 49rem) {
+  .grade-hardware-side[data-selected='false'] {
+    display: none;
+  }
+}
+/* Keep the same CAD surface, layout session and history mounted. */
+[data-grade-library] {
+  container-type: inline-size;
+}
+.grade-library-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.grade-library-body[data-detail='true'] > [data-library-list] {
+  display: none;
+}
+@media (any-pointer: fine) and (not (any-pointer: coarse)) {
+  @container (width >= 32rem) {
+    .grade-library-body[data-detail='true'] {
+      grid-template-columns: 43% minmax(0, 1fr);
+    }
+    .grade-library-body[data-detail='true'] > [data-library-list] {
+      display: block;
+      border-right: 1px solid var(--color-hairline);
+    }
+  }
+}
+/* In WebKit removing the studio id may leave :has() styles on the
+   document bar until a repaint. Bind the rails to the workbench state. */
+[data-lekalo-local-shirt][data-station-pair] :is([data-cad-document-bar], [data-cad-studio-rail]),
+[data-lekalo-local-shirt][data-grading-open] :is([data-cad-document-bar], [data-cad-studio-rail]) {
+  display: none;
+}
+/* The kit mounts its review dialogs and drawers on the modal layer. */
+body:has([role='dialog'][data-grade-review]) .grade-studio {
+  z-index: calc(var(--z-modal) - 1);
+}
+.grade-studio {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--color-bgColor);
+  color: var(--color-textColor);
+  display: grid;
+  grid-template-areas: 'header header' 'sheet lens' 'sheet matrix' 'footer footer';
+  grid-template-columns: minmax(0, 1fr) clamp(16.25rem, 30%, 19rem);
+  grid-template-rows: auto minmax(0, 1fr) clamp(17rem, calc(48dvh - 3rem), 26rem) auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.grade-studio > :first-child {
+  grid-area: sheet;
+}
+.grade-header {
+  grid-area: header;
+  position: relative;
+  z-index: 5;
+}
+.grade-footer {
+  grid-area: footer;
+}
+.grade-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  width: min(20rem, 100%);
+  max-height: calc(100dvh - 3rem);
+  height: calc(100dvh - 3rem);
+  border-left: 1px solid var(--color-borderColor);
+  z-index: 5;
+  container-type: inline-size;
+}
+@container (min-width: 46rem) {
+  .grade-link-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 31%, 23rem);
+  }
+  .grade-link-layout > div {
+    max-height: min(14rem, 26dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .grade-link-tree {
+    border-left: 1px solid var(--color-borderColor);
+  }
+}
+.grade-layer-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+/* The graded foreground replaces the ordinary drawing of the active piece.
+   Keep the table mounted so its camera and placements survive mode changes. */
+.grade-studio [data-cad-zero-connect-piece]:has([data-grade-context='active']),
+.grade-studio[data-isolate='piece'] [data-cad-zero-connect-piece],
+.grade-studio[data-isolate='pair'] [data-cad-zero-connect-piece]:has([data-grade-context='other']),
+.grade-studio[data-grid='false'] [data-draft-cad-grid-rulers-v1='grid'] {
+  display: none;
+}
+/* Retain the dimmed source as a reference, but keep the proposed cut legible. */
+.grade-studio [data-cad-zero-connect-piece-foreground]:has(> [data-grade-destination]) {
+  opacity: 1;
+}
+.grade-lens {
+  grid-area: lens;
+  border-left: 1px solid var(--color-borderColor);
+}
+.grade-matrix {
+  grid-area: matrix;
+  border-left: 1px solid var(--color-borderColor);
+}
+.grade-revision-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.grade-pair-vertices {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+.grade-matrix > :first-child,
+.grade-lens > :first-child {
+  flex-shrink: 0;
+}
+.grade-scroll {
+  scroll-padding-top: 2rem;
+}
+.grade-studio[data-lens='false'] .grade-matrix,
+.grade-studio[data-rules='false'] .grade-lens {
+  grid-row: 2 / 4;
+}
+.grade-studio[data-lens='false'][data-rules='false'] {
+  grid-template-columns: minmax(0, 1fr) 0;
+}
+.grade-cells {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1.3fr) repeat(2, minmax(4.5rem, 1fr));
+  align-items: center;
+  text-align: center;
+  padding: 2px 6px;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.grade-axis {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.grade-cells[data-grade-break] {
+  border-top: 2px dashed var(--color-labelColor);
+}
+.grade-studio button {
+  min-height: 2rem;
+}
+@media (any-pointer: coarse) {
+  .grade-studio button,
+  .grade-studio input,
+  .grade-studio select {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}
+@media (width < 49rem) {
+  .grade-studio {
+    --grade-tablet: 1;
+  }
+}
+@media (any-pointer: coarse) {
+  .grade-studio {
+    --grade-tablet: 1;
+  }
+}
+.grade-studio {
+  container-name: grading;
+}
+@container style(--grade-tablet: 1) {
+  .grade-walk-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  }
+  .grade-hardware-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    align-items: start;
+  }
+  .grade-hardware-details > div {
+    row-gap: 0.25rem;
+  }
+  .grade-pair-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .grade-pair-rows {
+    display: flex;
+  }
+  .grade-pair-rows > div {
+    flex: none;
+    min-width: 13rem;
+    border-right: 1px solid var(--color-hairline);
+  }
+  .grade-matrix {
+    grid-column: 1 / -1;
+    grid-row: 3 !important;
+    border-left: 0;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  .grade-lens {
+    grid-row: 2 !important;
+  }
+  .grade-scroll {
+    display: flex;
+    scroll-padding: 0 0 0 3.25rem;
+  }
+  .grade-cells {
+    grid-template-columns: minmax(5.5rem, 1fr);
+    flex: 1 0 auto;
+    padding: 0 2px;
+  }
+  .grade-measurements .grade-cells {
+    grid-template-rows: repeat(3, minmax(2.75rem, 1fr));
+  }
+  .grade-axis {
+    grid-template-columns: 3rem;
+    flex: none;
+    left: 0;
+  }
+  .grade-cells[data-grade-break] {
+    border-top: 0;
+    border-left: 2px dashed var(--color-labelColor);
+  }
+  .grade-studio > :first-child {
+    grid-row: 2;
+  }
+}
+@media (any-pointer: coarse) {
+  .grade-studio {
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, min(40%, 12.25rem)) auto;
+  }
+  .grade-studio[data-rules='false'] {
+    grid-template-rows: auto minmax(0, 1fr) 0 auto;
+  }
+  .grade-studio[data-lens='false'] {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+}
+@media (width < 49rem) {
+  .grade-studio {
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, min(40%, 12.25rem)) auto;
+  }
+  .grade-studio[data-rules='false'] {
+    grid-template-rows: auto minmax(0, 1fr) 0 auto;
+  }
+  .grade-studio[data-lens='false'] {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+}
+@media (width < 38rem),
+  (width < 49rem) and (height > 31rem),
+  (width < 49rem) and (not (any-pointer: coarse)) {
+  .grade-studio {
+    grid-template-areas: 'header' 'sheet' 'lens' 'matrix' 'footer';
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows:
+      auto minmax(0, 1fr) var(--grade-walk-height, min(24%, 8.125rem)) min(36%, 12.25rem)
+      auto !important;
+  }
+  .grade-studio[data-lens='false'] {
+    grid-template-rows: auto minmax(0, 1fr) 0 min(40%, 12.25rem) auto !important;
+  }
+  .grade-studio[data-rules='false'] {
+    grid-template-rows: auto minmax(0, 1fr) var(--grade-walk-height, min(30%, 8.125rem)) 0 auto !important;
+  }
+  .grade-studio[data-lens='false'][data-rules='false'] {
+    grid-template-rows: auto minmax(0, 1fr) 0 0 auto !important;
+  }
+  .grade-studio .grade-lens {
+    grid-row: 3 !important;
+    border-left: 0;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  .grade-studio[data-lens='true']:has(
+      [data-walk-reading] :is([role='radiogroup'], [data-ease-reading], button)
+    ) {
+    --grade-walk-height: min(32%, 13.75rem);
+  }
+  .grade-studio .grade-matrix {
+    grid-row: 4 !important;
+  }
+}
+.grade-studio[data-expanded='true'] .grade-cells {
+  grid-template-columns: minmax(5rem, 1.3fr) repeat(4, minmax(4rem, 1fr)) minmax(4.5rem, 1fr);
+}
+@media (not (any-pointer: coarse)) and (width >= 49rem) {
+  .grade-studio[data-expanded='true'] {
+    grid-template-columns: minmax(0, 1fr) clamp(29rem, 55%, 38rem);
+  }
+}
+@container style(--grade-tablet: 1) {
+  .grade-studio[data-expanded='true'] .grade-cells {
+    grid-template-columns: minmax(6rem, 1fr);
+    grid-template-rows: repeat(5, 2.75rem) 1.5rem;
+  }
+  .grade-studio[data-expanded='true'] .grade-axis {
+    grid-template-columns: 4rem;
+  }
+  .grade-studio[data-expanded='true'] .grade-scroll {
+    scroll-padding-left: 4.25rem;
+  }
+}
+@media (any-pointer: coarse) {
+  @media (width >= 49rem) {
+    .grade-studio[data-expanded='true'] {
+      grid-template-rows: auto minmax(0, 1fr) min(51%, 21rem) auto;
+    }
+  }
+}
+@media (width < 38rem),
+  (width < 49rem) and (height > 31rem),
+  (width < 49rem) and (not (any-pointer: coarse)) {
+  .grade-studio[data-expanded='true'] {
+    grid-template-rows: auto minmax(0, 1fr) min(20%, 11rem) min(46%, 21rem) auto !important;
+  }
+  .grade-studio[data-expanded='true'][data-lens='false'] {
+    grid-template-rows: auto minmax(0, 1fr) 0 min(46%, 21rem) auto !important;
+  }
+}
+
+.grade-top,
+.grade-quick {
+  height: 3rem;
+  padding-inline: 0.75rem;
+  gap: 0.25rem;
+}
+.grade-quick {
+  height: 3.875rem;
+}
+.grade-title {
+  position: relative;
+  font-weight: bold;
+  max-width: 22vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Editing an edge keeps the magnifier and the selected corner in view. */
+@media (width >= 44rem) {
+  .grade-studio .grade-header .grade-menu:has([data-edge-edit]) {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    height: auto;
+    max-height: 52dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-left: none;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  .grade-menu:has([data-edge-edit]) .grade-menu-title {
+    justify-content: flex-end;
+    gap: 0.75rem;
+  }
+  .grade-menu:has([data-edge-edit]) .grade-menu-title b {
+    margin-right: auto;
+  }
+  .grade-menu [data-edge-edit] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem 1.5rem;
+    align-items: center;
+    max-width: 62rem;
+    margin-inline: auto;
+  }
+  [data-edge-edit] [data-length-controls] {
+    grid-area: 2 / 1;
+  }
+  [data-edge-edit] [data-measure-result] {
+    grid-area: 2 / 2;
+  }
+  [data-edge-edit] :is(button, input, select),
+  .grade-menu:has([data-edge-edit]) .grade-menu-title button {
+    min-height: 2rem;
+  }
+  [data-edge-edit] [data-length-controls] button {
+    min-width: 2rem;
+  }
+}
+@media (any-pointer: coarse) {
+  [data-edge-edit] :is(button, input, select),
+  .grade-menu:has([data-edge-edit]) .grade-menu-title button {
+    min-height: 2.75rem;
+  }
+  [data-edge-edit] [data-length-controls] button {
+    min-width: 2.75rem;
+  }
+}
+/* On touch screens the controls share the header of the bottom sheet. */
+@media (any-pointer: coarse) and (width >= 44rem) {
+  .grade-studio .grade-edge-rules {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.75rem;
+    padding: 0.25rem 0.75rem 0;
+  }
+  .grade-edge-rules > div:first-child {
+    border-bottom: 0;
+  }
+  .grade-edge-rules > div:nth-child(2) {
+    gap: 1rem;
+  }
+  .grade-edge-rules > div:nth-child(3) {
+    grid-column: 1/-1;
+    grid-row: 2;
+    align-self: stretch;
+  }
+  .grade-edge-rules > button {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .grade-edge-rules table td {
+    padding-block: 0.125rem;
+  }
+  .grade-edge-rules table td:first-child button {
+    min-width: 4rem;
+    text-align: left;
+  }
+}
+@media (width<44rem) {
+  .grade-edge-rules {
+    overflow: auto;
+  }
+  .grade-edge-rules > div:nth-child(3) {
+    min-height: 8rem;
+  }
+}
+.grade-edge-rules :is(button, select, [role='radio']) {
+  min-height: 2rem;
+}
+.grade-edge-rules table :is(td, th) {
+  text-align: right;
+  padding-inline: 0.5rem;
+}
+.grade-edge-rules table :is(td, th):first-child {
+  text-align: left;
+}
+.grade-edge-rules [aria-pressed='true'] {
+  font-weight: 600;
+}
+@media (any-pointer: coarse) {
+  .grade-edge-rules :is(button, select, [role='radio']) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}
+.grade-title > :not(span),
+.grade-title select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.grade-title:focus-within {
+  outline: 1px solid var(--color-highlightColor);
+}
+.grade-divider {
+  color: var(--color-borderColor);
+  margin-left: 0.5rem;
+}
+.grade-swatch {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: none;
+}
+.grade-top button,
+.grade-quick button,
+.grade-row-label,
+.grade-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  padding-inline: 0.5rem;
+}
+.grade-top button[aria-expanded='true'],
+.grade-top button:hover,
+.grade-quick button:hover,
+.grade-actions button:hover,
+.grade-cells:not(.grade-axis):hover {
+  background: var(--color-pageBg);
+}
+.grade-quick .grade-focus,
+.grade-adjacent button {
+  border: 1px solid var(--color-borderColor);
+}
+.grade-quick .grade-adjacent button {
+  border-color: var(--color-hairline);
+}
+.grade-toggles {
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--color-hairline);
+}
+.grade-toggles button {
+  padding-inline: 0.75rem;
+}
+.grade-toggles button[aria-pressed='true'],
+.grade-sizebar button[aria-pressed='true'],
+.grade-adjacent button[aria-pressed='true'] {
+  color: var(--color-highlightColor);
+  background: color-mix(in srgb, var(--color-highlightColor) 6%, transparent);
+  box-shadow: inset 0 -2px var(--color-highlightColor);
+  font-weight: bold;
+}
+.grade-corners {
+  grid-area: sheet;
+  position: relative;
+  pointer-events: none;
+  z-index: 2;
+  min-height: 0;
+  min-width: 0;
+}
+.grade-corners > div {
+  position: absolute;
+  bottom: 0.6rem;
+  pointer-events: auto;
+}
+.grade-zoom {
+  right: 0.6rem;
+}
+.grade-check {
+  left: 0.6rem;
+}
+.grade-zoom button,
+.grade-check button,
+.grade-sizebar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--color-bgColor);
+}
+.grade-corners .grade-sizebar {
+  top: 0.6rem;
+  bottom: auto;
+  left: 0.6rem;
+  max-width: calc(100% - 1.2rem);
+}
+.grade-corners .grade-sizebar button {
+  justify-content: center;
+  min-width: 2rem;
+  padding-inline: 0.25rem;
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-corners .grade-sizebar button {
+    min-width: 2.75rem;
+  }
+}
+.grade-studio[data-rules='true'] .grade-matrix {
+  border-top: 1px solid var(--color-hairline);
+}
+.grade-studio .grade-lens-title,
+.grade-caption {
+  padding-inline: 0.75rem;
+  justify-content: space-between;
+}
+.grade-lens-title select {
+  border: none;
+  background-color: transparent;
+  background-repeat: no-repeat;
+}
+.grade-lens-title b {
+  margin-right: 0.25rem;
+}
+.grade-lens svg[aria-label] {
+  background-color: var(--color-pageBg);
+  background-image: linear-gradient(to right, var(--color-hairline) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-hairline) 1px, transparent 1px);
+  background-size: 3rem 3rem;
+}
+.grade-readout {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem;
+  color: var(--color-labelColor);
+}
+.grade-readout b {
+  color: var(--color-textColor);
+}
+.grade-caption {
+  min-height: 3rem;
+}
+.grade-caption > b {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grade-caption:has(> b) .grade-unit {
+  display: none;
+}
+.grade-scroll {
+  flex: 1;
+}
+.grade-cells {
+  padding: 0;
+  gap: 0;
+  min-height: 2.4375rem;
+}
+.grade-cells.grade-axis {
+  min-height: 1.625rem;
+  background: var(--color-pageBg);
+}
+.grade-studio .grade-cells input[data-grade-axis] {
+  text-align: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+  opacity: 1;
+  font-weight: inherit;
+  box-shadow: none;
+}
+.grade-studio .grade-cells input[data-grade-axis]:disabled {
+  color: var(--color-labelColor);
+}
+.grade-studio .grade-cells input[data-grade-axis]:focus {
+  background: var(--color-bgColor);
+  border-color: var(--color-highlightColor);
+}
+.grade-studio .grade-cells[data-grade-current] {
+  color: var(--color-highlightColor);
+  background: color-mix(in srgb, var(--color-highlightColor) 6%, transparent);
+  font-weight: bold;
+  box-shadow: inset 2px 0 var(--color-highlightColor);
+}
+.grade-row-label {
+  justify-content: flex-start;
+  padding-inline: 0.75rem;
+}
+.grade-size-label {
+  display: grid;
+  min-width: 0;
+  line-height: 1.15;
+  text-align: left;
+  text-transform: none;
+}
+.grade-size-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grade-scroll[data-wide-names] .grade-row-label {
+  padding-inline: 0.375rem;
+}
+@media (not (any-pointer: coarse)) and (width >= 49rem) {
+  .grade-scroll[data-wide-names] .grade-cells {
+    grid-template-columns: minmax(9rem, 1.3fr) repeat(2, minmax(0, 1fr));
+  }
+  .grade-studio[data-expanded='true'] .grade-scroll[data-wide-names] .grade-cells {
+    grid-template-columns: minmax(9rem, 1.3fr) repeat(4, minmax(0, 1fr)) minmax(4.5rem, 1fr);
+  }
+}
+.grade-menu-title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.25rem 0.75rem;
+}
+.grade-menu-title button {
+  display: flex;
+  align-items: center;
+}
+.grade-menu .overflow-x-auto {
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+}
+.grade-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0.75rem;
+}
+.grade-actions button {
+  justify-content: flex-start;
+}
+.grade-stack > span,
+.grade-actions > span {
+  width: 100%;
+  margin-block: 0.75rem 0.25rem;
+  color: var(--color-labelColor);
+}
+.grade-stack button {
+  flex-grow: 1;
+}
+.grade-menu[data-grade-menu='pieces'],
+.grade-menu:has([data-height-cells][data-expanded='true']),
+.grade-menu[data-grade-menu='fusing'] {
+  width: min(48rem, 100%);
+}
+.grade-menu[data-grade-menu='allowance'] {
+  width: min(32rem, 100%);
+  height: auto;
+  border-bottom: 1px solid var(--color-borderColor);
+}
+@container (width < 25rem) {
+  [data-allowance-choices] [role='group'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-allowance-choices] [role='group'] > div {
+    grid-column: 1 / -1;
+  }
+}
+.grade-height-grid,
+.grade-height-expand {
+  display: none;
+}
+@media (any-pointer: fine) and (not (any-pointer: coarse)) and (width >= 49rem) {
+  .grade-height-expand {
+    display: inline-flex;
+  }
+  [data-height-cells][data-expanded='true'] .grade-height-line {
+    display: none;
+  }
+  [data-height-cells][data-expanded='true'] .grade-height-grid {
+    display: block;
+  }
+  .grade-height-grid button {
+    min-width: 3rem;
+    width: 100%;
+  }
+}
+.grade-studio [data-height-axis] [role='radio'] {
+  flex-shrink: 0;
+}
+.grade-matrix:has([data-height-axis]) .grade-caption {
+  flex-shrink: 0;
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-studio [data-height-axis] :is(button, select),
+  .grade-height-line button {
+    min-height: 2.75rem;
+  }
+  .grade-studio[data-rules='true']:has(.grade-matrix [data-height-axis]) {
+    --grade-note: 5rem;
+  }
+}
+.grade-studio [data-draft-cad-grid-rulers-v1='grid'] {
+  opacity: 0.33;
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-studio {
+    grid-template-columns: minmax(0, 1fr) min(30%, 15.625rem);
+  }
+  .grade-top {
+    height: 3.5625rem;
+  }
+  .grade-quick {
+    height: 4.25rem;
+  }
+  .grade-corners {
+    grid-row: 2;
+  }
+  .grade-menu {
+    width: min(20.875rem, 100%);
+    height: calc(100dvh - 3.5625rem);
+  }
+}
+@media (any-pointer: coarse) {
+  [data-fitting='true'] button,
+  [data-measure-review] :is(button, input, select) {
+    min-height: 2.75rem;
+  }
+  .grade-menu[data-grade-menu='allowance'],
+  .grade-menu[data-grade-menu='measurements'] {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    height: auto;
+    max-height: 55dvh;
+    border-top: 1px solid var(--color-borderColor);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@media (any-pointer: coarse) and (width >= 44rem) {
+  [data-allowance-fields]:has(figure) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+  [data-allowance-fields] > figure {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+}
+@media (any-pointer: coarse) and (width >= 44rem) {
+  .grade-menu [data-measure-review] {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 0.375rem 1.25rem;
+    align-items: center;
+  }
+  [data-measure-review] .contents > :is([role='alert'], [role='status']) {
+    grid-column: 1 / -1;
+  }
+  [data-measure-result] {
+    grid-area: 2 / 2;
+  }
+  [data-measure-range]:has([data-measure-rows]) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: 1.25rem;
+  }
+  [data-measure-rows] [role='group'] {
+    max-height: max(6rem, calc(55dvh - 11rem));
+  }
+}
+@media (width <= 680px) {
+  .grade-menu {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100% !important;
+    height: auto;
+    max-height: 68dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--color-borderColor);
+    border-left: none;
+  }
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-caption {
+    min-height: 3.625rem;
+  }
+  .grade-caption:has(> b) .grade-unit {
+    display: inline;
+  }
+  .grade-caption:has(> b) {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+  .grade-caption:has(> b) .grade-unit {
+    justify-self: end;
+  }
+  .grade-caption[data-both]:has(> b) {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .grade-caption > b {
+    max-width: 100%;
+  }
+  .grade-studio .grade-cells[data-grade-current] {
+    box-shadow: inset 0 2px var(--color-highlightColor);
+  }
+  .grade-units,
+  .grade-axis > span:first-child {
+    visibility: hidden;
+    font-size: 0;
+  }
+  .grade-axis > span:first-child {
+    height: 2.75rem;
+  }
+  .grade-scroll .grade-axis {
+    grid-template-columns: 2.5rem;
+  }
+  .grade-cells {
+    grid-template-rows: repeat(3, minmax(2.75rem, 1fr));
+  }
+  .grade-row-label {
+    justify-content: center;
+  }
+}
+@media (width < 49rem) {
+  .grade-studio .grade-lens {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .grade-studio
+    .grade-lens:has([data-walk-reading] :is([role='radiogroup'], [data-ease-reading], button)) {
+    grid-template-columns: min(14rem, 55%) minmax(0, 1fr);
+  }
+  [data-walk-reading]:has([data-ease-reading], button) {
+    padding: 0.25rem 0.5rem;
+    gap: 0.125rem;
+  }
+  .grade-studio .grade-lens-title {
+    padding-inline: 0.375rem;
+  }
+  .grade-lens-title > span,
+  .grade-divider,
+  .grade-mm {
+    display: none;
+  }
+  .grade-lens > svg {
+    grid-area: 1/2/3/3;
+    border-left: 1px solid var(--color-borderColor);
+  }
+  .grade-readout {
+    flex-direction: column;
+    padding: 0.25rem 0.5rem;
+    grid-row: 2;
+  }
+  .grade-quick,
+  .grade-top {
+    padding-inline: 0.375rem;
+    gap: 1px;
+  }
+  .grade-quick button {
+    padding-inline: 0.375rem;
+  }
+}
+@media (width < 52rem) {
+  .grade-quick:has(.grade-adjacent) select[aria-label='Adjust pattern'] {
+    max-width: 6.25rem;
+  }
+  .grade-quick .grade-adjacent button {
+    flex-direction: column;
+    min-width: 3.25rem;
+    gap: 0.125rem;
+    line-height: 1.15;
+  }
+  .grade-quick .grade-toggles button {
+    padding-inline: 0.375rem;
+  }
+}
+.grade-back-icon {
+  display: none;
+}
+@media (width < 49rem) {
+  .grade-title {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    max-width: 5rem;
+  }
+  .grade-title > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .grade-title::after {
+    content: '▾';
+    margin-inline-start: 0.25rem;
+  }
+}
+@media (width < 39rem) {
+  .grade-top {
+    padding-inline: 0.125rem;
+    gap: 0;
+  }
+  .grade-top button {
+    min-width: 2.75rem;
+    padding-inline: 0.25rem;
+  }
+  .grade-top .grade-title {
+    max-width: clamp(2.75rem, calc(100vw - 20rem), 5rem);
+  }
+  .grade-top [aria-label='‹ GRADING'] {
+    order: -1;
+  }
+  .grade-back-icon {
+    display: inline-flex;
+  }
+  .grade-top [aria-pressed='true'] {
+    color: var(--color-highlightColor);
+  }
+  /* Reset stays available inside Stack, even when the shortcut would push More off-screen. */
+  .grade-top button[aria-label='RESET'],
+  .grade-top [aria-label='‹ GRADING'] b,
+  .grade-top button > span:not(.grade-swatch, .grade-back-icon),
+  .grade-toggles svg {
+    display: none;
+  }
+}
+@media (width < 49rem) {
+  .grade-quick {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .grade-adjacent {
+    order: 1;
+    flex: 1;
+  }
+}
+
+.grade-options,
+.grade-presets {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  background: var(--color-pageBg);
+  gap: 1px;
+  padding: 2px;
+}
+.grade-presets {
+  margin: 0.75rem;
+  width: calc(100% - 1.5rem);
+}
+.grade-studio .grade-options button,
+.grade-studio .grade-presets button {
+  flex: 1;
+  padding-inline: 0.25rem;
+  border-color: transparent;
+  justify-content: center;
+}
+.grade-stack-piece button {
+  flex: 1 0 29% !important;
+}
+.grade-options button:not([aria-pressed='true']):not(:hover):not(:focus-visible):not(.bg-textColor),
+.grade-presets button {
+  background-color: var(--color-pageBg);
+  color: var(--color-textColor);
+}
+.grade-layer-list button {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  text-align: left;
+  border-color: transparent;
+  justify-content: flex-start;
+  background: transparent;
+  color: var(--color-labelColor);
+  text-transform: none;
+}
+.grade-layer-list button[data-layer-mode='pick']:enabled {
+  background: var(--color-pageBg);
+  color: var(--color-textColor);
+}
+.grade-layer-list button:hover {
+  border-color: var(--color-borderColor);
+}
+.grade-layer-list button svg {
+  flex: none;
+}
+.grade-legend svg {
+  width: 1rem;
+}
+.grade-studio .grade-caption [role='radio'] {
+  min-height: 2.125rem;
+}
+@media (any-pointer: coarse) {
+  .grade-studio .grade-caption [role='radio'] {
+    min-height: 2.75rem;
+  }
+}
+.grade-studio button:disabled {
+  opacity: 0.48;
+}
+.grade-studio .grade-size-option button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 2.5rem;
+  justify-content: center;
+}
+.grade-studio .grade-size-option button[aria-label].grow {
+  justify-content: flex-start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grade-size-option {
+  border-bottom: 1px solid var(--color-hairline);
+}
+.grade-size-option[data-current='true'] {
+  background: color-mix(in srgb, var(--color-highlightColor) 6%, transparent);
+  color: var(--color-highlightColor);
+}
+.grade-presets.grade-sizes {
+  margin-block: 0.5rem;
+  display: flex;
+}
+.grade-menu[data-grade-menu='move'] [role='radiogroup'],
+.grade-menu[data-grade-menu='point'] [role='radiogroup'] {
+  width: 100%;
+  display: flex;
+  background: var(--color-pageBg);
+  border: 0;
+  padding: 2px;
+}
+.grade-menu [role='radio'] {
+  flex-grow: 1;
+  justify-content: center;
+  min-height: 2.125rem;
+}
+.grade-scope-controls > span,
+.grade-point-controls > span {
+  width: 100%;
+  padding-block: 0.35rem;
+  color: var(--color-labelColor);
+}
+.grade-scope-controls .grade-options button {
+  display: flex;
+  align-items: center;
+}
+.grade-scope-controls,
+.grade-point-controls {
+  gap: 0.6rem;
+  padding: 0.75rem;
+}
+.grade-point-list button {
+  flex-grow: 1;
+}
+.grade-menu-title {
+  min-height: 2.75rem;
+}
+.grade-top,
+.grade-quick,
+.grade-cells,
+.grade-caption,
+.grade-lens-title,
+.grade-readout {
+  font-size: var(--text-textBaseSize);
+}
+.grade-lens svg[aria-label],
+.grade-axis,
+.grade-options,
+.grade-layer-list button[data-layer-mode='pick']:enabled,
+.grade-presets,
+.grade-presets button {
+  background-color: color-mix(in srgb, var(--color-highlightColor) 1%, var(--color-pageBg) 64%);
+}
+.grade-studio .grade-axis {
+  font-size: var(--text-control);
+}
+.grade-studio .grade-cells input[data-grade-axis] {
+  width: 100%;
+  min-width: 0;
+}
+.grade-studio .grade-cells:not(.grade-axis) > div {
+  min-width: 0;
+}
+.grade-studio[data-rules='true']:has(.grade-caption + .grade-scroll + div:not(.sr-only)) {
+  --grade-note: 1.75rem;
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-scroll .grade-cells:not(.grade-axis) {
+    min-width: 5.5rem;
+    flex: 1 0 5.5rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grade-scroll[data-wide-names] .grade-cells:not(.grade-axis) {
+    flex-basis: var(--grade-column-fit, 9.5rem);
+  }
+  .grade-scroll .grade-cells > * {
+    border-top: 1px solid var(--color-hairline);
+  }
+  .grade-scroll .grade-cells[data-grade-current] > *:first-child {
+    border-top-color: transparent;
+  }
+  .grade-quick .grade-adjacent button {
+    padding-inline: 0.325rem;
+  }
+  .grade-menu [role='radio'] {
+    min-height: 2.75rem;
+  }
+  .grade-scroll .grade-axis {
+    background: var(--color-bgColor);
+  }
+  .grade-studio[data-rules='true']:not([data-expanded='true']) {
+    grid-template-rows: auto minmax(0, 1fr) min(42%, calc(12.25rem + var(--grade-note, 0rem))) auto;
+  }
+}
+@media (width < 38rem),
+  (width < 49rem) and (height > 31rem),
+  (width < 49rem) and (not (any-pointer: coarse)) {
+  .grade-studio[data-rules='true']:not([data-expanded='true']) {
+    grid-template-rows:
+      auto minmax(0, 1fr) var(--grade-walk-height, min(24%, 8.125rem)) min(
+        40%,
+        calc(12.25rem + var(--grade-note, 0rem))
+      )
+      auto !important;
+  }
+  .grade-studio[data-lens='false'][data-rules='true']:not([data-expanded='true']) {
+    grid-template-rows: auto minmax(0, 1fr) 0 min(40%, calc(12.25rem + var(--grade-note, 0rem))) auto !important;
+  }
+}
+.grade-edge-summary {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+.grade-edge-summary b {
+  font-size: var(--text-stat);
+}
+.grade-edge-summary .grid button {
+  padding: 0.6rem;
+}
+.grade-studio > .grade-edge-summary {
+  display: none;
+}
+@media (not (any-pointer: coarse)) and (width>=49rem) and (height>=37rem) {
+  .grade-studio:has(> .grade-edge-summary) {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+  .grade-studio:has(> .grade-edge-summary) :is(.grade-matrix, .grade-lens) {
+    grid-row: 2;
+  }
+  .grade-studio > .grade-edge-summary {
+    display: grid;
+    grid-area: matrix;
+    border-left: 1px solid var(--color-borderColor);
+  }
+  .grade-studio:has(> .grade-edge-summary) .grade-adjacent {
+    display: none;
+  }
+}
+/* The grips sit on the grid boundary and never take space from the CAD view. */
+.grade-divider-handle {
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+  min-height: 0;
+}
+.grade-divider-handle[data-cad-resize='vertical'] {
+  grid-area: sheet;
+  justify-self: end;
+  align-self: stretch;
+  width: 1px;
+  left: 1px;
+}
+.grade-divider-handle[data-cad-resize='horizontal'] {
+  display: none;
+  grid-area: matrix;
+  align-self: start;
+  height: 1px;
+}
+.grade-divider-handle[data-cad-resize='horizontal']::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+.grade-divider-handle:focus-visible::after,
+.grade-divider-handle:active::after,
+.grade-divider-handle:hover::after {
+  background: var(--color-highlightColor);
+}
+.grade-divider-handle:active {
+  background: var(--color-highlightColor);
+}
+.grade-reach {
+  min-height: 3.875rem;
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-reach {
+    min-height: 4.25rem;
+  }
+  .grade-reach :is(input, button, select) {
+    min-height: 2.75rem;
+  }
+}
+@media (width >= 49rem) and (not (any-pointer: coarse)) {
+  .grade-studio:is([data-lens='true'], [data-rules='true']) {
+    grid-template-columns: minmax(0, 1fr) var(--grade-side-width, clamp(16.25rem, 30%, 19rem));
+  }
+  .grade-studio:is([data-lens='true'], [data-rules='true'])
+    .grade-menu[data-grade-menu='allowance'] {
+    width: var(--grade-side-width, clamp(16.25rem, 30%, 19rem));
+    height: calc(100dvh - 3rem);
+  }
+  .grade-studio[data-expanded='true'][data-rules='true'] {
+    grid-template-columns: minmax(0, 1fr) var(--grade-side-width, clamp(29rem, 55%, 38rem));
+  }
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-studio[data-lens='false'] .grade-divider-handle[data-cad-resize='vertical'] {
+    display: none;
+  }
+  .grade-divider-handle[data-cad-resize='vertical'] {
+    grid-row: 2;
+  }
+  .grade-divider-handle[data-cad-resize='horizontal'] {
+    display: block;
+    grid-column: 1/-1;
+    grid-row: 3;
+  }
+  .grade-divider-handle[data-cad-resize='horizontal']::before {
+    inset: -22px 0 -7px;
+  }
+  .grade-studio[data-lens='true'] {
+    grid-template-columns: minmax(0, 1fr) var(--grade-side-width, min(30%, 15.625rem));
+  }
+  .grade-studio[data-rules='true']:has(.grade-divider-handle[data-cad-resize='horizontal']) {
+    --grade-default-height: min(42%, calc(12.25rem + var(--grade-note, 0rem)));
+    grid-template-rows: auto minmax(0, 1fr) var(--grade-rules-height, var(--grade-default-height)) auto;
+  }
+  .grade-studio[data-rules='true'][data-expanded='true']:has(
+      .grade-divider-handle[data-cad-resize='horizontal']
+    ) {
+    --grade-default-height: min(51%, 21rem);
+  }
+}
+@media (any-pointer: coarse) and (width >= 44rem) {
+  .grade-studio[data-rules='true']:has(.grade-divider-handle[data-cad-resize='horizontal']):has(
+      .grade-edge-rules
+    ) {
+    --grade-default-height: min(43%, 21.5rem);
+  }
+}
+@media (width < 38rem),
+  (width < 49rem) and (height > 31rem),
+  (width < 49rem) and (not (any-pointer: coarse)) {
+  .grade-divider-handle[data-cad-resize='vertical'] {
+    display: none;
+  }
+  .grade-divider-handle[data-cad-resize='horizontal'] {
+    grid-row: 4;
+  }
+  .grade-studio[data-rules='true']:has(.grade-divider-handle[data-cad-resize='horizontal']) {
+    --grade-strip-height: var(--grade-walk-height, min(24%, 8.125rem));
+    grid-template-rows:
+      auto minmax(0, 1fr) var(--grade-strip-height) var(
+        --grade-rules-height,
+        var(--grade-default-height)
+      )
+      auto !important;
+  }
+  .grade-studio[data-lens='false'][data-rules='true']:has(
+      .grade-divider-handle[data-cad-resize='horizontal']
+    ) {
+    --grade-strip-height: 0px;
+  }
+}
+
+/* Leave the bottom vertices of a fitted piece available for direct touch. */
+@media (width < 39rem) and (height >= 36rem) {
+  .grade-studio > :first-child {
+    margin-bottom: 3rem;
+    height: auto;
+    align-self: stretch;
+  }
+  .grade-studio:has(.grade-sizebar) > :first-child {
+    margin-top: 3.5rem;
+  }
+  .grade-corners > div {
+    bottom: 0.125rem;
+  }
+  .grade-corners .grade-sizebar {
+    top: 0.125rem;
+  }
+}
+@media (any-pointer: coarse) and (height <= 31rem) and (width >= 38rem) {
+  .grade-studio[data-rules='true']:has(.grade-keypad) {
+    grid-template-rows: auto minmax(0, 1fr) 9.5rem auto;
+  }
+  .grade-studio[data-lens='true'] {
+    grid-template-columns: minmax(0, 1fr) var(--grade-side-width, min(36%, 16rem));
+  }
+  .grade-studio[data-rules='true']:has(.grade-divider-handle[data-cad-resize='horizontal']) {
+    grid-template-rows:
+      auto minmax(0, 1fr) min(
+        var(--grade-rules-height, var(--grade-default-height)),
+        calc(100dvh - 13.5rem)
+      )
+      auto;
+  }
+  .grade-studio .grade-keypad {
+    grid-row: 3 !important;
+    display: grid;
+    grid-template-columns: minmax(10rem, 27%) minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .grade-keypad > :first-child {
+    align-content: center;
+    justify-content: center;
+    overflow-y: auto;
+  }
+  .grade-keypad > :first-child > span:first-child {
+    width: 100%;
+    text-align: center;
+  }
+  .grade-keypad > :last-child {
+    margin-top: 0;
+  }
+}
+
+@media (width < 38rem),
+  (width < 45rem) and (height > 31rem),
+  (width < 45rem) and (not (any-pointer: coarse)) {
+  .grade-pair-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grade-pair-tools > div {
+    justify-content: space-between;
+  }
+  .grade-pair-tools select[aria-label='Seam pair'] {
+    min-width: 8rem;
+  }
+  .grade-studio[data-rules='true']:has(.grade-pair-tools) {
+    --grade-note: 4.25rem;
+  }
+}
+
+/* On a phone, keep both lengths and the change together below the slider. */
+@media (width < 32rem) {
+  .grade-studio[data-rules='true']:has([data-grade-walk-panel]) {
+    --grade-note: 3rem;
+  }
+  .grade-walk-details [data-grade-section] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.75rem;
+    padding-block: 0.25rem;
+  }
+  .grade-walk-details [data-grade-section] > div:nth-child(-n + 2) {
+    flex-wrap: wrap;
+  }
+}
+/* Seam Pairs already appears in the Walk toolbar. Keep the centre of
+   a short landscape sheet clear, including the contact at the catch. */
+@media (any-pointer: coarse) and (height <= 31rem) and (width >= 38rem) {
+  /* Two rows of tools leave only half a touch target above the footer.
+     Keep the seam selector flexible and show the result in the strip. */
+  .grade-pair-tools > div {
+    padding-inline: 0.25rem;
+  }
+  .grade-studio:has(.grade-pair-tools) .grade-check,
+  .grade-studio:has([data-grade-walk-panel]) .grade-check {
+    display: none;
+  }
+  .grade-studio:has([data-grade-walk-panel]) .grade-zoom .grade-fit-pair-label {
+    display: none;
+  }
+  .grade-walk-details [data-grade-section] {
+    padding-block: 0.25rem;
+    row-gap: 0.125rem;
+  }
+  .grade-walk-details > div:first-child > div:first-child {
+    padding-block: 0;
+  }
+}
+.grade-desk-tabs {
+  margin-left: auto;
+}
+@media (49rem <= width < 66rem) {
+  .grade-top:has(.grade-desk-tabs) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 3rem;
+    padding-block: 0.25rem;
+  }
+  .grade-desk-tabs {
+    order: 10;
+    flex-basis: 100%;
+    display: flex;
+    justify-content: center;
+    border-top: 1px solid var(--color-hairline);
+  }
+  .grade-studio .grade-header .grade-menu {
+    max-height: calc(100dvh - 7rem);
+  }
+}
+@media (39rem <= width < 49rem) {
+  .grade-top .grade-title {
+    max-width: 20vw;
+  }
+}
+.grade-desk-picker {
+  display: none;
+}
+@media (width < 49rem) {
+  .grade-desk-tabs,
+  .grade-top [aria-label='‹ GRADING'] b,
+  .grade-top .grade-divider {
+    display: none;
+  }
+  .grade-top .grade-back-icon {
+    display: inline-flex;
+  }
+  .grade-top [aria-label='‹ GRADING'] {
+    order: -1;
+  }
+  .grade-desk-picker {
+    display: block;
+    margin-inline: auto;
+    width: 7rem;
+  }
+}
+@media (width < 39rem) {
+  .grade-top:has(.grade-desk-picker) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .grade-desk-picker {
+    order: 10;
+    flex-basis: 100%;
+    border-top: 1px solid var(--color-hairline);
+  }
+  .grade-studio .grade-header .grade-menu {
+    max-height: calc(100dvh - 7rem);
+  }
+}
+.grade-top .grade-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grade-top button[aria-pressed='true'] {
+  color: var(--color-highlightColor);
+}
+@media (width < 74rem) {
+  .grade-stack-label {
+    display: none;
+  }
+}
+@media (39rem <= width < 45rem) {
+  .grade-top:has([aria-label='RESET'])
+    button:is([aria-label^='STACK '], [aria-label='LAYERS'])
+    > span {
+    display: none;
+  }
+}
+@media (29rem <= width < 39rem) {
+  .grade-top button[aria-label='RESET'] {
+    display: inline-flex;
+  }
+}
+
+/* Keep the edited edge accessible above the allowance controls on touch screens. */
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-studio[data-allowance-open] {
+    grid-template-areas: 'header header' 'sheet lens' 'allowance allowance';
+    grid-template-rows: auto minmax(0, 1fr) auto !important;
+  }
+  .grade-studio[data-allowance-open] .grade-header {
+    display: contents;
+  }
+  .grade-studio[data-allowance-open] .grade-top {
+    grid-area: header;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .grade-studio[data-allowance-open] .grade-header .grade-menu {
+    position: relative;
+    inset: auto;
+    grid-area: allowance;
+    width: 100%;
+    max-height: 52dvh;
+    padding-bottom: 0;
+    border-left: none;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  .grade-studio[data-allowance-open]
+    > :is(.grade-matrix, .grade-edge-summary, .grade-footer, [data-cad-resize='horizontal']) {
+    display: none;
+  }
+}
+@media (width < 49rem) {
+  .grade-studio[data-allowance-open] {
+    grid-template-areas: 'header' 'sheet' 'allowance';
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .grade-studio[data-allowance-open] > :is(.grade-lens, .grade-divider-handle) {
+    display: none;
+  }
+}
+@media (width >= 49rem) and (not (any-pointer: coarse)) {
+  .grade-studio[data-allowance-open][data-lens='false'][data-rules='false'] {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+  }
+  .grade-studio[data-allowance-open][data-lens='false'][data-rules='false'] .grade-menu {
+    width: 19rem;
+    height: calc(100dvh - 3rem);
+  }
+}
+
+/* With Rules open on a tablet the cut and stitching perimeters use the
+   space under Lens, leaving the full height of the table for the piece. */
+@media (any-pointer: coarse) and (width >= 49rem) {
+  .grade-studio[data-allowance-open][data-rules='true']:has(> .grade-measurements) {
+    grid-template-areas: 'header header' 'sheet lens' 'sheet matrix' 'allowance allowance';
+    grid-template-rows: auto minmax(0, 1fr) min(13.5rem, 27dvh) auto !important;
+    grid-template-columns: minmax(0, 1fr) var(--grade-side-width, 20rem);
+  }
+  .grade-studio[data-allowance-open][data-rules='true']:has(> .grade-measurements)
+    > :is(:first-child, .grade-corners) {
+    grid-row: 2 / 4;
+  }
+  .grade-studio[data-allowance-open][data-rules='true'] > .grade-measurements {
+    grid-column: 2;
+    display: flex;
+    border-left: 1px solid var(--color-borderColor);
+  }
+  .grade-studio[data-allowance-open][data-lens='false'] > .grade-measurements {
+    grid-row: 2 / 4 !important;
+  }
+}
+
+@media (any-pointer: coarse) and (width >= 44rem) {
+  .grade-studio [data-notch-decision] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    max-width: 46rem;
+    margin-inline: auto;
+    column-gap: 2rem;
+  }
+  .grade-studio [data-notch-decision] > figure {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+  }
+  .grade-studio [data-notch-decision] > :is(h3, p, div, span) {
+    grid-column: 2;
+  }
+}

@@ -35,6 +35,14 @@ export function curvaturePath(points: readonly P[], unit: number, closed = false
   }
   return d;
 }
+export function validParameters(ts: readonly number[], count: number) {
+  return (
+    ts.length === count + 1 &&
+    ts[0] === 0 &&
+    ts[count] === 1 &&
+    ts.every((v, i) => !i || v > ts[i - 1]!)
+  );
+}
 export function parameters(c: Curve, count: number) {
   const ts = c.parameters;
   if (

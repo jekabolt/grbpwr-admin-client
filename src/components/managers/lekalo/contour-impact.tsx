@@ -30,6 +30,8 @@ function action(step: DeskCommand) {
       smooth: 'Curve smoothed',
       delete: 'Point removed',
       notch: 'Notch added',
+      'revise-notch': 'Notch moved',
+      'edge-allowance': 'Seam allowance changed',
       'remove-notch': 'Notch removed',
       allowance: 'Allowance changed',
     }[step.operation.kind];
