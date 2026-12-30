@@ -1,3 +1,4 @@
+import { extractOperation, type ExtractOperation } from './desk-extract';
 import { pathNodes } from './desk-path';
 import { shirtDartsSchema } from './darts';
 import { internalPatchSchema, type InternalPatch } from './internal-desk';
@@ -13,6 +14,7 @@ import type { ContourPlan, PairStep, Proposal } from './contour-review';
 import type { ShirtFixture } from './fixture';
 
 export type ContourOperation =
+  | ExtractOperation
   | import('./hand-geometry').ShapeEdit
   | { kind: 'split'; start: string; ratio: number; sewing: boolean; seed: string }
   | { kind: 'smooth'; start: string; sewing: boolean; seed: string }
@@ -171,6 +173,7 @@ const reshape = z.object({
 const newNotch = z.object({ kind: z.literal('notch'), at: point, id: z.string().uuid() });
 const side = z.object({ pieceId: key, operation: z.union([reshape, newNotch]) });
 const operation = z.discriminatedUnion('kind', [
+  extractOperation,
   reshape,
   z.object({ kind: z.literal('split'), ...station, ratio: z.number().gt(0).lt(1) }),
   z.object({ kind: z.literal('smooth'), ...station }),

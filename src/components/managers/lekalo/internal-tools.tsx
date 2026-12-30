@@ -41,6 +41,8 @@ const titles = {
 };
 type Mode = keyof typeof titles;
 type Props = {
+  launch?: (request: import('./contour-review').ConstructionRequest) => void;
+  changed?: boolean;
   inspectRecipe?: boolean;
   edgeStart?: import('./point-line-binding').BoundaryReference;
   f: ShirtFixture;
@@ -96,6 +98,8 @@ const defaults = {
   waist: '50',
 };
 export function InternalTools({
+  launch,
+  changed,
   resize,
   inspectRecipe,
   edgeStart,
@@ -564,6 +568,49 @@ export function InternalTools({
                   </Action>
                 ))}
               </div>
+              {launch && (
+                <details>
+                  <summary className='flex min-h-11 cursor-pointer items-center underline'>
+                    Piece operations
+                  </summary>
+                  <p>
+                    {changed
+                      ? 'Applies the whole draft before opening the tool.'
+                      : 'Opens the pattern tool on this piece.'}{' '}
+                    Review the result there before committing.
+                  </p>
+                  <div className='flex flex-wrap gap-1'>
+                    <Action run={() => launch({ kind: 'spread', pieceId })}>
+                      {changed ? 'Apply & open ' : ''}Slash &amp; spread
+                    </Action>
+                    <Action run={() => launch({ kind: 'facing', pieceId })}>
+                      {changed ? 'Apply & open ' : ''}Facing
+                    </Action>
+                    {initial &&
+                    ['curve', 'line'].includes(initial.mode) &&
+                    !initial.stitchMm &&
+                    marks.some((m) => m.id === initial.id) ? (
+                      <Action run={() => launch({ kind: 'cut', pieceId, markId: initial.id })}>
+                        {changed ? 'Apply & ' : ''}Preview cut on selected line
+                      </Action>
+                    ) : (
+                      <Action run={() => launch({ kind: 'cut', pieceId })}>
+                        {changed ? 'Apply & open ' : ''}Cut by line
+                      </Action>
+                    )}
+                    {darts
+                      .filter((d) => d.pieceId === pieceId && d.kind === 'edge' && !d.fixedMouth)
+                      .map((dart, i) => (
+                        <Action
+                          key={dart.id}
+                          run={() => launch({ kind: 'transfer', pieceId, dartId: dart.id })}
+                        >
+                          {changed ? 'Apply & open ' : ''}Transfer dart {i + 1}
+                        </Action>
+                      ))}
+                  </div>
+                </details>
+              )}
               {!placket && (
                 <span className='text-labelColor'>
                   Select a row to pair it with the same number of marks on another piece.

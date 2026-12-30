@@ -22,6 +22,7 @@ function action(step: DeskCommand) {
       : 'Curves shaped together';
   if ('operation' in step)
     return {
+      extract: 'Piece extracted',
       reshape: 'Edge reshaped',
       split: 'Point added',
       smooth: 'Curve smoothed',
@@ -86,6 +87,19 @@ export function DraftImpact({
     return () => highlight(undefined);
   }, [current, measure, highlight]);
   function piece(id: string, focus?: Consequence['paths'], width?: number) {
+    if (!source.pieces.some((p) => p.pieceId === id))
+      return (
+        <div key={id} className='flex flex-col items-center'>
+          <DraftShape
+            original={plan.candidate}
+            fixture={plan.candidate}
+            id={id}
+            edits={[]}
+            focus={focus}
+          />
+          <span>{name(id)} · new</span>
+        </div>
+      );
     return (
       <Command key={id} label={'Edit ' + name(id) + ' on the desk'} onClick={() => onPiece(id)}>
         <span className='flex w-full min-w-0 flex-col items-center whitespace-normal normal-case'>
@@ -201,6 +215,9 @@ export function DraftImpact({
             .filter(
               (step) =>
                 step.pieceId === id ||
+                ('operation' in step &&
+                  step.operation.kind === 'extract' &&
+                  step.operation.id === id) ||
                 ('internal' in step && step.internal.put.some((m) => m.pieceId === id)) ||
                 ('pair' in step && step.pair[1].pieceId === id),
             )

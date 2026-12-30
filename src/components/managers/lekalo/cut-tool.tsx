@@ -133,6 +133,19 @@ export function useCutTool(
     setPieceId(undefined); setAnchors([]); setHover(undefined); setError(undefined);
     setPickedGuide(undefined); setGuideError(''); setNotice(undefined);
   }
+  function useGuide(guide: CutGuide) {
+        try {
+          const reason = blocked(guide.pieceId, guide);
+          if (reason) throw new Error(reason);
+          const ring = fixture.pieces.find(({ pieceId }) => pieceId === guide.pieceId)!.contours[0].vertices.map(({ pointMm }) => pointMm);
+          const path = cutPathForGuide(guide.points, ring);
+          const result = splitDraftCutPathV1(ring, path);
+          if (!result.ok) throw new Error(result.detail);
+          reset();
+          setPieceId(guide.pieceId);
+          setPickedGuide({ guide, path });
+        } catch (reason) { fail(reason instanceof Error ? reason.message : String(reason)); }
+  }
   function begin(next?: CutMode) {
     reset();
     setMode(next);
@@ -238,17 +251,7 @@ export function useCutTool(
     if (!anchors.length && (mode === 'cut' || mode === 'cut-only')) {
       const guide = hitGuide(event, Boolean(target?.edge));
       if (guide) {
-        try {
-          const reason = blocked(guide.pieceId, guide);
-          if (reason) throw new Error(reason);
-          const ring = fixture.pieces.find(({ pieceId }) => pieceId === guide.pieceId)!.contours[0].vertices.map(({ pointMm }) => pointMm);
-          const path = cutPathForGuide(guide.points, ring);
-          const result = splitDraftCutPathV1(ring, path);
-          if (!result.ok) throw new Error(result.detail);
-          reset();
-          setPieceId(guide.pieceId);
-          setPickedGuide({ guide, path });
-        } catch (reason) { fail(reason instanceof Error ? reason.message : String(reason)); }
+        useGuide(guide);
         return true;
       }
     }
@@ -323,6 +326,6 @@ export function useCutTool(
       <Button type='button' size='xs' variant='underline' onClick={reset}>Cancel cut</Button>
     </>}
   </div>;
-  return { mode, last, begin, back, escape, overlay, controls, error, edgeHint: error ? undefined : hover?.edge,
+  return { mode, last, begin, useGuide, back, escape, overlay, controls, error, edgeHint: error ? undefined : hover?.edge,
     enter, pick, move, finish, clearHover: () => setHover(undefined) };
 }

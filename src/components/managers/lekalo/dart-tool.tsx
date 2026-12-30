@@ -234,8 +234,15 @@ export function useDartTool(
       focusCanvas();
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   }
+  function transfer(id:string) {
+    const item=fixture.authoredDarts?.find(o=>o.dart.id===id);
+    if(!item||item.dart.kind!=='edge') { setError('Select an edge dart.');return; }
+    setSelectedId(id);
+    beginRotation(item.dart);
+  }
   function beginRotation(source: EdgeDart) {
-    if (selected && unequalDartLegs(selected)) {
+    const original=fixture.authoredDarts?.find(o=>o.dart.id===source.id);
+    if (original && unequalDartLegs(original)) {
       setError('Use Equalize legs before rotating this dart.');
       return;
     }
@@ -783,7 +790,7 @@ export function useDartTool(
           : mode === 'edge' ? 'Pick a dart to edit or an edge to start.' : 'Place the apex inside the piece.')}
     </div>;
   return { mode, last, noSnap, setNoSnap, style, setStyle, profile, setProfile, edgeWidth, setEdgeWidth,
-    closedId: activeClosedId, rotationActive, begin, escape, clearRotationDraft, remove, pick, move, finish, overlay, controls, inspector,
+    closedId: activeClosedId, rotationActive, begin, transfer, escape, clearRotationDraft, remove, pick, move, finish, overlay, controls, inspector,
     clearHover: () => { if (!drag.current) setHover(undefined); },
   };
 

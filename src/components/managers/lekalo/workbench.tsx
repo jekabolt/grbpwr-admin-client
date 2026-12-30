@@ -757,6 +757,7 @@ import { readShirtPatternSource, type PatternSourceFiles } from './pattern-sourc
 import { ShirtMannequinSilhouette } from './mannequin-silhouette';
 import { assertInternalGeometry, useInternalDrawing } from './internal-drawing';
 import { validateInternal } from './internal-model';
+import { extractPiece } from './desk-extract';
 import { replayInternal, rebaseInternal } from './internal-desk';
 import { ShirtInternalLineEditor } from './internal-line-editor';
 import {
@@ -2821,6 +2822,7 @@ function ShirtWorkbench({
   const lastViewport = useRef<'pattern' | 'fitting'>('pattern');
   const [startInternal, setStartInternal] = useState(false);
   const [selectedMarkId, setSelectedMarkId] = useState<string>();
+  const [constructionRequest, requestConstruction] = useState<import('./contour-review').ConstructionRequest>();
   const [notchLinkId, setNotchLinkId] = useState<string>();
   const canvasNotches = useMemo(() => shirtCanvasNotches(fixture), [fixture]);
   const selectedNotch = selectedMarkId ? canvasNotches.get(selectedMarkId) : undefined;
@@ -10802,6 +10804,13 @@ function ShirtWorkbench({
       const piece = candidate.pieces.find((p) => p.pieceId === id);
       if (!piece) throw new Error('Piece unavailable.');
       const edit = currentEdit(id);
+      if (op.kind === 'extract') {
+        const derived = extractPiece(candidate, id, op);
+        const workspace = { ...geometry, pieces: [...geometry.pieces, derived] };
+        const rebuilt = applyWorkspacePattern(sourceFixture, workspace);
+        return contourPlan(applyShirtPieceEdits(rebuilt, next), next, marks, id, undefined, write,
+          { ...snapshot, workspacePattern: workspace, baseFixture: rebuilt }, draftDarts, source);
+      }
       if (op.kind === 'notch' || op.kind === 'remove-notch') {
         let updated: typeof marks;
         if (op.kind === 'notch') {
@@ -10898,6 +10907,7 @@ function ShirtWorkbench({
       );
     };
     return {
+      construction: requestConstruction,
       internal: {
         source,
         marks,
@@ -14996,6 +15006,27 @@ function ShirtWorkbench({
     if (viewMode === 'mannequin-only') setViewMode('desktop-only');
     elastic.begin(mode);
   }
+
+  // Resolve the guide from the newly committed fixture, including any moved seam.
+  useEffect(() => {
+    if (!constructionRequest || toolUnavailable) return;
+    const request = constructionRequest;
+    requestConstruction(undefined);
+    const id = request.pieceId;
+    if (!fixture.pieces.some((p) => p.pieceId === id)) return;
+    selectPiece(id);
+    if (request.kind === 'facing') beginFacingTool(id);
+    if (request.kind === 'spread') beginFullness('spread');
+    if (request.kind === 'transfer') {
+      beginDart('edge');
+      dartTool.transfer(request.dartId);
+    }
+    if (request.kind === 'cut') {
+      beginCut('cut');
+      const guide = cutGuidesFor(id).find((g) => request.markId && g.markId === request.markId);
+      if (guide) cutTool.useGuide(guide);
+    }
+  }, [constructionRequest, toolUnavailable]);
 
   function beginCut(mode: CutMode) {
     selectCanvasTool();

@@ -20,7 +20,13 @@ export type PairStep = { pieceId: string } & (
   | { move: ContourMove; target: LengthTarget }
   | { repair: Repair }
 );
+export type ConstructionRequest = { pieceId: string } & (
+  | { kind: 'facing' | 'spread' }
+  | { kind: 'transfer'; dartId: string }
+  | { kind: 'cut'; markId?: string }
+);
 export type ContourPlan = {
+  construction?: (request: ConstructionRequest) => void;
   internal?: import('./internal-desk').InternalState & {
     update: (patch: import('./internal-desk').InternalPatch) => ContourPlan;
   };

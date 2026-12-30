@@ -406,6 +406,38 @@ try {
       await p.close();
       continue;
     }
+    if (process.argv.includes('--extract')) {
+      await click('snap');
+      await click('pen');
+      for (const q of [
+        [90, 1170],
+        [90, 1060],
+        [190, 1060],
+        [190, 1170],
+        [90, 1170],
+      ])
+        await hit(await onPiece(...q));
+      await click('extract piece');
+      await get('Piece name').fill('Sample patch');
+      await field('Allowance mm', 8);
+      await click('extract');
+      const draft = p.locator('[data-desk-panel=changes]');
+      await draft.getByText('Sample patch · new', { exact: true }).waitFor();
+      assert.equal(await saved(), baseline);
+      await press(draft.getByRole('button', { name: 'Close draft' }));
+      const undo = p.locator('[data-pattern-header]').getByRole('button', { name: /^undo$/i });
+      await press(undo);
+      await press(p.locator('[data-pattern-header]').getByRole('button', { name: /^redo$/i }));
+      await press(p.getByRole('button', { name: 'Draft changes' }));
+      await draft.getByText('Sample patch · new', { exact: true }).waitFor();
+      assert.deepEqual(errors, []);
+      console.log(
+        width,
+        'extract independent pattern from internal path, draft, undo and redo passed',
+      );
+      await p.close();
+      continue;
+    }
     if (process.argv.includes('--unified')) {
       p.setDefaultTimeout(18000);
       assert.deepEqual(
