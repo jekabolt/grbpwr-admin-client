@@ -3,16 +3,20 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
-const server = await createServer({
-  cacheDir: 'test-results/vite-internals',
-  server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
-  plugins: [
-    {
-      name: 'internal-lines-smoke',
-      transformIndexHtml: {
-        order: 'pre',
-        handler:
-          () => `<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="root"></div><script type="module">
+import { capture, setupRelease, releaseUrl } from './lekalo-desk-release.mjs';
+const released = process.argv.includes('--beta') || process.argv.includes('--dist');
+const server = released
+  ? undefined
+  : await createServer({
+      cacheDir: 'test-results/vite-internals',
+      server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
+      plugins: [
+        {
+          name: 'internal-lines-smoke',
+          transformIndexHtml: {
+            order: 'pre',
+            handler:
+              () => `<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="root"></div><script type="module">
         import {createElement as h} from 'react';
         import {createRoot} from 'react-dom/client';
         import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
@@ -22,18 +26,24 @@ const server = await createServer({
         createRoot(document.getElementById('root')).render(
           h(QueryClientProvider,{client:new QueryClient()},h(BrowserRouter,null,h(LekaloWorkbench))));
       </script></body></html>`,
-      },
-    },
-  ],
-});
+          },
+        },
+      ],
+    });
 let browser, activePage;
 try {
-  await server.listen();
-  const url = new URL('?project=sample', server.resolvedUrls.local[0]);
+  await server?.listen();
+  const url = !server ? releaseUrl : new URL('?project=sample', server.resolvedUrls.local[0]);
   const useWebKit = process.argv.includes('--webkit');
   browser = await (useWebKit ? webkit : chromium).launch();
   const widthOnly = Number(process.argv.find((arg) => arg.startsWith('--width='))?.split('=')[1]);
-  const widths = widthOnly ? [widthOnly] : useWebKit ? [390, 1180] : [1440, 390, 1180];
+  const widths = widthOnly
+    ? [widthOnly]
+    : process.argv.includes('--audit')
+      ? [1440, 390]
+      : useWebKit
+        ? [390, 1180]
+        : [1440, 390, 1180];
   const profiles = process.argv.includes('--all')
     ? [true, false]
     : [process.argv.includes('--construction')];
@@ -68,19 +78,29 @@ try {
         console.error(r.status(), r.url().slice(0, 170));
     });
     p.setDefaultTimeout(60000);
-    await p.route('**/*', (r) => {
-      const target = new URL(r.request().url());
-      return target.origin === url.origin && !target.pathname.startsWith('/api/')
-        ? r.continue()
-        : r.abort();
-    });
+    if (released) await setupRelease(p);
+    else
+      await p.route('**/*', (r) => {
+        const target = new URL(r.request().url());
+        return target.origin === url.origin && !target.pathname.startsWith('/api/')
+          ? r.continue()
+          : r.abort();
+      });
     const editor = p.locator('[data-internal-editor]');
     const c = p.locator('[data-internal-canvas]');
     const shot = async (label) =>
-      p.screenshot({
-        path:
-          'test-results/' + (useWebKit ? 'webkit' : 'chrome') + '-' + width + '-' + label + '.png',
-      });
+      released
+        ? capture(p, (useWebKit ? 'webkit' : 'chrome') + '-' + width + '-' + label, touch)
+        : p.screenshot({
+            path:
+              'test-results/' +
+              (useWebKit ? 'webkit' : 'chrome') +
+              '-' +
+              width +
+              '-' +
+              label +
+              '.png',
+          });
     const press = async (el) => (touch ? el.tap() : el.click());
     const hit = async ({ x, y }) => (touch ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
     const btn = (name) =>
@@ -117,7 +137,7 @@ try {
       const material = p
         .locator('[data-cad-zero-connect-piece="BP_1"] [data-cad-zero-connect-material]')
         .first();
-      await material.waitFor({ timeout: 240000 });
+      await material.waitFor({ timeout: released ? 40000 : 240000 });
       const b = await material.boundingBox();
       await hit({ x: b.x + b.width / 4, y: b.y + b.height / 2 });
       await press(p.getByRole('button', { name: /^internal lines$/i }).first());
@@ -323,6 +343,69 @@ try {
         'Picking the seam moved the drawing',
       );
     };
+    if (process.argv.includes('--audit')) {
+      const sizes = touch
+        ? [
+            [320, 568],
+            [360, 740],
+            [390, 844],
+            [844, 390],
+            [640, 920],
+            [768, 1024],
+            [820, 1180],
+            [1024, 768],
+            [1180, 820],
+            [1376, 1032],
+          ]
+        : [
+            [1024, 650],
+            [1280, 720],
+            [1440, 900],
+            [1920, 1080],
+          ];
+      for (const [w, h] of sizes) {
+        await p.setViewportSize({ width: w, height: h });
+        await p.waitForTimeout(300);
+        const record = (key) =>
+          capture(
+            p,
+            (useWebKit ? 'wk' : 'cr') + '-' + (touch ? 'touch' : 'mouse') + '-' + w + '-' + key,
+            touch,
+          );
+        await record('start');
+        if (!touch) {
+          const toggle = btn('snap');
+          await toggle.focus();
+          const on = await toggle.getAttribute('aria-pressed');
+          await p.keyboard.press('Space');
+          assert.notEqual(on, await toggle.getAttribute('aria-pressed'));
+          await p.keyboard.press('Space');
+          await p.keyboard.press('p');
+          assert.equal(await btn('pen').getAttribute('aria-pressed'), 'true');
+        } else await click('pen');
+        await hit(await onPiece(90, 1170));
+        await hit(await onPiece(190, 1170));
+        await record('pen');
+        if (touch) await click('cancel');
+        else await p.keyboard.press('Escape');
+        await click('construct');
+        await record('tools');
+        await click('pocket');
+        await record('pocket');
+        const field = get('Width');
+        await field.focus();
+        assert.ok(await field.evaluate((e) => document.activeElement === e));
+        await field.blur();
+        await click('cancel');
+        await click('objects');
+        await record('objects');
+        await click('close panel');
+        console.log('audit', w, h);
+      }
+      assert.deepEqual(errors, []);
+      await p.close();
+      continue;
+    }
     if (process.argv.includes('--unified')) {
       p.setDefaultTimeout(18000);
       assert.deepEqual(
@@ -1469,5 +1552,5 @@ try {
   throw e;
 } finally {
   await browser?.close();
-  await server.close();
+  await server?.close();
 }
