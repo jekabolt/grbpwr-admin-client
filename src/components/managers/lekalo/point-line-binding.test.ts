@@ -17,7 +17,11 @@ import {
   toPieceFraction,
   type PatternMark,
 } from './pattern-marks';
-import { boundaryReferenceOptions, type PointLineBinding } from './point-line-binding';
+import {
+  applyPointLineBindings,
+  boundaryReferenceOptions,
+  type PointLineBinding,
+} from './point-line-binding';
 import {
   applyWorkspacePattern,
   withWorkspaceBoundary,
@@ -207,4 +211,80 @@ it('translates a complete shape with an internal line and reports missing, short
   expect(patternBindingDependsOn([other], other.id, line.id)).toBe(true);
   const circular = applyShirtDrawnMarks(fixture, [other, cycle, pocket]);
   expect(patternMarkControls(circular, pocket).results[0]?.geometry).toBeUndefined();
+});
+
+it('positions from centre front and shoulder and rejects ambiguous guide crossings', () => {
+  const front = { kind: 'mark', markId: 'cf' } as const;
+  const shoulder = { kind: 'mark', markId: 'shoulder' } as const;
+  const b: PointLineBinding = {
+    index: 0,
+    translate: true,
+    station: { unit: 'mm', value: 0 },
+    reference: front,
+    offsetMm: 70,
+    level: { reference: shoulder, dropMm: 180 },
+  };
+  const locate = (x: number, y: number, fold = false) =>
+    applyPointLineBindings(
+      [
+        { x: 0, y: 0 },
+        { x: 105, y: -110 },
+      ],
+      [b],
+      (r) => ({
+        points:
+          r === front
+            ? [{ x, y: 400 }, { x, y: 0 }, ...(fold ? [{ x: x + 2, y: 390 }] : [])]
+            : [
+                { x: 30, y },
+                { x: 90, y: y - 30 },
+              ],
+      }),
+    );
+  expect(locate(10, 380).points).toEqual([
+    { x: 80, y: 200 },
+    { x: 185, y: 90 },
+  ]);
+  expect(locate(15, 370).points).toEqual([
+    { x: 85, y: 190 },
+    { x: 190, y: 80 },
+  ]);
+  expect(locate(10, 380, true).results[0]!.geometry).toBeUndefined();
+  expect(locate(10, 100).results[0]!.geometry).toBeUndefined();
+});
+it('rotates a fixed-length line with its reference tangent or normal at either end', () => {
+  const rule: PointLineBinding = {
+    index: 0,
+    translate: true,
+    station: { unit: 'mm', value: 40 },
+    reference: { kind: 'mark', markId: 'seam' },
+    offsetMm: 0,
+    direction: 'tangent',
+  };
+  const place = (r: PointLineBinding) =>
+    applyPointLineBindings(
+      [
+        { x: 0, y: 0 },
+        { x: 30, y: 0 },
+      ],
+      [r],
+      () => ({
+        points: [
+          { x: 0, y: 0 },
+          { x: 0, y: 100 },
+        ],
+      }),
+    ).points;
+  expect(place(rule)).toEqual([
+    { x: 0, y: 40 },
+    { x: 0, y: 70 },
+  ]);
+  expect(place({ ...rule, direction: 'parallel', offsetMm: 10 })).toEqual([
+    { x: -10, y: 40 },
+    { x: -10, y: 70 },
+  ]);
+  expect(place({ ...rule, direction: 'perpendicular', index: 1, reverseDirection: true })).toEqual([
+    { x: 30, y: 40 },
+    { x: 0, y: 40 },
+  ]);
 });

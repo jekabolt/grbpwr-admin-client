@@ -429,6 +429,8 @@ const projectSchema = z.strictObject({
         internalSource: z.string().min(1).optional(),
         stationPair: pairSchema.optional(),
         internalRecipe: recipeSchema.optional(),
+        selectionGroup: z.string().min(1).max(128).optional(),
+        linkedMirror: z.object({ sourceId: identifier, axisId: identifier }).optional(),
         offsetMm: z.number().min(0.5).max(130).optional(),
       }),
     )

@@ -153,6 +153,14 @@ export function AnchorFields({
       reference,
     })),
   ];
+  const [second, setSecond] = useState(!!saved?.level);
+  const [levelKey, setLevelKey] = useState(saved?.level ? referenceKey(saved.level.reference) : '');
+  const [drop, setDrop] = useState(fmt(saved?.level?.dropMm ?? 0));
+  const [end, setEnd] = useState(!!saved?.level?.end);
+  const [pickingLevel, setPickingLevel] = useState(false);
+  const [direction, setDirection] = useState<PointLineBinding['direction']>(saved?.direction);
+  const [reverse, setReverse] = useState(!!saved?.reverseDirection);
+  const level = options.find((o) => referenceKey(o.reference) === levelKey);
   const [key, setKey] = useState(saved ? referenceKey(saved.reference) : '');
   const choice = options.find((o) => referenceKey(o.reference) === key);
   const [ratio, setRatio] = useState(saved?.station.unit === 'ratio');
@@ -164,6 +172,15 @@ export function AnchorFields({
     o?.source
       ? markPath(fixture, o.source)
       : o && patternBindingReference(fixture, mark.pieceId, o.reference)?.points;
+  function chooseLevel(k: string) {
+    const option = options.find((v) => referenceKey(v.reference) === k);
+    const pts = source(option);
+    setLevelKey(k);
+    preview(option?.reference);
+    const origin = end ? pts?.at(-1) : pts?.[0];
+    if (origin) setDrop(fmt(origin.y - lineControls(fixture, mark)[index]!.y));
+    setPickingLevel(false);
+  }
   function change(k: string) {
     setKey(k);
     const o = options.find((v) => referenceKey(v.reference) === k);
@@ -176,7 +193,10 @@ export function AnchorFields({
     );
     setOffset(fmt(near.offset));
   }
-  useImperativeHandle(chooseOnCanvas, () => (reference) => change(referenceKey(reference)));
+  useImperativeHandle(
+    chooseOnCanvas,
+    () => (reference) => (second && pickingLevel ? chooseLevel : change)(referenceKey(reference)),
+  );
   const path = source(choice);
   const total = path && pathOf(path, false)?.total;
   const release = () => keep(() => [unbind(fixture, mark, index)]);
@@ -196,58 +216,157 @@ export function AnchorFields({
           </option>
         ))}
       </Select>
+      {choice && !mark.stationPair && (
+        <div className='flex flex-wrap gap-1'>
+          <Action
+            active={second}
+            run={() => {
+              setSecond(!second);
+              setPickingLevel(!second);
+              setDirection(undefined);
+              if (!second && path) {
+                const q = lineControls(fixture, mark)[index]!;
+                const near = nearestStation(path, q);
+                const a = path[0]!,
+                  b = path.at(-1)!;
+                setOffset(fmt((b.y < a.y ? 1 : -1) * near.offset));
+              } else change(key);
+            }}
+          >
+            From two guides
+          </Action>
+          {!second &&
+            mark.mode === 'line' &&
+            mark.points.length === 2 &&
+            !mark.tangentFractions?.some(Boolean) &&
+            !mark.incomingTangentFractions?.some(Boolean) &&
+            (['parallel', 'perpendicular', 'tangent'] as const).map((d) => (
+              <Action
+                key={d}
+                active={direction === d}
+                run={() => {
+                  setDirection(direction === d ? undefined : d);
+                  if (d === 'tangent') setOffset('0');
+                }}
+              >
+                {d}
+              </Action>
+            ))}
+          {direction && (
+            <Action active={reverse} run={() => setReverse(!reverse)}>
+              Reverse line
+            </Action>
+          )}
+        </div>
+      )}
+      {second && (
+        <>
+          <p>
+            Pick a vertical guide first, then the shoulder or neckline. Positive values go right and
+            down.
+          </p>
+          <Action active={pickingLevel} run={() => setPickingLevel(!pickingLevel)}>
+            {pickingLevel ? 'Pick height on pattern' : 'Pick height guide'}
+          </Action>
+          <Select
+            native
+            aria-label='Height guide'
+            value={levelKey}
+            onChange={(e) => chooseLevel(e.target.value)}
+          >
+            <option value=''>Choose height guide</option>
+            {options
+              .filter((o) => referenceKey(o.reference) !== key)
+              .map((o) => (
+                <option key={referenceKey(o.reference)} value={referenceKey(o.reference)}>
+                  {o.label}
+                </option>
+              ))}
+          </Select>
+          <Action active={end} run={() => setEnd(!end)}>
+            {end ? 'Height from B' : 'Height from A'}
+          </Action>
+        </>
+      )}
       <div className='flex gap-1'>
-        <Field name={ratio ? 'Along %' : 'Along mm'} value={value} update={setValue} />
-        <Field name='Offset mm' value={offset} update={setOffset} />
+        {second ? (
+          <Field name='Down mm' value={drop} update={setDrop} />
+        ) : (
+          <Field name={ratio ? 'Along %' : 'Along mm'} value={value} update={setValue} />
+        )}
+        {direction !== 'tangent' && (
+          <Field name={second ? 'Right mm' : 'Offset mm'} value={offset} update={setOffset} />
+        )}
       </div>
       <div className='grid grid-cols-2 gap-1'>
-        <Action
-          active={ratio}
-          run={() => {
-            const n = Number(value.replace(',', '.'));
-            if (total && Number.isFinite(n) && value.trim())
-              setValue(fmt(ratio ? (n * total) / 100 : (n * 100) / total));
-            setRatio(!ratio);
-          }}
-        >
-          {ratio ? 'Use mm' : 'Use %'}
-        </Action>
-        <Action
-          disabled={!total}
-          active={fromEnd}
-          run={() => {
-            const n = Number(value.replace(',', '.'));
-            if (total && Number.isFinite(n) && value.trim())
-              setValue(fmt((ratio ? 100 : total) - n));
-            setFromEnd(!fromEnd);
-          }}
-        >
-          {fromEnd ? 'From B' : 'From A'}
-        </Action>
-        <Action disabled={mark.mode === 'drill'} active={rigid} run={() => setRigid(!rigid)}>
-          Move shape
-        </Action>
+        {!second && (
+          <>
+            {' '}
+            <Action
+              active={ratio}
+              run={() => {
+                const n = Number(value.replace(',', '.'));
+                if (total && Number.isFinite(n) && value.trim())
+                  setValue(fmt(ratio ? (n * total) / 100 : (n * 100) / total));
+                setRatio(!ratio);
+              }}
+            >
+              {ratio ? 'Use mm' : 'Use %'}
+            </Action>
+            <Action
+              disabled={!total}
+              active={fromEnd}
+              run={() => {
+                const n = Number(value.replace(',', '.'));
+                if (total && Number.isFinite(n) && value.trim())
+                  setValue(fmt((ratio ? 100 : total) - n));
+                setFromEnd(!fromEnd);
+              }}
+            >
+              {fromEnd ? 'From B' : 'From A'}
+            </Action>
+          </>
+        )}
+        {!direction && (
+          <Action disabled={mark.mode === 'drill'} active={rigid} run={() => setRigid(!rigid)}>
+            Move shape
+          </Action>
+        )}
         {!!saved && <Action run={release}>Release</Action>}
         <Action
-          disabled={!choice}
+          disabled={!choice || (second && (!level || levelKey === key))}
           main
           run={() =>
             keep(() => {
-              const station = numberOf(value);
+              const station = second ? 0 : numberOf(value);
               const rule: PointLineBinding = {
                 index,
                 reference: choice!.reference,
-                offsetMm: numberOf(offset),
+                direction: second ? undefined : direction,
+                reverseDirection: direction && reverse ? true : undefined,
+                level:
+                  second && level
+                    ? {
+                        reference: level.reference,
+                        dropMm: numberOf(drop),
+                        end: end ? true : undefined,
+                      }
+                    : undefined,
+                offsetMm: direction === 'tangent' ? 0 : numberOf(offset),
                 station: ratio
                   ? { unit: 'ratio', value: station / 100 }
                   : {
                       unit: 'mm',
                       value: total && Math.abs(total - station) < 0.00051 ? total : station,
                     },
-                translate: rigid ? true : undefined,
+                translate: rigid || direction ? true : undefined,
                 fromEnd: fromEnd ? true : undefined,
               };
-              return [...(choice?.source ? [choice.source] : []), bind(mark, rule)];
+              return [
+                ...(choice?.source ? [choice.source] : []),
+                ...(second && level?.source ? [level.source] : []),
+                bind(mark, rule),
+              ];
             })
           }
         >

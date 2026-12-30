@@ -20,6 +20,15 @@ export const pointLineBindingSchema = z.object({
   ]),
   offsetMm: z.number().min(-1000).max(1000),
   translate: z.literal(true).optional(),
+  direction: z.enum(['parallel', 'perpendicular', 'tangent']).optional(),
+  reverseDirection: z.literal(true).optional(),
+  level: z
+    .object({
+      reference: pointLineReferenceSchema,
+      dropMm: z.number().min(-10000).max(10000),
+      end: z.literal(true).optional(),
+    })
+    .optional(),
   fromEnd: z.literal(true).optional(),
 });
 
@@ -29,6 +38,14 @@ export const pointLineBindingsSchema = z
   .superRefine((links, ctx) => {
     if (new Set(links.map(({ index }) => index)).size !== links.length)
       ctx.addIssue({ code: 'custom', message: 'A control point can have one line reference.' });
+    if (
+      links.some(
+        (b) =>
+          b.direction &&
+          (!b.translate || b.level || (b.direction === 'tangent' && b.offsetMm !== 0)),
+      )
+    )
+      ctx.addIssue({ code: 'custom', message: 'Use one valid direction reference.' });
     if (links.length > 1 && links.some(({ translate }) => translate))
       ctx.addIssue({ code: 'custom', message: 'A translated shape can have one line reference.' });
   });
@@ -146,15 +163,62 @@ export function applyPointLineBindings(
   bindings: readonly PointLineBinding[],
   getReference: (reference: PointLineReference) => ReferencePath | undefined,
 ) {
+  function resolve(binding: PointLineBinding) {
+    const ref = getReference(binding.reference);
+    if (!binding.level) return resolvePointLineBinding(ref, binding);
+    const level = getReference(binding.level.reference)?.points;
+    const at = binding.level.end ? level?.at(-1) : level?.[0];
+    if (!at || !ref) return;
+    const y = at.y - binding.level.dropMm;
+    let length = 0,
+      hit: number | undefined;
+    for (let i = 1; i < ref.points.length; i++) {
+      const a = ref.points[i - 1]!,
+        b = ref.points[i]!,
+        span = dist(a, b);
+      if (Math.abs(b.y - a.y) < 1e-8) {
+        if (span > 1e-7 && Math.abs(y - a.y) < 1e-7) return;
+      } else {
+        const t = (y - a.y) / (b.y - a.y);
+        if (t >= 0 && t <= 1) {
+          const station = length + t * span;
+          if (hit !== undefined && Math.abs(hit - station) > 1e-6) return;
+          hit = station;
+        }
+      }
+      length += span;
+    }
+    if (hit === undefined) return;
+    const resolved = resolvePointLineBinding(ref, {
+      station: { unit: 'mm', value: hit },
+      offsetMm: 0,
+    });
+    return resolved && { ...resolved, target: { x: resolved.base.x + binding.offsetMm, y } };
+  }
   const results = bindings.map((binding) => ({
     binding,
-    geometry:
-      points[binding.index] && resolvePointLineBinding(getReference(binding.reference), binding),
+    geometry: points[binding.index] && resolve(binding),
   }));
   const translation = results.find(({ binding, geometry }) => binding.translate && geometry);
   if (translation?.geometry) {
     const source = points[translation.binding.index]!;
     const target = translation.geometry.target;
+    const { direction, reverseDirection, index } = translation.binding;
+    if (direction && points.length === 2) {
+      const other = points[1 - index]!;
+      const { source: rail, stationMm } = translation.geometry;
+      const path = pathOf(rail, false)!;
+      const a = pointAt(path, stationMm - 0.02),
+        b = pointAt(path, stationMm + 0.02);
+      const factor = (dist(source, other) / dist(a, b)) * (reverseDirection ? -1 : 1);
+      const dx = (b.x - a.x) * factor,
+        dy = (b.y - a.y) * factor;
+      const end =
+        direction === 'perpendicular'
+          ? { x: target.x - dy, y: target.y + dx }
+          : { x: target.x + dx, y: target.y + dy };
+      return { points: index === 0 ? [target, end] : [end, target], results };
+    }
     return {
       points: points.map(({ x, y }) => ({
         x: x + target.x - source.x,

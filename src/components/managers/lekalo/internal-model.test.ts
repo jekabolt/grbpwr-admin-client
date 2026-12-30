@@ -1,4 +1,11 @@
 import {
+  inSelection,
+  translateSelection,
+  duplicateSelection,
+  arrangeSelection,
+  transformSelection,
+} from './desk-selection';
+import {
   beginDesk,
   stageDesk,
   travelDesk,
@@ -168,6 +175,143 @@ describe('Shirt M internal geometry', () => {
     expect(applied).toBe(1);
   });
 
+  it('updates reflected geometry with its guide and parent, rejecting cycles and missing axes', () => {
+    const p = f.pieces.find((o) => o.pieceId === 'FP_L')!;
+    const axis = newLine(
+      p,
+      [
+        { x: 145, y: 1010 },
+        { x: 145, y: 1210 },
+      ],
+      'line',
+    );
+    const parent = newLine(
+      p,
+      [
+        { x: 90, y: 1100 },
+        { x: 110, y: 1190 },
+      ],
+      'line',
+    );
+    const mirror = {
+      ...parent,
+      id: 'reflected',
+      linkedMirror: { sourceId: parent.id, axisId: axis.id },
+    };
+    const batch = validateInternal(f, [], [axis, parent, mirror]);
+    const rendered = (changes: readonly PatternMark[]) => markPath(internalFrame(f, changes), mirror);
+    expect(rendered(batch)[0]!.x).toBeCloseTo(200);
+    const changed = shift(f, axis, { kind: 'whole' }, { x: 10, y: 0 });
+    expect(rendered(put(batch, changed))[0]!.x).toBeCloseTo(220);
+    expect(() => validateInternal(f, batch, [parent, mirror])).toThrow(/mirror/i);
+    const loop = { ...parent, linkedMirror: { sourceId: mirror.id, axisId: axis.id } };
+    expect(() => validateInternal(f, batch, put(batch, loop))).toThrow(/cycle/i);
+  });
+  it('distinguishes window selection from crossing and lasso on lines with endpoints outside', () => {
+    const line = [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+      ],
+      box = [
+        { x: 2, y: 1 },
+        { x: 8, y: -1 },
+      ];
+    expect(inSelection(line, box, false)).toBe(false);
+    expect(inSelection(line, box.slice().reverse(), false)).toBe(true);
+    expect(
+      inSelection(
+        line,
+        [
+          { x: 3, y: 2 },
+          { x: 2, y: -1 },
+          { x: 4, y: -1 },
+        ],
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      inSelection(
+        line,
+        [
+          { x: 3, y: 2 },
+          { x: 2, y: 1 },
+          { x: 4, y: 1 },
+        ],
+        true,
+      ),
+    ).toBe(false);
+  });
+  it('moves a grouped rail and pocket only once and gives a duplicate its own linked double row', () => {
+    const pieceId = 'FP_L',
+      selectionGroup = 'pocket set';
+    const line = {
+      ...inventory(cat, [], pieceId).find((i) => i.name.endsWith('94'))!.mark,
+      selectionGroup,
+    };
+    const pocket = {
+      ...pocketShape(
+        internalFrame(f, [line]),
+        { pieceId, reference: { kind: 'mark', markId: line.id } },
+        300,
+        65,
+        100,
+        115,
+        15,
+        0,
+      ),
+      selectionGroup,
+    };
+    const rows = stitchRows(
+      internalFrame(f, [line, pocket]),
+      { pieceId, reference: { kind: 'mark', markId: pocket.id } },
+      5,
+      3,
+      2,
+      4,
+    );
+    const before = [line, pocket, ...rows],
+      frame = internalFrame(f, before),
+      delta = { x: 2, y: 1 };
+    const moved = translateSelection(frame, [line, pocket], delta);
+    const copies = duplicateSelection(frame, [line, pocket], delta);
+    expect(copies).toHaveLength(4);
+    expect(copies[1]!.selectionGroup).toBe(copies[0]!.selectionGroup);
+    expect(copies[1]!.selectionGroup).not.toBe(selectionGroup);
+    expect(dependants(copies, copies[0]!.id)).toHaveLength(3);
+    const base = { source: f, marks: before, darts: [] };
+    const next = put(before, ...moved, ...copies);
+    const patch = internalPatchSchema.parse(
+      JSON.parse(JSON.stringify(internalPatch(base, next, [], undefined, pocket.id))),
+    );
+    const restored = replayInternal(base, patch);
+    const replay = internalFrame(f, restored);
+    for (const [i, m] of before.entries()) {
+      const pt = markPath(frame, m)[0]!;
+      for (const check of [restored.find((r) => r.id === m.id)!, copies[i]!]) {
+        const q = markPath(replay, check)[0]!;
+        expect(q.x - pt.x).toBeCloseTo(delta.x, 6);
+        expect(q.y - pt.y).toBeCloseTo(delta.y, 6);
+      }
+    }
+  });
+  it('transforms in millimetres around a picked pivot and spaces by clear gap', () => {
+    const p = f.pieces.find((o) => o.pieceId === 'FP_L')!;
+    const marks = [90, 120, 190].map((x, i) =>
+      newLine(
+        p,
+        [
+          { x, y: 1020 },
+          { x: x + 10 * (i + 1), y: 1020 },
+        ],
+        'line',
+      ),
+    );
+    const spaced = arrangeSelection(f, marks, 'x', 'space');
+    expect(markPath(f, spaced[1]!)[0]!.x).toBeCloseTo(135);
+    const rotated = transformSelection(f, marks, { x: 90, y: 1020 }, 90, 0.5);
+    expect(markPath(f, rotated[1]!)[0]!.y).toBeCloseTo(1035);
+    expect(markPath(f, rotated[2]!)[1]!.x).toBeCloseTo(90);
+  });
   it('keeps millimetres and both stitch rows through a moved outline and a JSON patch replay', () => {
     const pieceId = 'FP_L',
       piece = f.pieces.find((p) => p.pieceId === pieceId)!;
