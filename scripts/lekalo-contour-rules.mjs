@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-export async function rules({ editor, center, width, useWebKit }) {
+export async function rules({ editor, width, useWebKit }) {
   const touch = width !== 1440;
   const { page, point, button, tools, outline } = await editor(touch, true, {
     width,
@@ -21,10 +21,6 @@ export async function rules({ editor, center, width, useWebKit }) {
         label +
         '.png',
     });
-  const hit = async (el) => {
-    const p = await center(el);
-    return touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y);
-  };
   const controls = async () => {
     await main(/^selection options$/i);
     await main(/^constraints/i);
@@ -40,7 +36,7 @@ export async function rules({ editor, center, width, useWebKit }) {
     );
   const original = await saved(),
     before = await outline();
-  await hit(point);
+  await press(point);
   await controls();
   await main(/^point fixed$/i);
   await screen.waitFor();
@@ -55,7 +51,10 @@ export async function rules({ editor, center, width, useWebKit }) {
   await main(/^cancel$/i);
   await controls();
   await main(/^release point fixed$/i);
-  await hit(point);
+  await page.locator('[data-rule-marker]').waitFor({ state: 'detached' });
+  // Let Playwright verify the point is stable and reachable after the controls close.
+  await press(point);
+  assert.equal(await point.getAttribute('aria-pressed'), 'true');
   await field.fill('6');
   await main(/^keep$/i);
   await ctl(/^draft changes$/i);
