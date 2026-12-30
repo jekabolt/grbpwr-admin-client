@@ -235,6 +235,14 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   }
   await ctl(/^on table$/i);
   await snap('graded-overlay');
+  const labelFits = await page.getByRole('button', { name: /^apply 3 sizes$/i }).evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return text.left >= box.left && text.right <= box.right && text.bottom <= box.bottom;
+  });
+  assert.ok(labelFits, 'The entire size count must fit inside Apply');
   assert.deepEqual(await moved(), []);
   if (width === 1440) {
     // Another tab touched a dependency of L after the preview.

@@ -95,6 +95,10 @@
   background: var(--color-bgColor);
   pointer-events: auto;
 }
+/* Let the number of sizes determine the width of Apply. */
+[data-contour-focus] [data-pattern-header] > button:last-child {
+  width: auto;
+}
 [data-pattern-header] [data-piece-picker] {
   display: flex;
   min-width: 0;
@@ -205,8 +209,10 @@
     padding-inline: 5px;
     max-width: fit-content;
   }
-  [data-contour-focus] [data-pattern-header] button:last-child {
-    width: auto;
+  [data-contour-focus] [data-pattern-header] > button:last-child span.normal-case {
+    max-width: 8ch;
+    line-height: 1.2;
+    white-space: normal;
   }
   [data-contour-focus] [data-pattern-header] [data-piece-picker] {
     padding: 0;
