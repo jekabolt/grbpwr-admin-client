@@ -1,4 +1,4 @@
-import {reverseGrade} from './contour-storage';
+import {recoverRange, reverseGrade} from './contour-storage';
 import { v4 as uuidv4 } from 'uuid';
 import { captureRange } from './grading/range-storage';
 import { captureGradeSource } from './grading/source-guard';
@@ -13562,6 +13562,7 @@ function ShirtWorkbench({
       const expandedSha256 = archive?.project.source.expandedSha256;
       if (expandedSha256 && imported.sha256 !== expandedSha256)
         throw new Error('The saved grading rules did not rebuild the archived pattern.');
+      if (!archive && !imported.gradeSource) recoverRange(shirtWorkspaceIdentity(imported));
       const savedGeometry = archive?.editable.geometry ?? readWorkspacePattern(imported);
       const replacement = applyWorkspacePattern(imported, savedGeometry);
       const edits = !archive
@@ -25190,6 +25191,7 @@ async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<L
   const loaded = isShirtDraftProject(document)
     ? await readShirtDraftProject(document)
     : await readDeskPattern(document, document.size);
+  if (!loaded.fixture.gradeSource) recoverRange(shirtWorkspaceIdentity(loaded.fixture));
   const base = applyWorkspacePattern(loaded.fixture, readWorkspacePattern(loaded.fixture));
   const construction = readShirtConstructionEdits(
     applyShirtPieceEdits(base, readShirtPieceEdits(base)),

@@ -66,6 +66,29 @@ export function recoverRange(family: string, store: Store = wsLocal) {
     )
   )
     throw Error('Cannot recover the size range. Invalid backup.');
+  // Older journals stored only the original values. New ones also record
+  // intended writes, so a newer change in any size prevents the entire rollback.
+  if ('after' in data) {
+    const rows = [
+      ...data.base.map((value: string | null, i: number) => ({ key: keys(family)[i]!, value })),
+      ...data.grades.map(([id, value, index = 0]: [string, string | null, number?]) => ({
+        key: keys(id)[index]!,
+        value,
+      })),
+    ];
+    if (
+      !Array.isArray(data.after) ||
+      data.after.length !== rows.length ||
+      !data.after.every(valid) ||
+      new Set(rows.map((r) => r.key)).size !== rows.length
+    )
+      throw Error('Cannot recover the size range. Invalid backup.');
+    for (const [i, row] of rows.entries()) {
+      const current = store.getItem(row.key);
+      if (current !== row.value && current !== data.after[i])
+        throw Error('A size changed in another tab. Review before recovering.');
+    }
+  }
   for (const [id, value, index = 0] of data.grades) put(store, keys(id)[index]!, value);
   keys(family)
     .slice(0, data.base.length)
@@ -118,7 +141,9 @@ export function contourWriter(
       change.check();
       if (
         seen.has(change.identity) ||
+        !change.identity ||
         store.getItem(pending(change.identity)) !== null ||
+        store.getItem(rangePending(change.identity)) !== null ||
         valuesForGrade(change).some((c) => store.getItem(c.key) !== c.before)
       )
         throw Error('A selected size changed. Review sizes again.');
@@ -145,6 +170,7 @@ export function contourWriter(
         backup,
         JSON.stringify({
           base: before,
+          after: [...next, ...range.flatMap((g) => valuesForGrade(g).map((c) => c.after))],
           grades: range.flatMap((g) =>
             valuesForGrade(g).map((c) =>
               c.index ? [g.identity, c.before, c.index] : [g.identity, c.before],

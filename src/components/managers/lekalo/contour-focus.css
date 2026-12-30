@@ -1083,6 +1083,23 @@ span[data-ruler-launch] {
   border-width: 1px 0 0;
 }
 
+/* Leave room for two size rows and the always-visible confirmation controls. */
+[data-contour-focus]:has(
+    [data-desk-panel='warnings'][role='region'] [data-warning-list][data-range-review]
+  ) {
+  --reserve-end: clamp(9rem, 36dvh, 17rem);
+}
+@media (max-width: 36rem) {
+  [data-size-canvas] header [data-size-status] {
+    display: none;
+  }
+  [data-size-canvas] header > div > button {
+    flex-grow: 1;
+    min-width: 2.75rem;
+    padding-inline: 0.25rem;
+  }
+}
+
 @media (min-width: 36rem) and (max-height: 31.25rem) {
   [data-contour-focus]:has([data-hand-tools]) {
     --contour-footer: 3.375rem;

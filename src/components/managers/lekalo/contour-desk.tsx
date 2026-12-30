@@ -725,6 +725,8 @@ export function ContourDesk({
   useEffect(() => {
     if (board) setEnterEdge(undefined);
   }, [board]);
+  const [resumeSizes, setResumeSizes] = useState<import('./contour-session').SizeIntent>();
+  const [sizeFocus, setSizeFocus] = useState<string>();
   const [selection, setRange] = useState<RangeSelection>();
   const [gradeCameras] = useState(() => new Map<string, Camera>());
   const range = selection?.plan === state.plan ? selection : undefined;
@@ -890,6 +892,7 @@ export function ContourDesk({
     lines = internal,
     focus: string | undefined = active === id && internal === lines ? markId : undefined,
     returnTo = origin,
+    selectedRange = next.plan === state.plan ? range : undefined,
   ) {
     backup.check();
     setEnterEdge(undefined);
@@ -931,6 +934,14 @@ export function ContourDesk({
         ];
       });
       backup.save({
+        // Persist intent only. Recompute the size documents and guards on resume.
+        sizeIntent: selectedRange?.rows.length
+          ? {
+              sizes: selectedRange.rows.map((row) => row.size),
+              scale: selectedRange.scale,
+              focus: selectedRange.overlay?.size,
+            }
+          : undefined,
         watches,
         savedAt: Date.now(),
         outlines,
@@ -970,7 +981,11 @@ export function ContourDesk({
       setShared(!!saved.internal || saved.state.past.some((s) => 'internal' in s));
       setMarkId(saved.markId);
       setSelected(saved.seam);
-      setPanel(undefined);
+      setRange(undefined);
+      const resume = saved.origin ? undefined : saved.sizeIntent;
+      setSizeFocus(undefined);
+      setResumeSizes(resume);
+      setPanel(resume ? 'sizes' : undefined);
       setMessage('');
     } catch (e) {
       conflict.current = true;
@@ -983,6 +998,7 @@ export function ContourDesk({
     backup.clear();
     setUnsaved(false);
     setRange(undefined);
+    setResumeSizes(undefined);
     setState(undefined);
     setPanel(undefined);
     setActive(first);
@@ -1054,6 +1070,7 @@ export function ContourDesk({
         e.stopImmediatePropagation();
         if (panel === 'fitting' && cancelFitting.current?.()) return;
         if (panel === 'forget') setPanel(conflict.current ? 'conflict' : 'restore');
+        else if (panel === 'sizes') closeSizes();
         else if (restoring) exit();
         else if (panel === 'confirmDiscard') setPanel('discard');
         else setPanel(undefined);
@@ -1171,12 +1188,24 @@ export function ContourDesk({
       setPanel('fitting');
     });
   }
+  function closeSizes() {
+    guard(() => {
+      if (!resumeSizes) return setPanel(undefined);
+      save(state);
+      setResumeSizes(undefined);
+      setMessage('Only ' + review.size + ' selected. Reopen Sizes to include other sizes.');
+    });
+  }
   function openSizes() {
+    inspectSize();
+  }
+  function inspectSize(size?: string) {
     guard(() => {
       const next = withInput();
       if (!next) return;
       if (!session || next !== state) save(next);
       gradeCameras.clear();
+      setSizeFocus(size);
       setPanel('sizes');
     });
   }
@@ -1533,10 +1562,20 @@ export function ContourDesk({
           load={grades}
           pins={pins}
           previous={range}
+          initial={sizeFocus}
+          resume={resumeSizes}
           label={name}
-          close={() => setPanel(undefined)}
-          join={(seam, id) => guard(() => save(state, id, seam))}
-          canvas={({ id, fit, shape, size, paths }) => (
+          close={closeSizes}
+          join={(seam, id) =>
+            guard(() => {
+              save(state, id, seam);
+              if (resumeSizes) {
+                setResumeSizes(undefined);
+                setMessage('Only ' + review.size + ' selected. Reopen Sizes after editing.');
+              }
+            })
+          }
+          canvas={({ id, fit, shape, size, paths, issue }) => (
             <Pane
               key={id}
               id={id}
@@ -1558,15 +1597,20 @@ export function ContourDesk({
                       unit={u}
                     />
                   )}
-                  {shape && <GradeInk shape={shape} unit={u} size={size} paths={paths} />}
+                  {shape && (
+                    <GradeInk shape={shape} unit={u} size={size} paths={paths} issue={issue} />
+                  )}
                 </>
               )}
             />
           )}
-          done={(next) => {
-            setRange(next);
-            setPanel(undefined);
-          }}
+          done={(next) =>
+            guard(() => {
+              save(state, active, selected, pins, internal, markId, origin, next);
+              setResumeSizes(undefined);
+              setRange(next);
+            })
+          }
         />
       )}
       {!restoring && !lines && !board && (layoutIds || change || ids.length > 1) && (
@@ -1880,23 +1924,40 @@ export function ContourDesk({
             </>
           ) : panel === 'warnings' ? (
             <>
-              <div data-warning-list=''>
+              <div data-warning-list='' data-range-review={range?.rows.length || undefined}>
                 <div className='px-2 py-stack' role='alert'>
                   {!!range?.rows.length && (
                     <div className='pb-2'>
                       Apply to {[review.size, ...range.rows.map((r) => r.size)].join(' + ')} ·{' '}
                       {range.scale ? 'Proportional' : 'Same mm'}
-                      {range.rows.map((r) => (
-                        <div key={r.size}>
-                          {r.size} ·{' '}
-                          {[
-                            r.checks?.length ? r.checks.length + ' seam checks to review' : '',
-                            ...r.warnings,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || 'Checked'}
+                      <div className='mt-1 flex flex-col divide-y divide-borderColor'>
+                        {range.rows.map((r) => (
+                          <Command
+                            key={r.size}
+                            label={'Review size ' + r.size}
+                            onClick={() => inspectSize(r.size)}
+                          >
+                            <span className='flex w-full items-center gap-2 normal-case'>
+                              <span>{r.size}</span>
+                              <span className='flex-1 whitespace-normal text-left'>
+                                {r.audit ? r.audit.total + ' seams' : 'Cut only'}
+                                {!!r.references?.length &&
+                                  ' · ' +
+                                    r.references.length +
+                                    (r.references.length === 1 ? ' reference' : ' references')}
+                              </span>
+                              <span>
+                                {(r.audit?.findings.length ?? 0) + r.warnings.length} to review →
+                              </span>
+                            </span>
+                          </Command>
+                        ))}
+                      </div>
+                      {range.rows.some((r) => r.audit?.unplanned) && (
+                        <div className='text-labelColor'>
+                          Seams without planned ease show length differences only.
                         </div>
-                      ))}
+                      )}
                     </div>
                   )}
                   {!!cutWarnings.length && (
@@ -1908,7 +1969,8 @@ export function ContourDesk({
                     ? issues.length +
                       ' seam' +
                       (issues.length === 1 ? '' : 's') +
-                      ' to check before applying'
+                      ' to check in ' +
+                      review.size
                     : unknown.length
                       ? 'Some seams could not be checked'
                       : ''}
@@ -1931,7 +1993,6 @@ export function ContourDesk({
                     </span>
                   </Command>
                 ))}
-                {!!range?.rows.length && <Command onClick={openSizes}>Review sizes</Command>}
                 <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
               </div>
               <div className='flex flex-wrap justify-end'>
