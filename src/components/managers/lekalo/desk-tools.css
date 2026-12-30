@@ -182,6 +182,30 @@
 [data-internal-editor] .internal-grid [data-pattern-navigation] {
   inset: auto 8px 8px;
 }
+/* Numeric input floats above the drawing. Leave both corners available on
+   phones and stack the controls opposite the keypad on wider screens. */
+@media (width < 36rem) {
+  [data-internal-editor]:has(.internal-hand [data-contour-keypad])
+    .internal-grid
+    [data-pattern-navigation] {
+    top: 8px;
+    bottom: auto;
+  }
+}
+@media (width >= 36rem) {
+  [data-internal-editor]:has(.internal-hand [data-contour-keypad])
+    .internal-grid
+    [data-pattern-navigation] {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  [data-internal-editor]:has(.internal-hand [data-contour-keypad='right'])
+    .internal-grid
+    [data-pattern-navigation] {
+    align-items: flex-start;
+  }
+}
 [data-contour-focus] [data-desk-tools] button {
   text-transform: none;
   min-width: 0;
@@ -316,6 +340,10 @@
 
 /* The shared UI kit sets a compact width for icon-only buttons. */
 @media (any-pointer: coarse) {
+  [data-contour-focus] [data-ruler-ui][data-pick-measure] button {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
   [data-contour-focus] [data-pattern-navigation] button,
   [data-contour-focus] [data-internal-editor] [data-internal-panel] button,
   [data-contour-focus] [data-pattern-header] button {

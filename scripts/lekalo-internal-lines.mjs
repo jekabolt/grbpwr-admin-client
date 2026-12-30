@@ -408,6 +408,64 @@ try {
       await p.close();
       continue;
     }
+    if (process.argv.includes('--transfer')) {
+      p.setDefaultTimeout(14000);
+      await click('snap');
+      await click('pen');
+      await hit(await onPiece(125, 1100));
+      await hit(await onPiece(170, 1100));
+      await click('finish');
+      const pathSize = () =>
+        c
+          .locator('[data-selected] polyline')
+          .first()
+          .evaluate((n) => n.getTotalLength());
+      const selectedId = () =>
+        c.locator('[data-selected][data-internal-id]').first().getAttribute('data-internal-id');
+      const originalId = await selectedId();
+      const length = await pathSize();
+      assert.ok(Math.abs(length - 45) < 3);
+      await click('more');
+      await click('copy across seam');
+      await shot('across');
+      await click(/^left side .*back/i);
+      await shot('across-back');
+      const copyId = await selectedId();
+      assert.equal(await get('Active piece').inputValue(), 'BP_1');
+      assert.ok(Math.abs((await pathSize()) - length) < 0.02);
+      assert.equal(await saved(), baseline);
+      await click('undo');
+      await click('redo');
+      await click('apply');
+      await editor.waitFor({ state: 'hidden' });
+      const lines = JSON.parse(await saved()).filter(
+        (x) => x.mode === 'line' && x.points.length === 2,
+      );
+      assert.ok(originalId && copyId && originalId !== copyId);
+      assert.equal(lines.length, 4, 'two existing back guides and two authored lines');
+      const back = lines.find((m) => m.id === copyId),
+        front = lines.find((m) => m.id === originalId);
+      assert.equal(front?.pieceId, 'FP_L');
+      assert.equal(back?.pieceId, 'BP_1');
+      assert.equal(
+        lines.filter((m) => m.pieceId === 'BP_1' && Math.abs(m.points[1].y - m.points[0].y) > 0.9)
+          .length,
+        2,
+      );
+      await enter();
+      await change('BP_1');
+      await c.locator('[data-internal-id="' + back.id + '"]').waitFor({ state: 'attached' });
+      await change('FP_L');
+      await c.locator('[data-internal-id="' + front.id + '"]').waitFor({ state: 'attached' });
+      assert.deepEqual(errors, []);
+      console.log(
+        width,
+        'Copy across Left side, preserve length, undo/redo, save + reopen passed',
+        length,
+      );
+      await p.close();
+      continue;
+    }
     if (process.argv.includes('--extract')) {
       await click('snap');
       await click('pen');
@@ -734,9 +792,11 @@ try {
         'Measure controls must leave the pattern clear',
       );
       await shot('between-lines');
-      await press(
-        p.locator('[data-pick-measure]').getByRole('button', { name: 'Done', exact: true }),
-      );
+      const finishMeasure = p
+        .locator('[data-pick-measure]')
+        .getByRole('button', { name: 'Done', exact: true });
+      if (touch) assert.ok((await finishMeasure.boundingBox()).height >= 44);
+      await press(finishMeasure);
       await pathTool('Construct');
       await editor.locator('[data-internal-panel=tools]').waitFor();
       await shot('construct-handoff');
@@ -820,8 +880,22 @@ try {
         await press(input);
         await click('8');
         assert.equal(await input.inputValue(), '8');
+        const checkNavigation = async () => {
+          for (const name of ['Snap', 'Zoom out', 'Fit piece', 'Zoom in']) {
+            const key = editor.getByRole('button', { name: new RegExp('^' + name + '$', 'i') });
+            await key.tap({ trial: true, timeout: 3500 });
+          }
+        };
         await shot('exact');
+        await checkNavigation();
+        await click('switch keypad side');
+        await checkNavigation();
+        await shot('pad-flipped');
         await click('hide keypad');
+        await checkNavigation();
+        await shot('pad-hidden');
+        assert.equal(await input.inputValue(), '8');
+        console.log(width, 'Snap, zoom and fit restored after keypad, 8 mm unchanged');
       } else {
         await input.fill('8');
         await shot('exact');
@@ -1145,6 +1219,15 @@ try {
           if (await choice.count()) await press(choice);
           await outer('Actions');
           await shot('joint-menu');
+          if (touch) {
+            const heights = await p
+              .locator('[data-contour-panel=actions] > button:visible')
+              .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+            assert.ok(
+              heights.length && heights.every((h) => h >= 44),
+              'Keep edge actions touch sized',
+            );
+          }
           await outer('Topstitch this edge');
           await shot('joint-edge');
           await done('add topstitch');
