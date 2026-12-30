@@ -792,9 +792,11 @@ try {
         'Measure controls must leave the pattern clear',
       );
       await shot('between-lines');
-      await press(
-        p.locator('[data-pick-measure]').getByRole('button', { name: 'Done', exact: true }),
-      );
+      const finishMeasure = p
+        .locator('[data-pick-measure]')
+        .getByRole('button', { name: 'Done', exact: true });
+      if (touch) assert.ok((await finishMeasure.boundingBox()).height >= 44);
+      await press(finishMeasure);
       await pathTool('Construct');
       await editor.locator('[data-internal-panel=tools]').waitFor();
       await shot('construct-handoff');
@@ -878,13 +880,19 @@ try {
         await press(input);
         await click('8');
         assert.equal(await input.inputValue(), '8');
+        const checkNavigation = async () => {
+          for (const name of ['Snap', 'Zoom out', 'Fit piece', 'Zoom in']) {
+            const key = editor.getByRole('button', { name: new RegExp('^' + name + '$', 'i') });
+            await key.tap({ trial: true, timeout: 3500 });
+          }
+        };
         await shot('exact');
+        await checkNavigation();
+        await click('switch keypad side');
+        await checkNavigation();
+        await shot('pad-flipped');
         await click('hide keypad');
-        await p.waitForTimeout(100);
-        for (const name of ['Snap', 'Zoom out', 'Fit piece', 'Zoom in']) {
-          const key = editor.getByRole('button', { name: new RegExp('^' + name + '$', 'i') });
-          await key.tap({ trial: true, timeout: 3500 });
-        }
+        await checkNavigation();
         await shot('pad-hidden');
         assert.equal(await input.inputValue(), '8');
         console.log(width, 'Snap, zoom and fit restored after keypad, 8 mm unchanged');
@@ -1211,6 +1219,15 @@ try {
           if (await choice.count()) await press(choice);
           await outer('Actions');
           await shot('joint-menu');
+          if (touch) {
+            const heights = await p
+              .locator('[data-contour-panel=actions] > button:visible')
+              .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+            assert.ok(
+              heights.length && heights.every((h) => h >= 44),
+              'Keep edge actions touch sized',
+            );
+          }
           await outer('Topstitch this edge');
           await shot('joint-edge');
           await done('add topstitch');

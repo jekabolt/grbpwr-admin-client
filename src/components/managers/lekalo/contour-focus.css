@@ -1346,6 +1346,7 @@
 
 /* Preserve the hit area when the kit switches to compact commands. */
 @media (any-pointer: coarse) {
+  [data-contour-tools] [data-contour-panel] > button,
   [data-contour-tools] > :is(header, footer, [data-contour-keypad]) :is(button, input) {
     min-height: 44px !important;
     min-width: 44px !important;
