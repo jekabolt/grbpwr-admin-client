@@ -4,7 +4,7 @@ import { node, recoverPath, sampleNodes, splitNodes, type PathNode } from './des
 import { ConstructionInk } from './desk-constraints';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { readWatch, previewRing } from './desk-measures';
-import {DeskState} from './desk-surface';
+import { DeskState } from './desk-surface';
 import { lineCrossings } from './drawing-snap';
 import { DraftShape } from './contour-draft';
 import {
@@ -45,7 +45,11 @@ import {
   throughKnots,
   penPath,
   sectionOf,
-  continueNodes,handlePair, divisionSnap, continueStroke, guideExtensions,
+  continueNodes,
+  handlePair,
+  divisionSnap,
+  continueStroke,
+  guideExtensions,
   holdLength,
   type ShapeEdit,
   type Knot,
@@ -201,16 +205,17 @@ export function HandEditor({
         : undefined,
   );
   const [tool, choose] = useState<Tool>(firstTool);
-  const {snapping,snap}=useContext(DeskState)!;
+  const { snapping, snap } = useContext(DeskState)!;
   const [strength, setStrength] = useState(1);
   const [smooth, setSmooth] = useState(false),
     [reverse, flip] = useState(false),
     [lock, lockLength] = useState(false),
     [both, pair] = useState(false);
   const [knotIndex, selectKnot] = useState(0),
-    [handles,mode]=useState<'linked'|'free'|'aligned'>('linked');
-  const [continueEnds,joinEnds]=useState(false);
-  const [precision,limit]=useState<number>();
+    [handles, mode] = useState<'linked' | 'free' | 'aligned'>('linked'),
+    [savedHandles, setSavedHandles] = useState<'linked' | 'free' | 'aligned'>('free');
+  const [continueEnds, joinEnds] = useState(false);
+  const [precision, limit] = useState<number>();
   const [guide, setGuide] = useState<Guide>(),
     [problem, fail] = useState(''),
     [field, edit] = useState<string>(),
@@ -253,7 +258,9 @@ export function HandEditor({
   const nodes =
     trial?.edited ??
     (trial?.knots && arc
-      ? trial.raw?throughKnots(trial.knots).map(node):continueNodes(arc,trial.knots,smooth,continueEnds,border)
+      ? trial.raw
+        ? throughKnots(trial.knots).map(node)
+        : continueNodes(arc, trial.knots, smooth, continueEnds, border)
       : restored?.nodes);
   function editNodes(base: State, next: PathNode[]) {
     set({ ...base, trial: { edited: next, line: sampleNodes(next) } });
@@ -265,9 +272,18 @@ export function HandEditor({
     state.ends.startId === link.a.start &&
     state.ends.endId === link.a.end
   );
-  const scope=useContext(RulerContext);
-  const guides=useMemo(()=>scope?.pins.flatMap(pin=>readWatch(fixture,pin,scope.poms)?.segments.filter(s=>s.pieceId===id && s.points.length===2).map(s=>s.points)??[])??[],[scope?.pins,scope?.poms,fixture,id]);
-  const monitor = !!scope?.pins[0]?.pom || !!desk?.aligned||!!desk?.shared;
+  const scope = useContext(RulerContext);
+  const guides = useMemo(
+    () =>
+      scope?.pins.flatMap(
+        (pin) =>
+          readWatch(fixture, pin, scope.poms)
+            ?.segments.filter((s) => s.pieceId === id && s.points.length === 2)
+            .map((s) => s.points) ?? [],
+      ) ?? [],
+    [scope?.pins, scope?.poms, fixture, id],
+  );
+  const monitor = !!scope?.pins[0]?.pom || !!desk?.aligned || !!desk?.shared;
   const sampled = verified?.state === state ? verified : undefined;
   const preview = !down ? sampled : undefined;
   const peerPreview = desk?.peerPreview,
@@ -290,11 +306,11 @@ export function HandEditor({
   );
   const sourceLines = useMemo(
     () => [
-      ...guides.map(points=>({points,closed:false})),
+      ...guides.map((points) => ({ points, closed: false })),
       ...(features?.internal ?? []).map((line) => ({ points: line.pts, closed: line.closed })),
       ...(features?.fold ? [{ points: [features.fold.a, features.fold.b], closed: false }] : []),
     ],
-    [features,guides],
+    [features, guides],
   );
   const chosenPath = state?.path;
   const reusable = useMemo(
@@ -311,7 +327,7 @@ export function HandEditor({
   const useLine = tool === 'pen' && !trial && !!state && reusable.length > 0;
   const targets = useMemo(
     () => [
-      ...lineCrossings([...sourceLines,{points:ring,closed:true}]).map((at, i) => ({
+      ...lineCrossings([...sourceLines, { points: ring, closed: true }]).map((at, i) => ({
         at,
         key: 'cross' + i,
         label: 'Intersection',
@@ -337,7 +353,7 @@ export function HandEditor({
           : [],
       ),
     ],
-    [features, sourceLines,ring],
+    [features, sourceLines, ring],
   );
   const resetField = () => {
     edit(undefined);
@@ -385,7 +401,7 @@ export function HandEditor({
       const knots = trial.knots.slice(0, -1);
       set({
         ...state,
-        trial: { knots, line: continueStroke(arc,knots,smooth,continueEnds,border) },
+        trial: { knots, line: continueStroke(arc, knots, smooth, continueEnds, border) },
       });
       resetField();
     } else if (trial) cancel();
@@ -697,7 +713,7 @@ export function HandEditor({
             [...anchors, last],
             last,
             'tangent' in last ? (last.tangent as Point) : undefined,
-            [...targets,...guideExtensions(p,guides)],
+            [...targets, ...guideExtensions(p, guides)],
           )
         : undefined;
       g.knot = guide?.at ?? p;
@@ -757,26 +773,38 @@ export function HandEditor({
                 )
               : undefined;
           next[index] = { ...q, ...(g.guide?.at ?? at) };
-        } else
-          next[index] = {
-            ...q,
-            [side]: plus(q[side]!, scale(delta, side === 'incoming' ? -1 : 1)),
-          };
+        } else {
+          const vector = plus(q[side]!, scale(delta, side === 'incoming' ? -1 : 1));
+          if (e.altKey || savedHandles === 'free') next[index] = { ...q, [side]: vector };
+          else
+            next[index] = node(
+              handlePair(
+                { x: q.x, y: q.y, tangent: q.outgoing, incoming: q.incoming },
+                side === 'incoming' ? 'in' : 'out',
+                vector,
+                savedHandles,
+              ),
+            );
+        }
         editNodes(base, next);
         show(p);
       } else if (g.tool === 'lo' || g.tool === 'hi') {
         if (!g.moved) return;
         const handle = pointAt(base.path, base[g.tool]);
         const s = project(base.path, plus(handle, minus(p, g.from))).s;
-        const snap=snapping?divisionSnap(s,base.path.total,unit,g.guide?.key):undefined,d=snap?.d??s;
-        g.guide=snap?{key:snap.label,label:snap.label,at:pointAt(base.path,d)}:undefined;
+        const snap = snapping ? divisionSnap(s, base.path.total, unit, g.guide?.key) : undefined,
+          d = snap?.d ?? s;
+        g.guide = snap
+          ? { key: snap.label, label: snap.label, at: pointAt(base.path, d) }
+          : undefined;
         set(pin(base, g.tool, d));
         show(pointAt(base.path, d));
       } else if (g.tool === 'notch') {
         const s = project(base.path, p).s,
-          snap=snapping?divisionSnap(s,base.path.total,unit,g.guide?.key):undefined,d=snap?.d??s;
-        const at=pointAt(base.path,d);
-        g.guide=snap?{key:snap.label,label:snap.label,at}:undefined;
+          snap = snapping ? divisionSnap(s, base.path.total, unit, g.guide?.key) : undefined,
+          d = snap?.d ?? s;
+        const at = pointAt(base.path, d);
+        g.guide = snap ? { key: snap.label, label: snap.label, at } : undefined;
         set({ ...base, trial: { at: d } });
         show(at);
       } else if (g.tool === 'bend') {
@@ -814,7 +842,7 @@ export function HandEditor({
           if (part === 'anchor') knots[index] = { ...q, ...plus(q, delta) };
           else {
             const v = part === 'in' ? minus(incoming, delta) : plus(outgoing, delta);
-            knots[index]=handlePair(q,part,v,e.altKey?'free':handles);
+            knots[index] = handlePair(q, part, v, e.altKey ? 'free' : handles);
           }
         } else {
           selectKnot(knots.length);
@@ -822,7 +850,7 @@ export function HandEditor({
         }
         set({
           ...base,
-          trial: { knots, line: continueStroke(a,knots,smooth,continueEnds,border) },
+          trial: { knots, line: continueStroke(a, knots, smooth, continueEnds, border) },
         });
         show(p);
       } else {
@@ -838,7 +866,7 @@ export function HandEditor({
         const raw = [...g.raw];
         if (finish) raw[raw.length - 1] = end;
         if (g.reverse) raw.reverse();
-        const tolerance=precision??Math.max(.15,Math.min(1.25,unit*1.25))*strength;
+        const tolerance = precision ?? Math.max(0.15, Math.min(1.25, unit * 1.25)) * strength;
         const trial = finish ? { ...freehand(raw, tolerance), raw, tolerance } : { line: raw };
         set({ ...base, trial });
         show(p);
@@ -979,7 +1007,7 @@ export function HandEditor({
             </g>
           ))}
         <g pointerEvents='none' fill='none'>
-          <polygon points={coords(ring)} stroke={ink} strokeWidth={unit} />
+          <polygon data-hand-ring='' points={coords(ring)} stroke={ink} strokeWidth={unit} />
           {(preview?.cut ?? reference) && (
             <polygon
               points={coords((preview?.cut ?? reference)!)}
@@ -1128,57 +1156,65 @@ export function HandEditor({
             </g>
           ))}
         {rail.comb && <CurveComb points={trace ?? arc?.pts ?? ring} unit={unit} closed={!arc} />}
-        {(!trial?.knots||trial.raw)&&nodes?.map((q, i) =>
-          i === 0 || i === nodes.length - 1 ? null : (
-            <g key={i}>
-              {(nodes.length <= 9 || picked === i || (!picked && i === nodes.length - 2)) &&
-                (['incoming', 'outgoing'] as const).map((side) => {
-                  const v = q[side];
-                  if (!v) return null;
-                  const h = plus(q, scale(v, side === 'incoming' ? -1 : 1));
-                  return (
-                    <g key={side}>
-                      <line x1={q.x} y1={-q.y} x2={h.x} y2={-h.y} stroke={hl} strokeWidth={unit} />
-                      <circle
-                        cx={h.x}
-                        cy={-h.y}
-                        r={unit * 3.5}
-                        fill={paper}
-                        stroke={hl}
-                        strokeWidth={unit * 1.5}
-                      />
-                      <circle
-                        data-path-grip={side}
-                        data-node={i}
-                        cx={h.x}
-                        cy={-h.y}
-                        r={unit * (touch ? 12 : 6)}
-                        fill='transparent'
-                        className='cursor-move'
-                      />
-                    </g>
-                  );
-                })}
-              <circle
-                cx={q.x}
-                cy={-q.y}
-                r={unit * 4}
-                stroke={hl}
-                fill={picked === i ? hl : paper}
-                strokeWidth={unit * 1.5}
-              />
-              <circle
-                data-path-grip='anchor'
-                data-node={i}
-                cx={q.x}
-                cy={-q.y}
-                r={unit * (touch ? 10 : 5)}
-                fill='transparent'
-                className='cursor-move'
-              />
-            </g>
-          ),
-        )}
+        {(!trial?.knots || trial.raw) &&
+          nodes?.map((q, i) =>
+            i === 0 || i === nodes.length - 1 ? null : (
+              <g key={i}>
+                {(nodes.length <= 9 || picked === i || (!picked && i === nodes.length - 2)) &&
+                  (['incoming', 'outgoing'] as const).map((side) => {
+                    const v = q[side];
+                    if (!v) return null;
+                    const h = plus(q, scale(v, side === 'incoming' ? -1 : 1));
+                    return (
+                      <g key={side}>
+                        <line
+                          x1={q.x}
+                          y1={-q.y}
+                          x2={h.x}
+                          y2={-h.y}
+                          stroke={hl}
+                          strokeWidth={unit}
+                        />
+                        <circle
+                          cx={h.x}
+                          cy={-h.y}
+                          r={unit * 3.5}
+                          fill={paper}
+                          stroke={hl}
+                          strokeWidth={unit * 1.5}
+                        />
+                        <circle
+                          data-path-grip={side}
+                          data-node={i}
+                          cx={h.x}
+                          cy={-h.y}
+                          r={unit * (touch ? 12 : 6)}
+                          fill='transparent'
+                          className='cursor-move'
+                        />
+                      </g>
+                    );
+                  })}
+                <circle
+                  cx={q.x}
+                  cy={-q.y}
+                  r={unit * 4}
+                  stroke={hl}
+                  fill={picked === i ? hl : paper}
+                  strokeWidth={unit * 1.5}
+                />
+                <circle
+                  data-path-grip='anchor'
+                  data-node={i}
+                  cx={q.x}
+                  cy={-q.y}
+                  r={unit * (touch ? 10 : 5)}
+                  fill='transparent'
+                  className='cursor-move'
+                />
+              </g>
+            ),
+          )}
         <ConstructionInk id={id} unit={unit} fixture={fixture} />
         {ruler.inkLayer}
       </g>
@@ -1192,7 +1228,7 @@ export function HandEditor({
           onKeyDown={(e) => e.stopPropagation()}
         >
           <ToolRail
-            settings={{...rail,snap,snapping}}
+            settings={{ ...rail, snap, snapping }}
             tool={tool}
             measuring={ruler.active}
             measure={ruler.display}
@@ -1238,7 +1274,8 @@ export function HandEditor({
                       );
                       set({ ...state, trial: { ...filtered, raw: trial.raw } });
                     }
-                    limit(undefined);setStrength(next);
+                    limit(undefined);
+                    setStrength(next);
                     fail('');
                   } catch (e) {
                     fail(label(e));
@@ -1262,21 +1299,102 @@ export function HandEditor({
               <Command
                 disabled={down}
                 label='Independent handles'
-                pressed={handles==='free'}
-                onClick={() => mode(handles==='free'?'linked':'free')}
+                pressed={handles === 'free'}
+                onClick={() => mode(handles === 'free' ? 'linked' : 'free')}
               >
-                {handles==='free'?'Free':handles==='aligned'?'Aligned':'Linked'}
+                {handles === 'free' ? 'Free' : handles === 'aligned' ? 'Aligned' : 'Linked'}
               </Command>
             )}
-            {tool==='pen'&&trialPoint?.tangent&&<Command disabled={down} label='Collinear handles' pressed={handles==='aligned'} onClick={()=>mode(handles==='aligned'?'linked':'aligned')}>Align</Command>}
-            {tool==='pen'&&<Command label='Continue adjacent tangents' disabled={down||!!trial&&!trial.knots} pressed={continueEnds} onClick={()=>{
-              joinEnds(!continueEnds);
-              if(trial?.knots&&arc&&state)set({...state,trial:{...trial,line:continueStroke(arc,trial.knots,smooth,!continueEnds,border)}})
-            }}>Continue</Command>}
-            {tool==='trace'&&<Command label='Simplify stroke in millimetres' disabled={down} onClick={()=>{
-              const next=precision===undefined?.25:precision===.25?.5:precision===.5?1:precision===1?2:precision===2?3:undefined;
-              try{if(trial?.raw&&state)set({...state,trial:{...freehand(trial.raw,next??Math.max(.15,Math.min(1.25,unit*1.25))*strength),raw:trial.raw}});limit(next);fail('')}catch(e){fail(label(e))}
-            }}>{precision?precision+' mm':'Auto'}</Command>}
+            {tool === 'pen' && trialPoint?.tangent && (
+              <Command
+                disabled={down}
+                label='Collinear handles'
+                pressed={handles === 'aligned'}
+                onClick={() => mode(handles === 'aligned' ? 'linked' : 'aligned')}
+              >
+                Align
+              </Command>
+            )}
+            {nodes && (!trial?.knots || trial.raw) && (
+              <Command
+                label='Saved curve handles'
+                disabled={down}
+                onClick={() =>
+                  setSavedHandles(
+                    savedHandles === 'free'
+                      ? 'linked'
+                      : savedHandles === 'linked'
+                        ? 'aligned'
+                        : 'free',
+                  )
+                }
+              >
+                {savedHandles === 'free'
+                  ? 'Free'
+                  : savedHandles === 'linked'
+                    ? 'Linked'
+                    : 'Aligned'}
+              </Command>
+            )}
+            {tool === 'pen' && (
+              <Command
+                label='Continue adjacent tangents'
+                disabled={down || (!!trial && !trial.knots)}
+                pressed={continueEnds}
+                onClick={() => {
+                  joinEnds(!continueEnds);
+                  if (trial?.knots && arc && state)
+                    set({
+                      ...state,
+                      trial: {
+                        ...trial,
+                        line: continueStroke(arc, trial.knots, smooth, !continueEnds, border),
+                      },
+                    });
+                }}
+              >
+                Continue
+              </Command>
+            )}
+            {tool === 'trace' && (
+              <Command
+                label='Simplify stroke in millimetres'
+                disabled={down}
+                onClick={() => {
+                  const next =
+                    precision === undefined
+                      ? 0.25
+                      : precision === 0.25
+                        ? 0.5
+                        : precision === 0.5
+                          ? 1
+                          : precision === 1
+                            ? 2
+                            : precision === 2
+                              ? 3
+                              : undefined;
+                  try {
+                    if (trial?.raw && state)
+                      set({
+                        ...state,
+                        trial: {
+                          ...freehand(
+                            trial.raw,
+                            next ?? Math.max(0.15, Math.min(1.25, unit * 1.25)) * strength,
+                          ),
+                          raw: trial.raw,
+                        },
+                      });
+                    limit(next);
+                    fail('');
+                  } catch (e) {
+                    fail(label(e));
+                  }
+                }}
+              >
+                {precision ? precision + ' mm' : 'Auto'}
+              </Command>
+            )}
             {state && nodes && picked !== undefined && picked > 0 && picked < nodes.length - 1 ? (
               <Command
                 onClick={() => {
@@ -1303,7 +1421,7 @@ export function HandEditor({
                         ...state,
                         trial: {
                           ...trial,
-                          line: continueStroke(arc,trial.knots,!smooth,continueEnds,border),
+                          line: continueStroke(arc, trial.knots, !smooth, continueEnds, border),
                         },
                       });
                   }}

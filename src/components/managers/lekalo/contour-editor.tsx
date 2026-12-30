@@ -1,7 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { CurveComb, useRail, type EditTool, type HandTool } from './contour-rail';
 
-
 import { removalDeviation } from './contour-cubic';
 import { claimContact, DeskState, DeskHeader, DeskNavigation, Surface } from './desk-surface';
 import { snapScene, snapMove, type Snap } from './internal-snap';
@@ -158,7 +157,7 @@ type Draft = {
   grips?: { grip: CurveGrip; to: Point }[];
 };
 type Props = {
-  dxfSource?:import('./export-project').ShirtDxfSource;
+  dxfSource?: import('./export-project').ShirtDxfSource;
   initialInternal?: boolean;
   poms: readonly import('./points-of-measure').ShirtPom[];
   grades?: import('./hand-grades').GradeReader;
@@ -1465,10 +1464,12 @@ function ContourEditor({
         ? curveDraft(hit.grip, plus(hit.grip.curve[hit.grip.handle], delta), locked || ctrl, alt)
         : deltaDraft(
             g.selection,
-            deskState.snapping?ruler.magnet(
-              snapped?.delta ?? delta,
-              (d) => deltaDraft(g.selection, d, alt || normal).proposal.move,
-            ):delta,
+            deskState.snapping
+              ? ruler.magnet(
+                  snapped?.delta ?? delta,
+                  (d) => deltaDraft(g.selection, d, alt || normal).proposal.move,
+                )
+              : delta,
             alt || normal,
           );
     return { ...change, cursor: client };
@@ -2378,9 +2379,39 @@ function ContourEditor({
             <div className='border-b border-borderColor p-2 text-labelColor'>
               {pieces.find((p) => p.id === id)?.label ?? id} · {selection.ids.length} selected
             </div>
-            {scope?.fitting&&<Command disabled={dirty} onClick={()=>{open();scope.fitting?.('Construct')}}>Construct</Command>}
-            {scope?.fitting&&<Command disabled={dirty} onClick={()=>{open();scope.fitting?.('Check')}}>Check pattern</Command>}
-            {scope?.table && <Command disabled={dirty} onClick={()=>{open();scope.table?.()}}>Shared table</Command>}
+            {scope?.fitting && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.fitting?.('Construct');
+                }}
+              >
+                Reshape piece
+              </Command>
+            )}
+            {scope?.fitting && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.fitting?.('Check');
+                }}
+              >
+                Check pattern
+              </Command>
+            )}
+            {scope?.table && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.table?.();
+                }}
+              >
+                Shared table
+              </Command>
+            )}
             {scope?.fitting && (
               <Command
                 disabled={dirty}
@@ -3056,7 +3087,7 @@ function ContourEditor({
     }
     setHand(next);
   }
-  function startHand(mode:HandTool="bend"){
+  function startHand(mode: HandTool = 'bend') {
     clearDraft();
     setMulti(false);
     setHand(mode);
@@ -3980,7 +4011,11 @@ function ContourEditor({
           >
             {(available || (ruler.picking && !covered && !panel)) && (
               <DeskTools
-                contour={{notch:()=>switchTool('notch'),comb:rail.comb,toggle:()=>rail.show(!rail.comb)}}
+                contour={{
+                  notch: () => switchTool('notch'),
+                  comb: rail.comb,
+                  toggle: () => rail.show(!rail.comb),
+                }}
                 run={(next) => {
                   if (ruler.picking) ruler.exit();
                   useTool(next);
@@ -3997,10 +4032,11 @@ function ContourEditor({
                 count={multi ? selection.ids.length : 0}
               />
             )}
-            {dirty &&
+            {!available &&
               !covered &&
               !panel &&
               pad === undefined &&
+              !ruler.picking &&
               !ruler.active &&
               !draft?.cursor && <DeskNavigation />}
             <DeskHeader
@@ -4239,6 +4275,7 @@ function ContourEditor({
                     onClick={() => open('select')}
                   >
                     <BorderDashedIcon />
+                    {!edits && <span className='normal-case sm:hidden'>Tools</span>}
                     <span className='hidden sm:inline normal-case'>
                       {cutMode || (!inner && !stitch && !net) ? 'Cut edge' : 'Stitch line'}
                     </span>

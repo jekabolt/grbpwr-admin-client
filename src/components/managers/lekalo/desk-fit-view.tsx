@@ -1,4 +1,4 @@
-import {cascade} from './studio-solve';
+import { cascade } from './studio-solve';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dartPaths } from './darts';
 import { closedDartPreview } from './canvas-display';
@@ -124,7 +124,7 @@ export function FitBoard({
   const [preset, choose] = useState(0);
   const [error, warn] = useState('');
   const [result, show] = useState<Trial>();
-  const [chain,restore]=useState<{prior:Trial;labels:string[]}>();
+  const [chain, restore] = useState<{ prior: Trial; labels: string[] }>();
   const [comb, setComb] = useState(false);
   const [folded, setFolded] = useState(false);
   const [compare, originalOnly] = useState(false);
@@ -210,7 +210,8 @@ export function FitBoard({
     [result, seam, shape, compare, see, focus, skipped, tolerance],
   );
   function clear() {
-    restore(undefined);show(undefined);
+    restore(undefined);
+    show(undefined);
     warn('');
     index(0);
     originalOnly(false);
@@ -763,7 +764,8 @@ export function FitBoard({
                       label={'Adjust ' + (ids[i] ? name(ids[i]!) : 'both sides')}
                       onClick={() => {
                         clear();
-                        restore(undefined);select(c);
+                        restore(undefined);
+                        select(c);
                         if (ok) {
                           show(item);
                           view(ids[i] ?? first);
@@ -967,15 +969,39 @@ export function FitBoard({
               )}
             </div>
           )}
-          {result&&!compare&&(chain||impacts.some(i=>i.warning))&&<div className='flex items-center overflow-x-auto border-t border-borderColor'>
-          <Command label='Preview linked fixes' onClick={()=>{
-            warn(''); index(0);
-            if(chain){show(chain.prior);restore(undefined);return}
-            try{const group=cascade(state,result.next,focus,skipped,tolerance,result.seam);
-            restore({prior:result,labels:group.changes});show({...result,next:group.next})
-            }catch(e){warn(problem(e))}
-          }}>{chain?'Undo linked fixes':'Preview linked fixes'}</Command>
-          {chain&&<span className='whitespace-nowrap'>{chain.labels.join(' · ')}</span>}</div>}
+          {result && !compare && (chain || impacts.some((i) => i.warning)) && (
+            <div className='flex items-center overflow-x-auto border-t border-borderColor'>
+              <Command
+                label='Preview linked fixes'
+                onClick={() => {
+                  warn('');
+                  index(0);
+                  if (chain) {
+                    show(chain.prior);
+                    restore(undefined);
+                    return;
+                  }
+                  try {
+                    const group = cascade(
+                      state,
+                      result.next,
+                      focus,
+                      skipped,
+                      tolerance,
+                      result.seam,
+                    );
+                    restore({ prior: result, labels: group.changes });
+                    show({ ...result, next: group.next });
+                  } catch (e) {
+                    warn(problem(e));
+                  }
+                }}
+              >
+                {chain ? 'Undo linked fixes' : 'Preview linked fixes'}
+              </Command>
+              {chain && <span className='whitespace-nowrap'>{chain.labels.join(' · ')}</span>}
+            </div>
+          )}
           {result &&
             hints.map((hint, i) => {
               if (!wide && i !== readout) return null;

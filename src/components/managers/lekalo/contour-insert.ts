@@ -15,7 +15,11 @@ import {
 } from './workspace-pieces';
 
 type Piece = ShirtFixture['pieces'][number];
-type Operation = {kind:'grade';samples:{id:string;start:string;ratio:number}[]}|ShapeEdit | { kind: 'split'; ratio: number } | { kind: 'smooth' };
+type Operation =
+  | { kind: 'grade'; samples: { id: string; start: string; ratio: number }[] }
+  | ShapeEdit
+  | { kind: 'split'; ratio: number }
+  | { kind: 'smooth' };
 
 // Only undo an added DXF station. Removing an imported source vertex would
 // invalidate the source indices of the remaining outline and seam samples.
@@ -154,11 +158,12 @@ export function insertContourStations(
   const posed = ring.map((v) => v.pointMm);
   const added = [...(state.outlineInsertions ?? [])];
   const targets = new Map<string, ShirtPoint>();
-  function insert(startId: string, ratio: number, target: ShirtPoint,gradeId?:string) {
+  function insert(startId: string, ratio: number, target: ShirtPoint, gradeId?: string) {
     const i = ids.indexOf(startId);
     if (i < 0 || !(ratio > 0 && ratio < 1)) throw new Error('Choose a position inside the edge.');
     const j = (i + 1) % ids.length;
-    const id = gradeId??
+    const id =
+      gradeId ??
       pieceId + (op.kind === 'split' ? ':point:' + seed : ':sample:' + seed + ':' + targets.size);
     if (ids.includes(id)) throw new Error('Duplicate contour station.');
     if (boundary) {
@@ -190,14 +195,20 @@ export function insertContourStations(
   }
   const v = ring[index]!,
     next = ring[(index + 1) % ring.length]!;
-  if(op.kind==='grade'){
-   if(draft)throw Error('Use material grades on imported pieces only.');
-   for(const sample of op.samples){
-     const i=ids.indexOf(sample.start);
-     if(i<0)throw Error('Grade station unavailable.');
-     insert(sample.start,sample.ratio,mix(points[i]!,points[(i+1)%points.length]!,sample.ratio),sample.id)
-   }
-  }else if (op.kind === 'split') insert(v.vertexId, op.ratio, mix(v.pointMm, next.pointMm, op.ratio));
+  if (op.kind === 'grade') {
+    if (draft) throw Error('Use material grades on imported pieces only.');
+    for (const sample of op.samples) {
+      const i = ids.indexOf(sample.start);
+      if (i < 0) throw Error('Grade station unavailable.');
+      insert(
+        sample.start,
+        sample.ratio,
+        mix(points[i]!, points[(i + 1) % points.length]!, sample.ratio),
+        sample.id,
+      );
+    }
+  } else if (op.kind === 'split')
+    insert(v.vertexId, op.ratio, mix(v.pointMm, next.pointMm, op.ratio));
   else if (op.kind === 'reshape') {
     const shape = shapeStations(ring, op);
     for (const [key, at] of shape.targets) targets.set(key, at);

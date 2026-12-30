@@ -4,6 +4,7 @@ import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
 const server = await createServer({
+  ...(process.env.LEKALO_STUDIO_NIGHT ? { cacheDir: 'test-results/vite-studio-night' } : {}),
   server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   plugins: [
     {
@@ -1397,12 +1398,12 @@ try {
       });
   } else if (process.argv.includes('--construct')) {
     const { constructTest } = await import('./lekalo-contour-studio.mjs');
-    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440,390,1180])
-      await constructTest({editor,useWebKit,width});
+    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440, 390, 1180])
+      await constructTest({ editor, useWebKit, width });
   } else if (process.argv.includes('--studio')) {
     const { studio } = await import('./lekalo-contour-studio.mjs');
-    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440,390,1180])
-      await studio({editor,center,useWebKit,width});
+    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440, 390, 1180])
+      await studio({ editor, center, useWebKit, width });
   } else if (process.argv.includes('--hand-pair')) {
     const { together } = await import('./lekalo-contour-hand.mjs');
     for (const width of process.argv.includes('--desktop-only')

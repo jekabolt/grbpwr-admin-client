@@ -211,10 +211,11 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await table(/^resume$/i);
   await desk.locator('[data-session-bar]').waitFor({ timeout: 12000 });
   assert.deepEqual((await draft()).past, saved.past);
-  await table(/^apply all$/i);
+  await main(/^apply all$/i);
   if (await desk.locator('[data-desk-panel="warnings"]').isVisible())
     await table(/^apply anyway$/i);
-  await desk.waitFor({ state: 'hidden', timeout: 9000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 9000 });
+  assert.equal(await draft(), null);
   await main(/^undo$/i);
   assert.equal(await outline(), initial);
   await main(/^redo$/i);

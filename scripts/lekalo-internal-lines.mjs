@@ -8,7 +8,9 @@ const released = process.argv.includes('--beta') || process.argv.includes('--dis
 const server = released
   ? undefined
   : await createServer({
-      cacheDir: 'test-results/vite-internals',
+      cacheDir: process.env.LEKALO_STUDIO_NIGHT
+        ? 'test-results/vite-internals-night'
+        : 'test-results/vite-internals',
       server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
       plugins: [
         {

@@ -37,8 +37,8 @@ type Scope = {
   update: (pins: Watch[]) => void;
   session: boolean;
   sizes?: () => void;
-  table?:()=>void;
-  fitting?: (mode: import('./desk-fit-view').FitMode|'Construct'|'Check') => void;
+  table?: () => void;
+  fitting?: (mode: import('./desk-fit-view').FitMode | 'Construct' | 'Check') => void;
   fullscreen?: boolean;
   rules?: import('./desk-rule-schema').Rule[];
   overlay?: import('./desk-grading').GradeRow;
