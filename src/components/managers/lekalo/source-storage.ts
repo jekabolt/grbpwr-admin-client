@@ -8,6 +8,16 @@ import { cardSchema } from './sheet-layers';
 type PatternSource = PatternSourceFiles & Readonly<{ size?: string }>;
 export type ActivePatternSource = PatternSource | ShirtDraftProject;
 
+/** Another size, new grading rules or the first pattern of an empty draft stay in the open project. */
+export function continuesPatternProject(
+  next: ActivePatternSource,
+  open: ActivePatternSource,
+  openIsEmpty: boolean,
+): boolean {
+  if (isShirtDraftProject(next)) return isShirtDraftProject(open) && next.id === open.id;
+  return isShirtDraftProject(open) ? openIsEmpty : next.file === open.file;
+}
+
 async function documentStore<T>(
   mode: IDBTransactionMode,
   task: (store: IDBObjectStore) => IDBRequest<T>,

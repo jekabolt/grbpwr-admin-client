@@ -635,6 +635,7 @@ import {
   type ShirtDesign,
 } from './colorways';
 import {
+  continuesPatternProject,
   readActivePatternSource,
   readDraftProjects,
   writeActivePatternSource,
@@ -5244,6 +5245,18 @@ function ShirtWorkbench({
     setProjectAddress(saved);
   }
 
+  /** The next save makes a project of its own instead of a new revision of the one open before. */
+  function leaveServerProject() {
+    latestProject.current = undefined;
+    documentOnServer.current = false;
+    setRemoteProject(undefined);
+    setServerState('idle');
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('project') || params.get('project') === sampleProject) return;
+    ['project', 'projectLock', 'projectTitle'].forEach((key) => params.delete(key));
+    navigate({ search: params.toString() }, { replace: true, state: window.history.state?.usr });
+  }
+
   function queueServerWrite<T>(write: () => Promise<T>) {
     const turn = serverWrites.current.then(write);
     serverWrites.current = turn.catch(() => undefined);
@@ -5341,9 +5354,10 @@ function ShirtWorkbench({
     setError(false);
     setMessage('');
     try {
+      await serverWrites.current;
       const stored = await getPatternProjectArchive(adminService, id);
       const archive = await readShirtProjectArchive(stored.archive);
-      if (!(await openDocument(archive.document, archive))) return false;
+      if (!(await openDocument(archive.document, archive, true))) return false;
       acceptServerProject(stored.project);
       documentOnServer.current = true;
       setServerState('idle');
@@ -13044,11 +13058,14 @@ function ShirtWorkbench({
   async function openDocument(
     next: ActivePatternSource,
     archive?: Awaited<ReturnType<typeof readShirtProjectArchive>>,
+    fromServer = false,
   ) {
     setImporting(true);
     setError(false);
     setMessage('');
     try {
+      // A save on its way belongs to the document that is still open.
+      await serverWrites.current;
       const loaded = isShirtDraftProject(next)
         ? await readShirtDraftProject(next)
         : await readShirtPatternSource(next, next.size);
@@ -13155,6 +13172,14 @@ function ShirtWorkbench({
         ? next
         : { ...next, size: imported.projection.sizeToken, card: imported.sheetLayers?.card };
       const resumeId = await writeActivePatternSource(active);
+      const sameProject =
+        !archive &&
+        continuesPatternProject(next, activeDocument, fixture.pieces.length === 0);
+      if (!sameProject) {
+        documentOnServer.current = false;
+        // Whatever is drawn or imported for a tech card stays in that card's project.
+        if (!fromServer && !techCardEntry) leaveServerProject();
+      }
       const url = new URL(window.location.href);
       if (url.searchParams.get('project') === sampleProject) url.searchParams.delete('project');
       if (!url.searchParams.has('project') && !url.searchParams.has('techCard')) {
@@ -13192,15 +13217,8 @@ function ShirtWorkbench({
       setActivePomId(undefined);
       measure.begin();
       finishSurfaceMeasure();
-      // A model belongs to its project: another size, new rules or the first pattern of an empty
-      // project keep it, and any other pattern starts by choosing its own.
-      const sameProject =
-        !archive &&
-        (isShirtDraftProject(next)
-          ? next.id === draftProject?.id
-          : next.file === sourceFiles?.file || (Boolean(draftProject) && !fixture.pieces.length));
-      if (!sameProject) documentOnServer.current = false;
       setChangingModel(false);
+      // A model belongs to its project: any other pattern starts by choosing its own.
       const nextMannequin = archive
         ? archive.project.mannequin
         : readMannequin(mannequinKey(imported)) ?? (sameProject ? pickedMannequin : undefined);
