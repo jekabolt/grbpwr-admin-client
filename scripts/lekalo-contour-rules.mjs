@@ -436,7 +436,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   if (joint) assert.equal(await drawn(), 3);
   assert.deepEqual(await moved(), saved);
   if (refs) assert.deepEqual(await references(), kept);
-  if (only && width === 1440) {
+  if (only) {
     // Simulate a crash during a multi-size undo, after M and S but before L.
     const journal = await page.evaluate(() => {
       const prefix = 'lekalo:shirt-workspace-pieces:1:';

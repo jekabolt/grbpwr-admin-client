@@ -119,6 +119,17 @@ export function AtDrawing({
 }
 
 const saved = new WeakMap<HTMLElement, Point>();
+const warningSelector = '[data-contour-tools] > [role="alert"]';
+
+function keypadBounds(root: HTMLElement) {
+  const frame = bounds(root);
+  const warning = root.querySelector(warningSelector);
+  if (warning && getComputedStyle(warning).visibility === 'visible') {
+    frame.top = Math.max(frame.top, warning.getBoundingClientRect().bottom + 6);
+  }
+  return frame;
+}
+
 export function useFloatingPad(open: boolean, right: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; dx: number; dy: number } | undefined>(undefined);
@@ -127,7 +138,7 @@ export function useFloatingPad(open: boolean, right: boolean) {
     const root = el?.closest<HTMLElement>('[data-contour-focus]');
     if (!open || !el || !root) return;
     const layout = () => {
-      const frame = bounds(root);
+      const frame = keypadBounds(root);
       const { width: w, height: h } = el.getBoundingClientRect();
       const last = saved.get(root);
       const dock = root.querySelector<HTMLElement>(
@@ -164,7 +175,21 @@ export function useFloatingPad(open: boolean, right: boolean) {
       '[data-fit-board] [data-at-drawing], [data-contour-tools] > footer',
     );
     if (dock) observer.observe(dock);
+    // Validation can mount or wrap a warning while the keypad is already open.
+    const tools = el.closest('[data-contour-tools]');
+    let warning = tools?.querySelector(warningSelector);
+    if (warning) observer.observe(warning);
+    const changes = new MutationObserver(() => {
+      const next = tools?.querySelector(warningSelector);
+      if (next === warning) return;
+      if (warning) observer.unobserve(warning);
+      warning = next;
+      if (warning) observer.observe(warning);
+      layout();
+    });
+    if (tools) changes.observe(tools, { childList: true });
     return () => {
+      changes.disconnect();
       observer.disconnect();
       drag.current = undefined;
     };
@@ -191,7 +216,7 @@ export function useFloatingPad(open: boolean, right: boolean) {
           d = drag.current,
           root = el?.closest<HTMLElement>('[data-contour-focus]');
         if (!el || !root || d?.id !== e.pointerId) return;
-        const box = bounds(root);
+        const box = keypadBounds(root);
         const p = {
           x: clamp(e.clientX - d.dx, box.left, box.right - el.offsetWidth),
           y: clamp(e.clientY - d.dy, box.top, box.bottom - el.offsetHeight),

@@ -1781,6 +1781,32 @@ try {
       } else await field.fill('8');
       await press(/^range$/i);
       await field.fill('9999');
+      if (touch) {
+        const checkWarning = () =>
+          page.waitForFunction(
+            () => {
+              const warning = document.querySelector('[data-contour-tools] > [role="alert"]');
+              const pad = document.querySelector('[data-contour-keypad]');
+              const footer = document.querySelector('[data-contour-tools] > footer');
+              if (!warning || !pad || !footer) return false;
+              const box = pad.getBoundingClientRect();
+              return (
+                warning.getBoundingClientRect().bottom <= box.top &&
+                box.bottom <= footer.getBoundingClientRect().top
+              );
+            },
+            undefined,
+            { timeout: 5000 },
+          );
+        await checkWarning();
+        const original = page.viewportSize();
+        await page.setViewportSize({ width: original.height, height: original.width });
+        await press(/^switch keypad side$/i);
+        await checkWarning();
+        await snap('warning-turned');
+        await page.setViewportSize(original);
+        await checkWarning();
+      }
       await snap('range-warning');
       await press(/^use maximum$/i);
       await press(/^cancel$/i);
