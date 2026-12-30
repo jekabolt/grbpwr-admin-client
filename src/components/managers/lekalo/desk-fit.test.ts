@@ -123,6 +123,9 @@ describe('Fitting on the shirt stitch line', () => {
     ['BP_1', 'hem', 10],
     ['FP_L', 'shoulder', 2],
     ['SL_R', 'sleeve', 12],
+    ['SL_R', 'sleeveLength', 15],
+    ['SL_L', 'sleeveLength', -8],
+    ['FP_L', 'shoulderLength', 7],
     ['BP_1', 'waist', -10],
     ['BP_1', 'chest', 20],
   ] as [string, Task, number][]) {
@@ -136,6 +139,28 @@ describe('Fitting on the shirt stitch line', () => {
       60000,
     );
   }
+  it('changes shoulder span along the original slope and holds the neck point', () => {
+    const id = 'FP_L';
+    const refs = landmarks(raw, id, 'shoulderLength')[0]!;
+    const out = construct(start(), id, 'shoulderLength', 7, refs);
+    const ends = (f: ShirtFixture) => {
+      const ring = material(f, id).ring;
+      const at = (key: string) => ring.find((n) => n.vertexId === key)!.pointMm;
+      const a = at(refs.from),
+        b = at(refs.to);
+      return {
+        a,
+        angle: Math.atan2(b.y - a.y, b.x - a.x),
+        length: Math.hypot(b.x - a.x, b.y - a.y),
+      };
+    };
+    const before = ends(raw),
+      after = ends(out.next.plan.candidate);
+    expect(after.length - before.length).toBeCloseTo(7, 2);
+    expect(after.angle).toBeCloseTo(before.angle, 4);
+    expect(after.a.x).toBeCloseTo(before.a.x, 3);
+    expect(after.a.y).toBeCloseTo(before.a.y, 3);
+  });
   it('rejects invalid targets and preserves the original state', () => {
     const s = start(),
       id = 'FP_L',

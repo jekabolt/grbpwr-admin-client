@@ -30,6 +30,8 @@ export const tasks = {
   hem: 'Panel length',
   shoulder: 'Shoulder slope',
   sleeve: 'Sleeve width',
+  sleeveLength: 'Sleeve length',
+  shoulderLength: 'Shoulder length',
   neck: 'Neck drop',
   waist: 'Waist width',
   chest: 'Chest circumference',
@@ -42,7 +44,7 @@ export type Span = { pieceId: string; a: Point; b: Point };
 export type Basis = {
   value: number;
   spans: Span[];
-  axis: 'x' | 'y' | 'angle';
+  axis: 'x' | 'y' | 'angle' | 'distance';
   refs?: Reference;
   intake?: number;
 };
@@ -84,9 +86,9 @@ export function landmarks(f: Fixture, id: string, task: Task) {
       ? /armhole/i
       : task === 'neck'
         ? /^Neckline/i
-        : task === 'shoulder'
+        : task === 'shoulder' || task === 'shoulderLength'
           ? /^(Right|Left) shoulder/i
-          : task === 'sleeve'
+          : task === 'sleeve' || task === 'sleeveLength'
             ? /sleeve underarm/i
             : task === 'hem'
               ? /^(Right|Left) side/i
@@ -108,6 +110,11 @@ export function landmarks(f: Fixture, id: string, task: Task) {
         return [{ from: high ? span.start : span.end, to: high ? span.end : span.start }];
       }),
     );
+  if (task === 'sleeveLength' && spans.length === 2) {
+    const top = ring.reduce((a, b) => (a.pointMm.y > b.pointMm.y ? a : b));
+    const bottom = spans.map((s) => s.to).sort((a, b) => vertex(ring, a).y - vertex(ring, b).y)[0]!;
+    return [{ from: top.vertexId, to: bottom }];
+  }
   if (task === 'sleeve')
     return spans.length === 2 ? [{ from: spans[0]!.from, to: spans[1]!.from }] : [];
   // Back neckline has two high corners. Locate its lowest station on the actual span.
@@ -192,6 +199,11 @@ export function basis(f: Fixture, id: string, task: Task, refs?: Reference, leve
   if (!refs || refs.from === refs.to) throw Error('Tap a fixed reference, then the point to move.');
   const a = vertex(ring, refs.from),
     b = vertex(ring, refs.to);
+  if (task === 'shoulderLength') {
+    const value = dist(a, b);
+    if (value < 2) throw Error('Choose the neck point and shoulder tip.');
+    return { value, axis: 'distance', refs, spans: [{ pieceId: id, a, b }] };
+  }
   const axis = task === 'width' || task === 'sleeve' ? 'x' : task === 'shoulder' ? 'angle' : 'y';
   const value = axis === 'angle' ? angle(a, b) : Math.abs(b[axis] - a[axis]);
   if (axis === 'angle' && Math.abs(a.x - b.x) < 2)
@@ -313,7 +325,7 @@ export function construct(
     }
     if (task === 'waist') return waistSteps(f, id, level ?? waistLevel(f, id), delta, share, reach);
     const { a, b } = start.spans[0]!;
-    if (task === 'hem') {
+    if (task === 'hem' || task === 'sleeveLength') {
       const sign = Math.sign(b.y - a.y) || -1;
 
       return [
@@ -357,9 +369,11 @@ export function construct(
           x: a.x + Math.sign(b.x - a.x) * d * Math.cos(rad) - b.x,
           y: a.y - d * Math.sin(rad) - b.y,
         }
-      : start.axis === 'x'
-        ? { x: (Math.sign(b.x - a.x) || 1) * delta, y: 0 }
-        : { x: 0, y: (Math.sign(b.y - a.y) || -1) * delta };
+      : start.axis === 'distance'
+        ? { x: ((b.x - a.x) * delta) / d, y: ((b.y - a.y) * delta) / d }
+        : start.axis === 'x'
+          ? { x: (Math.sign(b.x - a.x) || 1) * delta, y: 0 }
+          : { x: 0, y: (Math.sign(b.y - a.y) || -1) * delta };
     const distance = Math.min(reach, d * 0.98);
     const move = moveStations(ring, [refs.to], v, { before: distance, after: distance });
     return [{ pieceId: id, proposal: { move } }];

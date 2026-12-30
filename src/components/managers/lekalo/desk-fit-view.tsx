@@ -329,9 +329,13 @@ export function FitBoard({
             : 'Tap the fixed reference on the outline'
           : task === 'armhole' && active === 'BP_1'
             ? 'Back below yoke · drag the underarm'
-            : task === 'hem'
-              ? 'Drag the hem point'
-              : 'Drag the solid point or enter a change';
+            : task === 'sleeveLength'
+              ? 'Cap to cuff · drag the cuff'
+              : task === 'shoulderLength'
+                ? 'Neck to tip · slope stays fixed'
+                : task === 'hem'
+                  ? 'Drag the hem point'
+                  : 'Drag the solid point or enter a change';
   const firstTap =
     manual?.length === 1 ? ring.find((v) => v.vertexId === manual[0])?.pointMm : undefined;
   const points =
@@ -340,6 +344,8 @@ export function FitBoard({
   function offset(point: Point) {
     if (!base || !span) return 0;
     const { a, b } = orient(base.spans[0]!);
+    if (axis === 'distance')
+      return ((point.x - b.x) * (b.x - a.x) + (point.y - b.y) * (b.y - a.y)) / base.value;
     if (axis === 'angle')
       return (Math.atan2(a.y - point.y, Math.abs(point.x - a.x)) * 180) / Math.PI - base.value;
     const dir = axis === 'x' ? 'x' : 'y';
@@ -1086,7 +1092,11 @@ function Dimension({
   text: string;
 }) {
   const c =
-    measure.axis === 'angle' ? a : measure.axis === 'x' ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
+    measure.axis === 'angle' || measure.axis === 'distance'
+      ? a
+      : measure.axis === 'x'
+        ? { x: a.x, y: b.y }
+        : { x: b.x, y: a.y };
   return (
     <g pointerEvents='none' data-fit-dimension='' fill='none' stroke={ink} strokeWidth={1.5 * unit}>
       <polyline points={coords([a, c, b])} strokeDasharray={unit * 4} />

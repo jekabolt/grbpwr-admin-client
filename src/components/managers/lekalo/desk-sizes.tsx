@@ -38,6 +38,18 @@ export function GradeInk({
       {shape.allowance && (
         <polygon points={coords(shape.allowance)} strokeOpacity={0.45} strokeWidth={unit} />
       )}
+      {shape.drawings?.map((p, i) =>
+        p.length === 1 ? (
+          <circle data-grade-drawing='' key={'dot' + i} cx={p[0]!.x} cy={-p[0]!.y} r={unit * 3} />
+        ) : (
+          <polyline
+            data-grade-drawing=''
+            key={'line' + i}
+            points={coords(p)}
+            strokeWidth={unit * 1.5}
+          />
+        ),
+      )}
       {shape.notches?.map((p, i) => <polyline key={i} points={coords(p)} strokeWidth={unit * 2} />)}
       <polygon
         data-grade-overlay={size}

@@ -3,32 +3,36 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
-const server = await createServer({
-  ...(process.env.LEKALO_STUDIO_NIGHT ? { cacheDir: 'test-results/vite-studio-night' } : {}),
-  server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
-  plugins: [
-    {
-      name: 'contour-smoke',
-      // Keep requests local without pausing every worker import in Playwright.
-      // Intercepting in-flight module workers on WebKit reload can raise page errors.
-      configureServer(server) {
-        server.middlewares.use((req, res, next) => {
-          res.setHeader(
-            'Content-Security-Policy',
-            "default-src 'self' blob: data:; connect-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:;",
-          );
-          if (req.url.startsWith('/api/')) {
-            res.statusCode = 404;
-            res.end();
-            return;
-          }
-          next();
-        });
-      },
-      transformIndexHtml: {
-        order: 'pre',
-        handler:
-          () => `<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="root"></div><script type="module">
+import { setupRelease, releaseUrl } from './lekalo-desk-release.mjs';
+const released = process.argv.includes('--beta') || process.argv.includes('--dist');
+const server = released
+  ? undefined
+  : await createServer({
+      ...(process.env.LEKALO_STUDIO_NIGHT ? { cacheDir: 'test-results/vite-studio-night' } : {}),
+      server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
+      plugins: [
+        {
+          name: 'contour-smoke',
+          // Keep requests local without pausing every worker import in Playwright.
+          // Intercepting in-flight module workers on WebKit reload can raise page errors.
+          configureServer(server) {
+            server.middlewares.use((req, res, next) => {
+              res.setHeader(
+                'Content-Security-Policy',
+                "default-src 'self' blob: data:; connect-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:;",
+              );
+              if (req.url.startsWith('/api/')) {
+                res.statusCode = 404;
+                res.end();
+                return;
+              }
+              next();
+            });
+          },
+          transformIndexHtml: {
+            order: 'pre',
+            handler:
+              () => `<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="root"></div><script type="module">
         import {createElement as h} from 'react';
         import {createRoot} from 'react-dom/client';
         import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
@@ -64,14 +68,14 @@ const server = await createServer({
         createRoot(document.getElementById('root')).render(
           h(QueryClientProvider,{client:new QueryClient()},h(BrowserRouter,null,h(LekaloWorkbench))));
       </script></body></html>`,
-      },
-    },
-  ],
-});
+          },
+        },
+      ],
+    });
 let browser, activePage;
 try {
-  await server.listen();
-  const url = new URL('?project=sample', server.resolvedUrls.local[0]);
+  await server?.listen();
+  const url = released ? releaseUrl : new URL('?project=sample', server.resolvedUrls.local[0]);
   const useWebKit = process.argv.includes('--webkit');
   browser = await (useWebKit ? webkit : chromium).launch();
   const errors = [];
@@ -82,6 +86,11 @@ try {
         : { viewport: { width: 1440, height: 900 } },
     );
     activePage = page;
+    if (released) {
+      if (paired || process.argv.includes('--real-sizes'))
+        throw Error('This fixture requires local sources.');
+      await setupRelease(page);
+    }
     if (useWebKit)
       page.on('requestfailed', (request) => {
         if (request.resourceType() === 'script')
@@ -1671,5 +1680,5 @@ try {
   throw e;
 } finally {
   await browser?.close();
-  await server.close();
+  await server?.close();
 }
