@@ -15,12 +15,14 @@ const tools = [
 ] as const;
 export type DeskTool = (typeof tools)[number][0] | 'multi';
 export function DeskTools({
+  contour,
   run,
   active,
   internal = false,
   count = 0,
   locked = false,
 }: {
+  contour?: { notch: () => void; comb: boolean; toggle: () => void };
   run: (tool: DeskTool) => void;
   active?: DeskTool;
   internal?: boolean;
@@ -98,6 +100,49 @@ export function DeskTools({
             <span>{name}</span>
           </Button>
         ))}
+        {contour && (
+          <>
+            <Button
+              type='button'
+              variant='secondary'
+              size='xs'
+              aria-label='Draw notch'
+              onClick={contour.notch}
+            >
+              <svg
+                width='18'
+                height='18'
+                viewBox='0 0 20 20'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='1.4'
+              >
+                <path d='M1 12h6l3-6 3 6h6M10 15v4' />
+              </svg>
+              <span>Notch</span>
+            </Button>
+            <Button
+              type='button'
+              variant={contour.comb ? 'main' : 'secondary'}
+              aria-pressed={contour.comb}
+              size='xs'
+              aria-label='Curvature'
+              onClick={contour.toggle}
+            >
+              <svg
+                width='18'
+                height='18'
+                viewBox='0 0 20 20'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='1.4'
+              >
+                <path d='M2 17Q6 6 18 13M4 13l-3-4m6 2-3-6m7 6-1-8m5 9 2-5' />
+              </svg>
+              <span>Curve</span>
+            </Button>
+          </>
+        )}
       </div>
     </>
   );

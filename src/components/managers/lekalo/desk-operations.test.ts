@@ -1,3 +1,5 @@
+import { seamTransfer } from './desk-transfer';
+import { extractPiece, unfoldPath } from './desk-extract';
 import { beforeAll, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
@@ -49,4 +51,33 @@ it('splits and rejoins an authored cubic, retaining tangents and identity', () =
   expect(joined).toHaveLength(1);
   expect(joined[0]!.id).toBe(rounded.id);
   expect(markPath(f, joined[0]!)).toEqual(markPath(f, rounded));
+});
+
+it('walks an internal guide to Back in sewing order without changing its length', () => {
+  const front = line([125, 1100], [170, 1100]);
+  const seam = f.seams.find((v) => v.name === 'Left side')!;
+  const transfer = seamTransfer(f, front, seam.id);
+  expect(transfer.copy.pieceId).not.toBe(front.pieceId);
+  expect(pathOf(markPath(f, transfer.copy), false)!.total).toBeCloseTo(45, 5);
+  expect(() => validateInternal(f, [], [transfer.copy])).not.toThrow();
+});
+it('unfolds a half pocket without a centre seam and projects the cut edge', () => {
+  const half = [
+    { x: 90, y: 1100 },
+    { x: 140, y: 1100 },
+    { x: 140, y: 1000 },
+    { x: 90, y: 1000 },
+  ];
+  const sewing = unfoldPath(half, 1);
+  expect(Math.max(...sewing.map((p) => p.x))).toBeCloseTo(190);
+  const piece = extractPiece(f, 'FP_L', {
+    kind: 'extract',
+    name: 'Pocket',
+    sewing,
+    allowance: 8,
+    id: '12345678-9abc-4def-8123-456789abcdef',
+  });
+  expect(Math.max(...piece.outline.map((p) => p.x))).toBeCloseTo(198);
+  expect(piece.sewing).toEqual(sewing);
+  expect(piece.features?.grain).toBeTruthy();
 });

@@ -121,7 +121,7 @@ export function useAlignment(
           {options && (
             <div
               data-align-options=''
-              className='absolute right-0 top-full z-10 flex flex-wrap items-center gap-1 border border-borderColor bg-bgColor px-1'
+              className='order-last flex flex-wrap items-center gap-1 border border-borderColor bg-bgColor px-1'
             >
               <Command pressed={mirror} onClick={() => set({ ...view, mirror: !mirror })}>
                 Flip

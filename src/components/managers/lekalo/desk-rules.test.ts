@@ -1,3 +1,6 @@
+import {insertContourStations} from './contour-insert';
+import {stitchPiece} from './contour-stitch';
+import {gradedNotches} from './studio-grade';
 import { it, expect, vi, afterEach } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { readShirtPatternSource } from './pattern-source';
@@ -229,6 +232,22 @@ it.skipIf(!original)(
     expect(row.shapes[0]!.sewing).toBe(true);
     const saved = gradeCommit(root.geometry!, [row]).range![0]!;
     expect(JSON.parse(saved.after!)[id].moves[0].stitch.offsets.length).toBeGreaterThan(0);
+    const inserted=insertContourStations(source,source,root.geometry!,stitchPiece(source,piece)!,{name:'Back',...shirtPieceDimensions(piece),moves:[]},0,{kind:'split',ratio:.4},true,'61b0a7f6-26ad-4483-9bc5-6122bf6e39c8');
+    const base=applyWorkspacePattern(source,inserted.nextState);
+    const changed=applyShirtPieceEdits(base,{[id]:inserted.edit});
+    const splitState={...state,root:{...root,base:source},plan:{...root,base,candidate:changed,geometry:inserted.nextState}};
+    const grade=async()=>({...data,geometryBefore:null,marksBefore:null});
+    const splitRow=await inspectGrade('L',splitState,reviewContour(source,changed,id,new Set()),id,grade,[]);
+    expect(splitRow.blocked).toBeUndefined();
+    expect(splitRow.change?.columns?.[0]?.index).toBe(2);
+    expect(splitRow.shapes[0]!.after?.length).toBe(ring.length+1);
+    const cut=piece.contours[0].vertices;
+    const marks=gradedNotches([], [{mode:'notch',pieceId:id,id:'n1',points:[cut[0]!.pointMm],edges:[cut[0]!.vertexId,cut[1]!.vertexId],edgeFraction:.4}],source,[]);
+    const notched={...candidate,authoredPatternMarks:marks};
+    const notchRow=await inspectGrade('L',{...state,plan:{...state.plan,candidate:notched}},reviewContour(source,notched,id,new Set()),id,grade,[]);
+    expect(notchRow.blocked).toBeUndefined();
+    expect(notchRow.change?.columns?.[0]?.index).toBe(1);
+    expect(JSON.parse(notchRow.change!.columns![0]!.after!).some((m:{id:string})=>m.id==='n1')).toBe(true);
     const locked = await inspectGrade(
       'L',
       state,

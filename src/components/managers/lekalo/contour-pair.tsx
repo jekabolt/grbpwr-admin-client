@@ -575,8 +575,8 @@ function Labels({ change, active }: Props) {
 
 export function PairPreview(props: Props & { expand: () => void }) {
   return (
-    <div className='px-1'>
-      <div className='pb-1 text-center text-textBaseSize'>{seamHeadline(props.change)}</div>
+    <div data-seam-comparison='' className='px-1'>
+      <div className='pb-1 text-center text-small'>{seamHeadline(props.change)}</div>
       <Button
         variant='surface'
         type='button'

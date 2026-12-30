@@ -90,7 +90,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     const before = await path();
     const peer = screen.locator('[data-aligned-peer] path').first();
     const old = await peer.getAttribute('d');
-    await main(/^shape by hand$/i);
+    await main(/^bend$/i);
     await main(/^shape both edges$/i);
     const middle = await pos(0.5);
     console.log('Checking both', width, middle);
@@ -299,7 +299,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
   assert.match(await value(), /vs target/);
   await main(/^pinned measurement$/i);
   await main(/^clear$/i);
-  await main(/^shape by hand$/i);
+  await main(/^bend$/i);
   await span.waitFor({ timeout: 5000 });
   const mid = await pos(0.5);
   await drag(mid, { x: mid.x - 8, y: mid.y + 9 });

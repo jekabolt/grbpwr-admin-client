@@ -133,7 +133,7 @@ export function useCutTool(
     setPieceId(undefined); setAnchors([]); setHover(undefined); setError(undefined);
     setPickedGuide(undefined); setGuideError(''); setNotice(undefined);
   }
-  function useGuide(guide: CutGuide) {
+  function useGuide(guide: CutGuide, fail: (text: string) => void = setGuideError) {
         try {
           const reason = blocked(guide.pieceId, guide);
           if (reason) throw new Error(reason);
@@ -251,7 +251,7 @@ export function useCutTool(
     if (!anchors.length && (mode === 'cut' || mode === 'cut-only')) {
       const guide = hitGuide(event, Boolean(target?.edge));
       if (guide) {
-        useGuide(guide);
+        useGuide(guide, fail);
         return true;
       }
     }

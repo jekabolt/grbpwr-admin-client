@@ -21,7 +21,7 @@ export type PairStep = { pieceId: string } & (
   | { repair: Repair }
 );
 export type ConstructionRequest = { pieceId: string } & (
-  | { kind: 'facing' | 'spread' }
+  | { kind: 'facing' | 'spread' | 'pivot' }
   | { kind: 'transfer'; dartId: string }
   | { kind: 'cut'; markId?: string }
 );

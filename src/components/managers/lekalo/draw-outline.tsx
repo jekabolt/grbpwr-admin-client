@@ -386,10 +386,16 @@ export function useDrawPatternOutline(
     beginDimension,
     exactSegment,
     dimensionPanel: dimension && (
-      <form aria-label='Pen segment dimensions' data-shirt-inline-edit=''
+      <form
+        aria-label='Pen segment dimensions'
+        data-shirt-inline-edit=''
         className='absolute z-30 grid w-64 max-w-[calc(100%-1rem)] grid-cols-2 items-end gap-1 border border-borderColor bg-bgColor p-2 text-micro'
-        style={{ left: `clamp(8px, ${dimension.left + 12}px, max(8px, calc(100% - 280px)))`,
-          top: dimension.digit ? `clamp(8px, ${dimension.top + 16}px, max(8px, calc(100% - 112px)))` : '4rem' }}
+        style={{
+          left: `clamp(8px, ${dimension.left + 12}px, max(8px, calc(100% - 280px)))`,
+          top: dimension.digit
+            ? `clamp(8px, ${dimension.top + 16}px, max(8px, calc(100% - 112px)))`
+            : '4rem',
+        }}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.stopPropagation();
@@ -406,15 +412,39 @@ export function useDrawPatternOutline(
             add({ x: last.x + length * Math.cos(angle), y: last.y + length * Math.sin(angle) })
           )
             setDimension(undefined);
-        }}>
-        <label>Length (cm)
-          <Input name='length' autoFocus defaultValue={dimension.digit} type='number' inputMode='decimal' required step='any' min={0.01} className='w-full min-w-0' />
+        }}
+      >
+        <label>
+          Length (cm)
+          <Input
+            name='length'
+            autoFocus
+            defaultValue={dimension.digit}
+            type='number'
+            inputMode='decimal'
+            required
+            step='any'
+            min={0.01}
+            className='w-full min-w-0'
+          />
         </label>
-        <label>Angle (°)
-          <Input name='angle' defaultValue={dimension.angle} type='number' required step='any' className='w-full min-w-0' />
+        <label>
+          Angle (°)
+          <Input
+            name='angle'
+            defaultValue={dimension.angle}
+            type='number'
+            required
+            step='any'
+            className='w-full min-w-0'
+          />
         </label>
-        <Button type='button' size='xs' variant='secondary' onClick={() => setDimension(undefined)}>Cancel</Button>
-        <Button type='submit' size='xs' variant='main'>Add point</Button>
+        <Button type='button' size='xs' variant='secondary' onClick={() => setDimension(undefined)}>
+          Cancel
+        </Button>
+        <Button type='submit' size='xs' variant='main'>
+          Add point
+        </Button>
       </form>
     ),
     begin,

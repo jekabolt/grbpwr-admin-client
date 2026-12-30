@@ -1,3 +1,4 @@
+import { seamTransfer } from './desk-transfer';
 import { unfoldPath, type ExtractOperation } from './desk-extract';
 import { breakPath, joinPaths, meetGuide, divideEdge, fillet } from './desk-operations';
 import {
@@ -117,6 +118,7 @@ type Panel =
   | 'trace'
   | 'pick'
   | 'extract'
+  | 'transfer'
   | 'geometry'
   | 'nodes'
   | 'arrange'
@@ -1135,6 +1137,44 @@ export function InternalEditor({
           </>
         );
       }
+      case 'transfer': {
+        const choices = f.seams
+          .flatMap((seam) => {
+            try {
+              const transfer = seamTransfer(f, mark, seam.id, index);
+              return [{ ...transfer, seam }];
+            } catch {
+              return [];
+            }
+          })
+          .sort((a, b) => a.gap - b.gap);
+        return (
+          <>
+            <p>
+              Copy from point {index + 1} to the matching panel. Placement follows the notch
+              interval. The copy is independent.
+            </p>
+            {!choices.length && (
+              <p>No matched seam available. Check the seam and planned ease in Walk.</p>
+            )}
+            {choices.map(({ copy, gap, seam }) => (
+              <Action
+                key={seam.id}
+                run={() =>
+                  guard(() => {
+                    const next = validateInternal(source, marks, put(marks, copy));
+                    desk.stage({ ...snap, marks: next, id: copy.id, pieceId: copy.pieceId });
+                    clear();
+                    setSelection({ pieceId: copy.pieceId, id: copy.id });
+                  })
+                }
+              >
+                {seam.name} → {labels.get(copy.pieceId) ?? copy.pieceId} · {fmt(gap)} mm
+              </Action>
+            ))}
+          </>
+        );
+      }
       case 'geometry': {
         const batch = selected.filter((o) => o.mark.id !== mark.id);
         return (
@@ -1374,6 +1414,9 @@ export function InternalEditor({
               >
                 Parallel
               </Action>
+            )}
+            {ready && selected.length === 1 && isPath && !mark.stationPair && (
+              <Action run={() => choosePanel('transfer')}>Copy across seam</Action>
             )}
             {ready && <Action run={() => choosePanel('move')}>Precision</Action>}
             <Action run={() => start('line', true)}>New pen line</Action>

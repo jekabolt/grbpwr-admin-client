@@ -4,7 +4,7 @@ import { plus, minus } from './hand-geometry';
 export function HandGuide({ guide, knot, unit }: { guide?: Guide; knot?: Knot; unit: number }) {
   const ink = 'var(--color-highlightColor)',
     paper = 'var(--color-bgColor)';
-  const a = knot?.tangent && minus(knot, knot.tangent),
+  const a = knot?.tangent && minus(knot, knot.incoming ?? knot.tangent),
     b = knot?.tangent && plus(knot, knot.tangent);
   return (
     <g pointerEvents='none' stroke={ink} fill={paper} strokeWidth={1.4 * unit}>
@@ -35,7 +35,14 @@ export function HandGuide({ guide, knot, unit }: { guide?: Guide; knot?: Knot; u
       )}
       {a && b && (
         <g data-hand-tangent=''>
-          <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} />
+          <polyline
+            fill='none'
+            points={[
+              [a.x, -a.y],
+              [knot!.x, -knot!.y],
+              [b.x, -b.y],
+            ].join(' ')}
+          />
           {[a, b, knot!].map((p, i) => (
             <circle key={i} cx={p.x} cy={-p.y} r={unit * (i === 2 ? 4 : 3)} />
           ))}

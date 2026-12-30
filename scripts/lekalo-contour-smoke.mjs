@@ -363,8 +363,7 @@ try {
     };
     const pointX = () => point.evaluate((n) => n.x.baseVal.value + n.width.baseVal.value / 2);
     const start = await pointX();
-    const a = await center(point),
-      e = await center(edge);
+    const a = await center(point);
     assert.deepEqual(await drag(await center(page.locator('[data-contour-box-surface]')), 24, 12), [
       initial,
       initial,
@@ -384,9 +383,17 @@ try {
     await button(/^chain$/i).click();
     await button(/^reverse$/i).click();
     await button(/^cancel$/i).click();
-    await drag(a, 8, -3, true);
+    // The first committed step opens the draft strip. Its height changes
+    // the available viewport, even after undo (redo is still available).
+    const hit = await center(point);
+    await drag(hit, 8, -3, true);
     assert.ok((await outline()) === shape);
-    assert.deepEqual(await drag(a, 4, -3), [initial, initial]);
+    const restored = await center(point);
+    assert.ok(
+      Math.hypot(restored.x - hit.x, restored.y - hit.y) < 1,
+      'Cancel must preserve the camera',
+    );
+    assert.deepEqual(await drag(restored, 4, -3), [initial, initial]);
     assert.ok((await outline()) !== shape);
     const firstDraft = await outline();
     await drag(await center(point), 7, 1, true);
@@ -396,7 +403,7 @@ try {
     await button(/^keep$/i).click();
     await undo();
     await page.keyboard.down('Alt');
-    assert.deepEqual(await drag(e, 4, -2), [initial, initial]);
+    assert.deepEqual(await drag(await center(edge), 4, -2), [initial, initial]);
     const firstEdge = await outline();
     await drag(await center(edge), 5, 1);
     assert.ok((await outline()) !== firstEdge, 'Re-grab the same edge before applying');
@@ -404,12 +411,12 @@ try {
     assert.ok((await outline()) !== shape);
     await button(/^keep$/i).click();
     await undo();
-    await mouse.click(a.x, a.y, { button: 'right' });
+    await point.click({ button: 'right' });
     await button(/^smooth$/i).click();
     assert.ok((await outline()) !== shape, await tools.innerText());
     await button(/^keep$/i).click();
     await undo();
-    await mouse.click(a.x, a.y, { button: 'right' });
+    await point.click({ button: 'right' });
     await button(/^corner$/i).click();
     const handle = page.locator('[data-draft-curve-handle]').first();
     await button(/^actions$/i).click();
@@ -421,7 +428,7 @@ try {
     assert.ok((await outline()) !== shape, await tools.innerText());
     await button(/^keep$/i).click();
     await undo();
-    await mouse.click(a.x, a.y, { button: 'right' });
+    await point.click({ button: 'right' });
     await page.keyboard.press('Escape');
     await button(/^down$/i).click();
     await button(/absolute coordinates/i).click();
@@ -430,6 +437,7 @@ try {
     await input.press('Enter');
     assert.ok(Math.abs((await pointX()) - start - 2) < 0.01);
     await undo();
+    const e = await center(edge);
     await mouse.click(e.x, e.y);
     await button(/^outside$/i).click();
     await button(/^set length$/i).click();
@@ -439,13 +447,15 @@ try {
     assert.ok((await outline()) !== shape);
     assert.ok(Math.abs(Number(await input.inputValue()) - length - 2) < 0.01);
     await undo();
-    await mouse.dblclick(e.x, e.y);
+    const splitAt = await center(edge);
+    await mouse.dblclick(splitAt.x, splitAt.y);
     await page.locator('[data-contour-point*=":point:"]').first().waitFor();
     assert.equal((await outline()).split(' ').length, shape.split(' ').length + 1);
     await undo();
-    await mouse.move(a.x, a.y);
+    const startPoint = await center(point);
+    await mouse.move(startPoint.x, startPoint.y);
     await mouse.down();
-    await mouse.move(a.x + 6, a.y - 3, { steps: 4 });
+    await mouse.move(startPoint.x + 6, startPoint.y - 3, { steps: 4 });
     await page.keyboard.press('4');
     await tools.getByLabel('Distance (mm)', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
@@ -1225,6 +1235,30 @@ try {
     assert.equal(await cards.count(), 2);
     assert.equal(await review.locator('[data-draft-shape]').count(), 2);
     assert.equal(await cards.locator('button').count(), 3);
+    const toggleView = async (name) => {
+      const control = review.getByRole('button', { name });
+      if (touch) await control.tap();
+      else await control.click();
+    };
+    assert.ok(
+      await review.evaluate(
+        (el) => el.clientWidth >= el.closest('[data-pair-table]').clientWidth * 0.94,
+      ),
+    );
+    await toggleView(/^zoom to changes$/i);
+    const frame = () =>
+      cards
+        .locator('svg[data-draft-shape]')
+        .evaluateAll((nodes) => nodes.map((el) => el.getAttribute('viewBox')));
+    const focused = await frame();
+    assert.ok(await review.locator('[data-detail=true]').count());
+    await snap(paired ? 'notch-detail' : 'detail');
+    await toggleView(/^before$/i);
+    assert.deepEqual(await frame(), focused);
+    assert.equal(await review.locator('[data-draft-after]').count(), 0);
+    await toggleView(/^draft$/i);
+    await toggleView(/^zoom to changes$/i);
+    assert.deepEqual(await saved(), original);
     await press(/^close draft$/i);
     await press(/^undo adjustment$/i);
     assert.match(await table.innerText(), paired ? /\b4(?:\.00)? mm/ : /Back longer by 5\.93 mm/i);
@@ -1361,6 +1395,14 @@ try {
         useWebKit,
         width,
       });
+  } else if (process.argv.includes('--construct')) {
+    const { constructTest } = await import('./lekalo-contour-studio.mjs');
+    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440,390,1180])
+      await constructTest({editor,useWebKit,width});
+  } else if (process.argv.includes('--studio')) {
+    const { studio } = await import('./lekalo-contour-studio.mjs');
+    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440,390,1180])
+      await studio({editor,center,useWebKit,width});
   } else if (process.argv.includes('--hand-pair')) {
     const { together } = await import('./lekalo-contour-hand.mjs');
     for (const width of process.argv.includes('--desktop-only')
@@ -1369,7 +1411,11 @@ try {
         ? [390, 1180]
         : [1440, 390, 1180])
       await together({ editor, center, useWebKit, width });
-  } else if (process.argv.includes('--hand') || process.argv.includes('--hand-chain')) {
+  } else if (
+    process.argv.includes('--rail') ||
+    process.argv.includes('--hand') ||
+    process.argv.includes('--hand-chain')
+  ) {
     const { hand } = await import('./lekalo-contour-hand.mjs');
     for (const width of process.argv.includes('--desktop-only')
       ? [1440]
@@ -1410,6 +1456,14 @@ try {
         ? [390, 1180]
         : [1440, 390, 1180])
       await realSizes({ editor, center, useWebKit, width });
+  } else if (process.argv.includes('--fitting')) {
+    const { fitting } = await import('./lekalo-contour-fitting.mjs');
+    for (const width of process.argv.includes('--desktop-only')
+      ? [1440]
+      : useWebKit
+        ? [390, 1180]
+        : [1440, 390, 1180])
+      await fitting({ editor, center, useWebKit, width });
   } else if (process.argv.includes('--rules')) {
     const { rules } = await import('./lekalo-contour-rules.mjs');
     for (const width of process.argv.includes('--desktop-only')

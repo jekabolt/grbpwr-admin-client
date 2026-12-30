@@ -573,16 +573,28 @@ export function InternalTools({
                   <summary className='flex min-h-11 cursor-pointer items-center underline'>
                     Piece operations
                   </summary>
-                  <p>
-                    {changed
-                      ? 'Applies the whole draft before opening the tool.'
-                      : 'Opens the pattern tool on this piece.'}{' '}
-                    Review the result there before committing.
-                  </p>
                   <div className='flex flex-wrap gap-1'>
                     <Action run={() => launch({ kind: 'spread', pieceId })}>
-                      {changed ? 'Apply & open ' : ''}Slash &amp; spread
+                      Slash &amp; spread
                     </Action>
+                    <Action run={() => launch({ kind: 'pivot', pieceId })}>Pivot</Action>
+                    {darts
+                      .filter((d) => d.pieceId === pieceId && d.kind === 'edge' && !d.fixedMouth)
+                      .map((dart, i) => (
+                        <Action
+                          key={dart.id}
+                          run={() => launch({ kind: 'transfer', pieceId, dartId: dart.id })}
+                        >
+                          Transfer dart {i + 1}
+                        </Action>
+                      ))}
+                  </div>
+                  <p>
+                    {changed
+                      ? 'Facing and cutting apply the current draft first.'
+                      : 'Open the facing or cutting tool on this piece.'}
+                  </p>
+                  <div className='flex flex-wrap gap-1'>
                     <Action run={() => launch({ kind: 'facing', pieceId })}>
                       {changed ? 'Apply & open ' : ''}Facing
                     </Action>
@@ -598,16 +610,6 @@ export function InternalTools({
                         {changed ? 'Apply & open ' : ''}Cut by line
                       </Action>
                     )}
-                    {darts
-                      .filter((d) => d.pieceId === pieceId && d.kind === 'edge' && !d.fixedMouth)
-                      .map((dart, i) => (
-                        <Action
-                          key={dart.id}
-                          run={() => launch({ kind: 'transfer', pieceId, dartId: dart.id })}
-                        >
-                          {changed ? 'Apply & open ' : ''}Transfer dart {i + 1}
-                        </Action>
-                      ))}
                   </div>
                 </details>
               )}

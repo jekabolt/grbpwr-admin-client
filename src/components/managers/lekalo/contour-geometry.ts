@@ -208,8 +208,7 @@ export function oppositeHandle(anchor: ShirtPoint, control: ShirtPoint, other: S
   };
 }
 
-// Preserve the residual of imported DXF samples. Native curves use uniform
-// parameter steps while fitted DXF handles use the original arc parameter.
+// Preserve DXF sample residuals. Native splits retain their material parameters.
 export function handleMove(
   vertices: readonly (Station & { normalizedArc: number })[],
   edits: readonly { curve: WorkspaceOutlineCurve; handle: Handle; to: ShirtPoint }[],
@@ -226,7 +225,7 @@ export function handleMove(
     };
     const span = at(stations.length - 1);
     for (let i = 1; i < stations.length - 1; i++) {
-      const t = native ? i / (stations.length - 1) : at(i) / span;
+      const t = native ? curve.parameters?.[i] ?? i / (stations.length - 1) : at(i) / span;
       const weight = 3 * t * (1 - t) * (handle === 'startControl' ? 1 - t : t);
       const { vertexId } = stations[i]!;
       const prior = all.get(vertexId);

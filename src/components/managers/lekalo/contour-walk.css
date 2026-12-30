@@ -180,7 +180,7 @@
 }
 [data-pair-table]:has(.pair-dock) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(20rem, 32%, 29rem);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 [data-pair-table]:has(.pair-dock) > :first-child {
@@ -192,23 +192,42 @@
 [data-pair-table]:has(.pair-dock) .pair-actions {
   display: none;
 }
-[data-pair-table]:has(.pair-dock) .pair-dock {
-  border-top: none;
-  border-left: var(--edge);
+[data-pair-table]:has([data-draft-review]) .pair-work {
+  display: none;
 }
-@media (max-width: 59.99rem) and (min-height: 31.26rem) {
-  [data-pair-table]:has(.pair-dock) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) min(44dvh, 23rem);
-  }
-  [data-pair-table]:has(.pair-dock) .pair-dock {
-    border-left: none;
-    border-top: var(--edge);
-  }
-  [data-pair-table]:has(.pair-dock) .pair-walk,
-  [data-pair-table]:has(.pair-dock) .pair-blocked {
-    display: none;
-  }
+[data-pair-table]:has(.pair-dock):not(:has([data-draft-review])) {
+  grid-template-rows: auto minmax(0, 1fr) min(45dvh, 18rem);
+}
+[data-pair-table]:has(.pair-dock) :is(.pair-walk, .pair-blocked) {
+  display: none;
+}
+[data-draft-review] .pair-sheet-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.draft-view-tools {
+  display: flex;
+  align-items: center;
+  border-bottom: var(--rule);
+}
+.draft-view-tools button {
+  min-height: var(--hit);
+  padding-inline: var(--spacing-stack);
+}
+.draft-view-tools button[aria-pressed='true'] {
+  background: var(--color-pageBg);
+  color: var(--color-highlightColor);
+}
+.draft-view-tools button:last-child {
+  margin-left: auto;
+}
+.draft-seams {
+  max-height: min(30dvh, 16rem);
+  flex-shrink: 0;
+  overflow: auto;
+  border-top: var(--edge);
 }
 .pair-sheet-body {
   overflow: auto;
@@ -344,6 +363,7 @@ details[open] > .draft-check > span:last-child svg {
 @media (any-pointer: coarse) {
   [data-pair-table] {
     --hit: 44px;
+    --menu-row: var(--hit);
   }
   [data-pair-table] button {
     min-height: var(--hit);
@@ -572,24 +592,81 @@ details[open] > .draft-check > span:last-child svg {
 }
 
 .pair-dock .draft-pieces {
-  grid-template-columns: 1fr;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(24%, min(18rem, 49%))), 1fr));
+  grid-auto-rows: minmax(15rem, 1fr);
+  overflow: auto;
+  --grid: color-mix(in srgb, var(--color-hairline) 50%, transparent);
+  background-image: linear-gradient(to right, var(--grid) 0.6px, transparent 0.6px),
+    linear-gradient(to bottom, var(--grid) 0.6px, transparent 0.6px);
+  background-size: 32px 32px;
 }
-.pair-dock .draft-pieces button {
-  display: grid;
-  grid-template-columns: 3.75rem 1fr;
-  gap: 0.125rem var(--spacing-stack);
-  text-align: left;
-  padding: var(--spacing-stack);
+.pair-dock [data-draft-piece] {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
 }
-.pair-dock .draft-pieces button > span {
-  grid-column: 2;
+.pair-dock [data-draft-piece] button:first-child {
+  flex: 1;
+  background: transparent;
 }
-.pair-dock .draft-pieces button > svg {
-  grid-column: 1;
-  grid-row: 1/4;
-  height: 4rem;
-  margin: 0;
+.pair-dock [data-draft-piece] button:enabled:hover {
+  background: color-mix(in srgb, var(--color-highlightColor) 4%, transparent);
+}
+.pair-dock [data-draft-piece] button > svg {
+  flex: 1;
+  height: 0;
+  min-height: 7.5rem;
   width: 100%;
+  margin: 0;
+}
+.pair-dock [data-draft-piece] button > span {
+  background: var(--color-bgColor);
+  max-width: 100%;
+}
+@media (max-width: 38rem) {
+  .pair-dock .draft-pieces:not([data-piece-count='1'], [data-piece-count='2']) {
+    grid-template-columns: none;
+    grid-auto-columns: 46%;
+    grid-auto-flow: column;
+    scroll-snap-type: x proximity;
+  }
+  .pair-dock .draft-pieces > div {
+    scroll-snap-align: start;
+  }
+}
+@media (max-height: 31.25rem) {
+  [data-draft-review] > :first-child {
+    display: none;
+  }
+  .pair-dock .draft-pieces {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(24%, min(11rem, 32%))), 1fr));
+    grid-auto-rows: minmax(5.5rem, 1fr);
+  }
+  .pair-dock [data-draft-piece] button:first-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto 1fr;
+    align-items: center;
+    padding: 4px;
+    text-align: left;
+  }
+  .pair-dock [data-draft-piece] button:first-child > svg {
+    grid-column: 1;
+    grid-row: 1/-1;
+    height: 100%;
+    min-height: 0;
+  }
+  .pair-dock [data-draft-piece] button:first-child > span {
+    grid-column: 2;
+  }
+  .pair-dock [data-draft-piece] button:first-child > span:first-child {
+    align-self: end;
+  }
+  .pair-dock [data-draft-piece] button:first-child > span:last-child {
+    align-self: start;
+  }
 }
 .pair-dock .pair-sheet-actions {
   gap: 4px;
