@@ -126,10 +126,11 @@ export function seamBrief(change: Change) {
   if (check.kind === 'notch')
     return 'Notch ' + (check.index! + 1) + ' moved ' + amount(check.delta);
   if (check.kind === 'section') {
-    const gap = (row.notches?.sections ?? row.referenceSections)?.[check.index!]?.differenceMm;
-    return gap === undefined
-      ? 'Check section ' + (check.index! + 1)
-      : 'Section ' + (check.index! + 1) + ' · ' + amount(gap) + ' off target';
+    const part = (row.notches?.sections ?? row.referenceSections)?.[check.index!];
+    if (!part) return 'Check notch spacing';
+    const gap = part.differenceMm;
+    if (Math.abs(gap) < 0.005) return 'Check notch spacing';
+    return sideNames[1] + ' ' + amount(gap) + (gap > 0 ? ' over target' : ' short of target');
   }
   const gap = row.differenceMm;
   if (Math.abs(gap) < 0.005) return 'On target';

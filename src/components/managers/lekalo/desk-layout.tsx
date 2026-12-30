@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from 'react';
-import { Select } from 'ui';
+import { EyeNoneIcon, Select } from 'ui';
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { bboxOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import { coords } from './contour-review';
@@ -238,6 +239,7 @@ export function LayoutBar({
   remove: () => void;
   exit: () => void;
 }) {
+  const compact = useMediaQuery('(max-width: 39.99rem)');
   const options = labels.filter((l) => !table.layout.has(l.id));
   return (
     <div
@@ -245,7 +247,10 @@ export function LayoutBar({
       className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-1'
     >
       <Command label='Exit shared table' onClick={exit}>
-        ← Table
+        <span className='sm:hidden' aria-hidden='true'>
+          ←
+        </span>
+        <span className='hidden sm:inline'>exit table</span>
       </Command>
       <Command
         label='Arrange pieces'
@@ -255,7 +260,23 @@ export function LayoutBar({
           table.move(!table.moving);
         }}
       >
-        {table.moving ? 'Done' : 'Arrange'}
+        <span className='sm:hidden' aria-hidden='true'>
+          {table.moving ? (
+            '✓'
+          ) : (
+            <svg
+              width='18'
+              height='18'
+              viewBox='0 0 20 20'
+              fill='none'
+              stroke='currentColor'
+              strokeWidth='1.5'
+            >
+              <path d='M10 1v18M1 10h18M7 4l3-3 3 3M7 16l3 3 3-3M4 7l-3 3 3 3M16 7l3 3-3 3' />
+            </svg>
+          )}
+        </span>
+        <span className='hidden sm:inline'>{table.moving ? 'Done' : 'Arrange'}</span>
       </Command>
       {table.moving && (
         <>
@@ -275,11 +296,11 @@ export function LayoutBar({
           native
           aria-label='Add piece to table'
           value=''
-          className='w-32 shrink-0 text-small'
+          className='w-auto shrink-0 text-small'
           onChange={(e) => add(e.target.value)}
         >
           <option disabled value=''>
-            + Piece
+            {compact ? '+' : '+ piece'}
           </option>
           {options.map((l) => (
             <option key={l.id} value={l.id}>
@@ -292,7 +313,7 @@ export function LayoutBar({
         <Select
           native
           aria-label='Join seam on table'
-          className='w-32 shrink-0 text-small'
+          className='w-auto shrink-0 text-small'
           value={selected ?? ''}
           onChange={(e) => join(e.target.value)}
         >
@@ -304,10 +325,15 @@ export function LayoutBar({
           ))}
         </Select>
       )}
-      <Command onClick={table.fit}>Fit all</Command>
+
       {table.layout.size > 1 && (
         <Command label='Hide active piece from table' onClick={remove}>
-          Hide
+          <span className='sm:hidden'>
+            <EyeNoneIcon />
+          </span>
+          <span className='hidden sm:inline'>
+            hide {labels.find((l) => l.id === active)?.label ?? active}
+          </span>
         </Command>
       )}
       {table.moving && (
@@ -542,7 +568,7 @@ export function TableInk({
             </g>
           );
         })}
-      <g pointerEvents='none' fill='var(--color-highlightColor)'>
+      <g pointerEvents='none' fill='var(--color-labelColor)'>
         {from && to && (
           <g data-related-span='' fill='var(--color-textColor)'>
             <line
@@ -579,7 +605,7 @@ export function TableInk({
               y1={a.y}
               x2={b.x}
               y2={b.y}
-              stroke='var(--color-highlightColor)'
+              stroke='var(--color-labelColor)'
               strokeDasharray='3 4'
               vectorEffect='non-scaling-stroke'
             />
@@ -601,6 +627,11 @@ export function TableInk({
             />
             <text
               data-layout-delta=''
+              fill={
+                change && change.check.priority >= 3
+                  ? 'var(--color-error)'
+                  : 'var(--color-textColor)'
+              }
               x={mainLabel.x}
               y={mainLabel.y}
               stroke='var(--color-bgColor)'
