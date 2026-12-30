@@ -1,3 +1,6 @@
+import { prepareWalk } from './desk-align';
+import { seamWalkContact } from './seam-walk';
+import { AtDrawing } from './canvas-input';
 import { v4 as uuidv4 } from 'uuid';
 import { CurveComb, useRail, type EditTool, type HandTool } from './contour-rail';
 
@@ -450,7 +453,9 @@ function ContourEditor({
   const [multi, setMulti] = useState(false);
   const [absolute, setAbsolute] = useState(false);
   const [normal, setNormal] = useState(false);
-  const [direction, setDirection] = useState<Direction>();
+  const [direction, setDirection] = useState<Direction | undefined>(() =>
+    selection.ids.length ? (selection.edge || selection.chain ? 'Outside' : 'Down') : undefined,
+  );
   const [fromEnd, setFromEnd] = useState(false);
   const [sewing, setSewing] = useState(false);
   const [arcText, setArcText] = useState('');
@@ -1840,7 +1845,13 @@ function ContourEditor({
     );
     const labels = Array.from(layer.querySelectorAll('text')).concat(lengths);
     if (!labels.length) return;
-    const bounds = layer.ownerSVGElement.getBoundingClientRect();
+    const svg = layer.ownerSVGElement.getBoundingClientRect();
+    const bounds = {
+      left: Math.max(0, svg.left),
+      right: Math.min(window.innerWidth, svg.right),
+      top: Math.max(0, svg.top),
+      bottom: Math.min(window.innerHeight, svg.bottom),
+    };
     const occupied = Array.from(
       layer.ownerSVGElement.querySelectorAll('[data-layout-delta],[data-layout-name]'),
       (node) => node.getBoundingClientRect(),
@@ -2028,6 +2039,24 @@ function ContourEditor({
     currentSeam && namedSeam(currentSeam, (key) => pieces.find((p) => p.id === key)?.label ?? key);
   const candidate = exact?.plan?.candidate;
   const shift = worst?.check;
+  const affected = useMemo(() => {
+    if (!candidate || !worst) return;
+    const plan = prepareWalk(candidate, worst.id);
+    if (plan.status !== 'ready') return;
+    if (shift?.kind === 'notch') {
+      const notch = plan.stops.filter((s) => s.notch)[shift.index ?? 0]?.notch;
+      const at = [notch?.a, notch?.b].find((s) => s?.pieceId === id)?.point;
+      if (at) return { at };
+    }
+    const section = plan.sections[shift?.index ?? 0];
+    if (!section) return;
+    const runs = [section.a, section.b]
+      .find((side) => side.some((r) => r.pieceId === id))
+      ?.filter((r) => r.pieceId === id);
+    if (!runs?.length) return;
+    const at = seamWalkContact(runs, 0.5)?.at;
+    if (at) return { at, runs: shift?.kind === 'section' ? runs : undefined };
+  }, [candidate, worst?.id, shift?.kind, shift?.index, id]);
   const repair = draft?.proposal.repair;
   const hasNotes = !!review?.notices.length || !!review?.otherSizes.size;
   function together() {
@@ -2192,7 +2221,8 @@ function ContourEditor({
           update: (text) => previewLength(text),
         },
       ];
-    if (typedDirection.current) return [{ label: 'Distance', value: distance, update: setTravel }];
+    if (typedDirection.current)
+      return [{ label: 'Distance', caption: 'mm', value: distance, update: setTravel }];
     if (direction)
       return [
         {
@@ -2212,52 +2242,33 @@ function ContourEditor({
       ];
     return (['x', 'y'] as const).map((axis) => ({
       label: (absolute ? '' : 'Δ') + axis.toUpperCase(),
+      caption: absolute ? axis.toUpperCase() : axis === 'x' ? '↔' : '↕',
       value: draft?.cursor ? val(draft.delta[axis]) : typed[axis],
       update: (text) => setVector({ ...typed, [axis]: text }),
     }));
   }
   const fieldItems = fields();
-  // On narrow touch screens the opposite corner can still cover the dimension.
-  // Choose the free vertical space without moving the pattern or changing zoom.
-  useLayoutEffect(() => {
-    if (pad === undefined || panel || warning) return;
-    const board = dock.current;
-    const keypad = board?.querySelector<HTMLElement>('footer [data-contour-keypad]');
-    const layer = group.current;
-    if (!board || !keypad || !layer) return;
-    const place = () => {
-      keypad.style.removeProperty('transform');
-      const box = keypad.getBoundingClientRect();
-      const top = (
-        canvas?.querySelector('[data-session-bar]') ?? board.querySelector('header')
-      )?.getBoundingClientRect().bottom;
-      if (top === undefined || box.top <= top + 12) return;
-      const targets = Array.from(
-        layer.querySelectorAll(
-          'text,[data-contour-point][aria-pressed=true],[data-draft-curve-handle-mark]',
-        ),
-      ).map((node) => node.getBoundingClientRect());
-      const covered = (y: number) =>
-        targets.filter(
-          (b) =>
-            b.right > box.left - 6 &&
-            b.left < box.right + 6 &&
-            b.bottom > y - 6 &&
-            b.top < y + box.height + 6,
-        ).length;
-      if (covered(top + 8) < covered(box.top))
-        keypad.style.transform = 'translateY(' + (top + 8 - box.top) + 'px)';
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(board);
-    observer.observe(keypad);
-    return () => {
-      observer.disconnect();
-      keypad.style.removeProperty('transform');
-    };
-  }, [pad, panel, right, canvas, warning, tab, selection]);
-
+  const fieldAnchor = edits
+    ? tab === 'curve' && activeGrip
+      ? gripTo(activeGrip)
+      : selection.edge
+        ? positions[selection.edge.index] && {
+            x:
+              positions[selection.edge.index]!.x * (1 - selection.edge.ratio) +
+              positions[(selection.edge.index + 1) % count]!.x * selection.edge.ratio,
+            y:
+              positions[selection.edge.index]!.y * (1 - selection.edge.ratio) +
+              positions[(selection.edge.index + 1) % count]!.y * selection.edge.ratio,
+          }
+        : positions[first]
+    : undefined;
+  const displacement = (d: Point, separator = ' · ') =>
+    [
+      d.x && Math.abs(d.x) >= 0.005 ? (d.x < 0 ? '← ' : '→ ') + mm(Math.abs(d.x)) : '',
+      d.y && Math.abs(d.y) >= 0.005 ? (d.y < 0 ? '↓ ' : '↑ ') + mm(Math.abs(d.y)) : '',
+    ]
+      .filter(Boolean)
+      .join(separator) || '0 mm';
   const loupe =
     draft?.cursor && gesture.current
       ? draft.grips?.at(-1)?.to ??
@@ -2606,7 +2617,9 @@ function ContourEditor({
                 move={(x, y) => guard(() => apply(deltaDraft(selection, { x, y })))}
               />
             )}
-            <Command onClick={() => motion('move')}>Move</Command>
+            <Command label='Move' onClick={() => motion('move')}>
+              Move · X/Y
+            </Command>
             {only && (
               <Command label='Absolute coordinates' onClick={() => motion('absolute')}>
                 Position · X / Y
@@ -3352,6 +3365,16 @@ function ContourEditor({
             pointerEvents='none'
           />
         )}
+        {fieldAnchor && (
+          <circle
+            data-input-anchor=''
+            r={unit}
+            fill='none'
+            pointerEvents='none'
+            cx={fieldAnchor.x}
+            cy={-fieldAnchor.y}
+          />
+        )}
         <polygon
           data-contour-basis={stitch || (!inner && net) ? 'sewing' : 'cut'}
           data-shirt-edit-contour=''
@@ -3761,6 +3784,8 @@ function ContourEditor({
           tab === 'zone' &&
           (['before', 'after'] as const).map((side, i) => {
             const p = alongOutline(vertices, i ? last : first, i ? 1 : -1, activeReach[side]);
+            const inward =
+              p.x > vertices.reduce((sum, v) => sum + v.pointMm.x, 0) / vertices.length;
             return (
               <g key={side} transform={'translate(' + p.x + ' ' + -p.y + ') scale(' + unit + ')'}>
                 <rect
@@ -3774,7 +3799,8 @@ function ContourEditor({
                 />
                 <text
                   data-influence-dimension=''
-                  x={6}
+                  textAnchor={inward ? 'end' : 'start'}
+                  x={inward ? -6 : 6}
                   y={-6}
                   fontSize={11}
                   fill={ink}
@@ -3796,6 +3822,28 @@ function ContourEditor({
               </g>
             );
           })}
+        {affected && (
+          <g pointerEvents='none'>
+            <circle
+              data-seam-anchor=''
+              cx={affected.at.x}
+              cy={-affected.at.y}
+              r={unit * 3}
+              fill={shift && shift.priority >= 3 ? 'var(--color-error)' : ink}
+            />
+            {affected.runs?.map((run, i) => (
+              <polyline
+                key={i}
+                points={coords(run.stations.map((s) => s.pointMm))}
+                fill='none'
+                stroke='var(--color-error)'
+                strokeDasharray='5 3'
+                strokeWidth={2}
+                vectorEffect='non-scaling-stroke'
+              />
+            ))}
+          </g>
+        )}
         {worst && panel === 'seams' && (
           <g
             data-contour-seam-trace=''
@@ -4040,9 +4088,7 @@ function ContourEditor({
           <div
             ref={dock}
             data-contour-tools=''
-            data-tool-space={
-              !panel && pad === undefined && (tab === 'move' || tab === 'curve') ? '' : undefined
-            }
+            data-tool-space={!panel && (tab === 'move' || tab === 'curve') ? '' : undefined}
             className='pointer-events-none absolute inset-0 z-30 select-none text-small'
             onPointerDown={(e) => {
               // An intervening tool action ends an edge double-tap sequence.
@@ -4154,9 +4200,7 @@ function ContourEditor({
                     °
                   </>
                 ) : (
-                  <>
-                    ΔX {signed(draft.delta.x)} · ΔY {signed(draft.delta.y)}
-                  </>
+                  <>{displacement(draft.delta, '\n')}</>
                 )}
                 {!!measured && (
                   <div>
@@ -4333,16 +4377,6 @@ function ContourEditor({
                   <>
                     <span className='px-2 text-labelColor'>
                       {multi ? 'Select points to add or remove' : 'Select a point or edge'}
-                      {touch && (
-                        <span className='block text-control md:hidden'>
-                          Hold for actions · Pinch to zoom
-                        </span>
-                      )}
-                      <span className='hidden md:inline'>
-                        {keyboardHints &&
-                          '  ·  Shift to add  ·  Right-click for actions  ·  PgUp / PgDn to browse'}
-                        {!keyboardHints && touch && '  ·  Hold for actions  ·  Pinch to zoom'}
-                      </span>
                     </span>
                   </>
                 ) : (
@@ -4365,44 +4399,47 @@ function ContourEditor({
                       ) : (
                         <span className='shrink-0 px-1 text-labelColor'>{title}</span>
                       ))}
-                    <Command
-                      menu
-                      label={modeName}
-                      disabled={(tab === 'length' && dirty) || (tab === 'zone' && !!error)}
-                      onClick={() =>
-                        open(tab === 'curve' ? 'handle' : tab === 'zone' ? 'range' : 'motion')
-                      }
-                    >
-                      {direction &&
-                        tab === 'move' &&
-                        !typedDirection.current &&
-                        direction in directions && (
-                          <span aria-hidden='true'>
-                            {
+                    <AtDrawing target='[data-input-anchor]' kind='edit'>
+                      <Command
+                        menu
+                        label={modeName === 'Move' ? 'X / Y' : modeName}
+                        disabled={(tab === 'length' && dirty) || (tab === 'zone' && !!error)}
+                        onClick={() =>
+                          open(tab === 'curve' ? 'handle' : tab === 'zone' ? 'range' : 'motion')
+                        }
+                      >
+                        {direction &&
+                          tab === 'move' &&
+                          !typedDirection.current &&
+                          direction in directions && (
+                            <span aria-hidden='true'>
                               {
-                                Down: '↓',
-                                Up: '↑',
-                                Left: '←',
-                                Right: '→',
-                                Inside: '',
-                                Outside: '',
-                              }[direction]
-                            }
-                          </span>
-                        )}
-                      {modeName}
-                    </Command>
-                    <Fields
-                      items={fieldItems}
-                      touch={touch}
-                      pad={pad}
-                      onPad={(i) => {
-                        setPanel(undefined);
-                        setPad(i);
-                      }}
-                      right={right}
-                      flip={() => setRight(!right)}
-                    />
+                                {
+                                  Down: '↓',
+                                  Up: '↑',
+                                  Left: '←',
+                                  Right: '→',
+                                  Inside: '',
+                                  Outside: '',
+                                }[direction]
+                              }
+                            </span>
+                          )}
+                        {modeName === 'Move' ? 'X / Y' : modeName}
+                      </Command>
+                      <Fields
+                        floating
+                        items={fieldItems}
+                        touch={touch}
+                        pad={pad}
+                        onPad={(i) => {
+                          setPanel(undefined);
+                          setPad(i);
+                        }}
+                        right={right}
+                        flip={() => setRight(!right)}
+                      />
+                    </AtDrawing>
                     {tab === 'along' ? (
                       <>
                         <Command menu onClick={() => open('origin')}>
@@ -4419,11 +4456,7 @@ function ContourEditor({
                         aria-live='polite'
                       >
                         {draft ? (
-                          <>
-                            ΔX {signed(draft.delta.x)}
-                            <br />
-                            ΔY {signed(draft.delta.y)}
-                          </>
+                          <>{displacement(draft.delta, '\n')}</>
                         ) : (
                           <>
                             + outside
@@ -4431,12 +4464,7 @@ function ContourEditor({
                           </>
                         )}
                       </span>
-                    ) : (
-                      tab !== 'curve' &&
-                      !direction && (
-                        <span className='hidden px-1 text-micro text-labelColor lg:block'>mm</span>
-                      )
-                    )}
+                    ) : null}
                     {tab === 'along' ? null : tab === 'curve' && activeGrip ? (
                       <Command
                         menu
@@ -4500,22 +4528,26 @@ function ContourEditor({
                   </>
                 )}
               </div>
-              {!worst && !repair && !hasNotes && <div className='ml-auto' />}
+              <div className='ml-auto' />
               {(worst || repair || hasNotes) && (
-                <Command label='Seam changes' menu onClick={() => open('seams')}>
-                  <span className='hidden max-w-40 truncate normal-case xl:inline'>
-                    {worst && seamLabel(worst.name)}
-                  </span>
-                  <span
-                    role='status'
-                    className={
-                      'max-w-32 whitespace-normal text-left tabular-nums normal-case lg:max-w-52 ' +
-                      (shift && shift.priority >= 3 ? 'text-highlightColor' : '')
-                    }
-                  >
-                    {status}
-                  </span>
-                </Command>
+                <AtDrawing
+                  target={affected ? '[data-seam-anchor]' : '[data-layout-delta]'}
+                  kind='seam'
+                  avoid='[data-at-drawing=edit]'
+                >
+                  <Command label='Seam changes' menu onClick={() => open('seams')}>
+                    <span className='normal-case'>{worst ? seamLabel(worst.name) : 'Review'}</span>
+                    <span
+                      role='status'
+                      className={
+                        'text-left tabular-nums normal-case ' +
+                        (shift && shift.priority >= 3 ? 'text-highlightColor' : '')
+                      }
+                    >
+                      {status}
+                    </span>
+                  </Command>
+                </AtDrawing>
               )}
               <Command
                 label='Cancel'

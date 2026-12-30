@@ -1,3 +1,4 @@
+import { useFloatingPad } from './canvas-input';
 import { createPortal } from 'react-dom';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Button, Input, ChevronDownIcon, ArrowRightIcon } from 'ui';
@@ -101,6 +102,7 @@ const KEYPAD_KEYS: readonly KeypadKey[] = [
 
 export type NumberField = {
   description?: string;
+  caption?: string;
   label: string;
   value: string;
   update: (s: string) => void;
@@ -115,8 +117,10 @@ export function Fields({
   touch,
   right,
   flip,
+  floating = false,
   keypadHost,
 }: {
+  floating?: boolean;
   keypadHost?: HTMLElement | null;
   items: NumberField[];
   pad?: number;
@@ -145,8 +149,11 @@ export function Fields({
     fresh.current = false;
     item.update(text);
   }
+  const floatingPad = useFloatingPad(floating && !!item && !item.disabled, right);
   const keypad = item && !item.disabled && pad !== undefined && (
     <div
+      ref={floatingPad.ref}
+      data-floating-pad={floating ? '' : undefined}
       data-contour-keypad={right ? 'right' : 'left'}
       className={
         'absolute bottom-full mb-2 w-76 border border-borderColor bg-bgColor p-2 ' +
@@ -156,12 +163,23 @@ export function Fields({
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className='mb-1 flex items-center'>
-        <span className='mr-auto px-1 tabular-nums'>
+        <span
+          className='mr-auto px-1 tabular-nums'
+          {...(floating ? floatingPad.handle : {})}
+          data-pad-handle={floating ? '' : undefined}
+        >
+          {floating && <span aria-hidden='true'>⠿ </span>}
           {item.description ??
             (item.label === '°' ? 'Angle' : item.label === 'mm' ? 'Distance' : item.label)}{' '}
           · {item.value || '0'} {item.unit ?? 'mm'}
         </span>
-        <Command label='Switch keypad side' onClick={flip}>
+        <Command
+          label='Switch keypad side'
+          onClick={() => {
+            floatingPad.reset();
+            flip();
+          }}
+        >
           <ArrowRightIcon className={right ? 'rotate-180' : ''} />
         </Command>
         <Command label='Hide keypad' onClick={hidePad}>
@@ -175,7 +193,8 @@ export function Fields({
             key: 'Next',
             area: 'next',
             tone: 'next',
-            label: canAdvance ? items[1 - pad]?.label : 'done',
+            name: canAdvance ? items[1 - pad]?.label : undefined,
+            label: canAdvance ? items[1 - pad]?.caption ?? items[1 - pad]?.label : 'done',
           },
         ]}
         onPress={press}
@@ -184,45 +203,58 @@ export function Fields({
   );
   return (
     <>
-      {items.map(({ label, description, value, update, disabled, invalid, unit = 'mm' }, i) => (
-        <label
-          key={label}
-          data-contour-field={label}
-          className={
-            'relative flex shrink-0 items-center border text-micro ' +
-            (invalid
-              ? 'border-error'
-              : pad === i
-                ? 'border-highlightColor'
-                : 'border-borderColor focus-within:border-textColor')
-          }
-        >
-          <span className='pointer-events-none absolute left-2 text-labelColor'>{label}</span>
-          <Input
-            ref={(el: HTMLInputElement | null) => {
-              inputs.current[i] = el;
-            }}
-            value={value}
-            inputMode={touch ? 'none' : 'decimal'}
-            disabled={disabled}
-            aria-invalid={invalid}
-            aria-label={(description ?? (label === 'mm' ? 'Distance' : label)) + ' (' + unit + ')'}
+      {items.map(
+        ({ label, caption, description, value, update, disabled, invalid, unit = 'mm' }, i) => (
+          <label
+            key={label}
+            data-contour-field={label}
             className={
-              'border-0 pr-2 text-right text-small tabular-nums [@media(any-pointer:coarse)]:min-h-11 ' +
-              (label.length > 2 ? (label === 'Offset' ? 'w-36 pl-14' : 'w-32 pl-12') : 'w-26 pl-6')
+              'relative flex shrink-0 items-center border text-micro ' +
+              (invalid
+                ? 'border-error'
+                : pad === i
+                  ? 'border-highlightColor'
+                  : 'border-borderColor focus-within:border-textColor')
             }
-            onFocus={(e) => {
-              e.currentTarget.select();
-              fresh.current = true;
-              if (touch) onPad(i);
-            }}
-            onChange={(e) => {
-              fresh.current = false;
-              update(e.currentTarget.value);
-            }}
-          />
-        </label>
-      ))}
+          >
+            <span className='pointer-events-none absolute left-2 text-labelColor'>
+              {caption ?? label}
+            </span>
+            <Input
+              ref={(el: HTMLInputElement | null) => {
+                inputs.current[i] = el;
+              }}
+              value={value}
+              inputMode={touch ? 'none' : 'decimal'}
+              disabled={disabled}
+              aria-invalid={invalid}
+              aria-label={
+                (description ?? (label === 'mm' ? 'Distance' : label)) + ' (' + unit + ')'
+              }
+              className={
+                'border-0 pr-2 text-right text-small tabular-nums [@media(any-pointer:coarse)]:min-h-11 ' +
+                ((caption ?? label).length > 2
+                  ? label === 'Offset'
+                    ? 'w-36 pl-14'
+                    : 'w-32 pl-12'
+                  : 'w-26 pl-6')
+              }
+              onClick={() => {
+                if (touch && pad !== i) onPad(i);
+              }}
+              onFocus={(e) => {
+                e.currentTarget.select();
+                fresh.current = true;
+                if (touch) onPad(i);
+              }}
+              onChange={(e) => {
+                fresh.current = false;
+                update(e.currentTarget.value);
+              }}
+            />
+          </label>
+        ),
+      )}
       {keypadHost && keypad ? createPortal(keypad, keypadHost) : keypad}
     </>
   );

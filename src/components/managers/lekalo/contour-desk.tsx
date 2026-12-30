@@ -1,3 +1,5 @@
+import { AlignIcon } from './canvas-input';
+import { EnterFullScreenIcon } from 'ui';
 import { checkChangedPieces } from './studio-check';
 import { CheckBoard } from './studio-check-view';
 import { StudioBoard } from './studio-board';
@@ -139,7 +141,7 @@ export function PieceInk({
         vectorEffect='non-scaling-stroke'
       />
       <polygon
-        fill={source !== fixture ? 'var(--color-highlightColor)' : 'none'}
+        fill={active && source !== fixture ? 'var(--color-highlightColor)' : 'none'}
         fillOpacity={0.05}
         points={coords(before)}
         stroke='var(--color-labelColor)'
@@ -177,9 +179,9 @@ export function PieceInk({
           <polyline
             key={i}
             points={coords(part.samples)}
-            stroke='var(--color-highlightColor)'
-            strokeOpacity={0.6}
-            strokeWidth={4}
+            stroke={active ? 'var(--color-highlightColor)' : 'var(--color-textColor)'}
+            strokeDasharray={active ? undefined : '6 3'}
+            strokeWidth={active ? 2.5 : 2}
             vectorEffect='non-scaling-stroke'
           />
         ))}
@@ -1522,6 +1524,7 @@ export function ContourDesk({
           ref={stack}
           className='shrink-0'
           data-session-stack=''
+          data-table-tools={onTable && !alignment.on ? '' : undefined}
           inert={restoring || panel === 'confirmDiscard'}
         >
           <div
@@ -1530,23 +1533,34 @@ export function ContourDesk({
             className='flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor px-1'
           >
             <div data-desk-tabs='' className='flex min-w-0 flex-1 overflow-x-auto'>
-              {tabs.map((id) => (
-                <Command
-                  key={id}
-                  pressed={id === active}
-                  label={'Edit ' + name(id)}
-                  onClick={() => select(id)}
-                >
-                  <span className='normal-case'>{name(id)}</span>
-                </Command>
-              ))}
+              {tabs
+                .filter((id) => !onTable || id !== active)
+                .map((id) => (
+                  <Command
+                    key={id}
+                    pressed={id === active}
+                    label={'Edit ' + name(id)}
+                    onClick={() => select(id)}
+                  >
+                    <span className='normal-case'>{name(id)}</span>
+                  </Command>
+                ))}
             </div>
-            {change && (
-              <Command label='Align seam' pressed={alignment.on} onClick={alignment.toggle}>
-                Align
-              </Command>
-            )}
           </div>
+          {(change || onTable) && (
+            <div data-table-actions=''>
+              {change && (
+                <Command label='Align seam' pressed={alignment.on} onClick={alignment.toggle}>
+                  <AlignIcon />
+                </Command>
+              )}
+              {onTable && !alignment.on && (
+                <Command label='Fit all' onClick={table.fit}>
+                  <EnterFullScreenIcon /> <span className='hidden sm:inline'>fit table</span>
+                </Command>
+              )}
+            </div>
+          )}
           {onTable && !alignment.on && (
             <LayoutBar
               selected={selected}

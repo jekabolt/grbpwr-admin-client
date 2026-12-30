@@ -161,7 +161,7 @@
   [data-contour-tools] > footer > div:first-child {
     display: contents;
   }
-  /* A single tool row followed by the fields and confirmation buttons. */
+  /* Keep the confirmation row in place when editing. */
   [data-contour-tools] > footer[data-editing]::after {
     content: '';
     order: 1;
@@ -748,18 +748,6 @@
   [data-contour-panel] > div {
     grid-column: 1/-1;
   }
-  [data-contour-tools] > footer [data-contour-keypad] {
-    left: 0;
-    right: 0;
-    width: 100%;
-    max-width: 100%;
-    margin-bottom: 0;
-    border-width: 1px 0 0;
-    transform: none !important;
-  }
-  [data-contour-focus]:has([data-contour-tools] > footer [data-contour-keypad]) {
-    --reserve-end: 16rem;
-  }
 }
 @media (min-width: 48.01rem) {
   [data-size-canvas] {
@@ -837,49 +825,6 @@
   border: 1px solid var(--color-borderColor);
 }
 
-/* Numeric fields share the same reserved space as the other contour tools. */
-@media (min-width: 48.01rem), (max-height: 31.25rem) {
-  [data-contour-focus]:has([data-contour-tools] > footer [data-contour-keypad='right']) {
-    --reserve-side: var(--tool-width);
-  }
-  [data-contour-focus]:has([data-contour-tools] > footer [data-contour-keypad='left']) {
-    --reserve-left: var(--tool-width);
-  }
-  [data-contour-focus] > [data-cad-zero-connect-canvas-v1],
-  [data-contour-focus] [data-contour-desk='linked'] [data-desk-panes] {
-    margin-left: var(--reserve-left, 0px);
-  }
-  [data-contour-focus] [data-contour-tools] > [role='alert'] {
-    left: var(--reserve-left, 0px);
-  }
-  [data-contour-tools] > footer [data-contour-keypad] {
-    width: var(--tool-width);
-    margin: 0;
-    max-height: calc(
-      100dvh - var(--contour-bar) - var(--desk-rows, 0px) - var(--contour-footer) -
-        env(safe-area-inset-top) - env(safe-area-inset-bottom)
-    );
-    transform: none !important;
-  }
-  [data-contour-tools] > footer [data-contour-keypad='right'] {
-    right: 0;
-  }
-  [data-contour-tools] > footer [data-contour-keypad='left'] {
-    left: 0;
-  }
-}
-@media (max-width: 48rem) and (min-height: 31.26rem) {
-  [data-contour-tools] > footer [data-contour-keypad] {
-    max-height: var(--reserve-end);
-  }
-  [data-contour-tools] > footer [data-contour-keypad] > div {
-    max-width: 21rem;
-  }
-  [data-contour-tools] > footer [data-contour-keypad='right'] > div {
-    margin-left: auto;
-  }
-}
-
 @media (max-width: 48rem), (max-height: 32rem) {
   [data-desk-panel] [data-impact-measure] [data-draft-shape] {
     height: 3rem;
@@ -904,134 +849,6 @@
 [data-fit-board] > footer {
   min-height: var(--contour-bar);
 }
-[data-fit-controls] {
-  width: min(24rem, 40%);
-  border-left: 1px solid var(--color-borderColor);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-[data-fit-controls] > * {
-  flex-shrink: 0;
-}
-[data-fit-controls] > div:first-child {
-  padding-block: var(--spacing-stack);
-  background: var(--color-pageBg);
-}
-[data-fit-options] {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-[data-fit-options] button {
-  white-space: normal;
-  min-width: 0;
-  padding: var(--spacing-stack) 0;
-}
-[data-fit-pad]:empty {
-  display: none;
-}
-[data-fit-pad] {
-  overflow: auto;
-  width: min(21rem, 36%);
-  border-left: 1px solid var(--color-borderColor);
-}
-[data-fit-pad] [data-contour-keypad] {
-  position: static;
-  max-height: none;
-  max-width: none;
-  width: 100%;
-  margin: 0;
-  border: 0;
-}
-[data-fit-pad]:has([data-contour-keypad='left']) {
-  order: -1;
-}
-@media (max-width: 62rem) {
-  [data-fit-work]:has([data-contour-keypad]) [data-fit-controls] {
-    display: none;
-  }
-}
-@media (max-width: 51.99rem) and (min-height: 31.26rem) {
-  [data-fit-work] {
-    flex-direction: column;
-  }
-  [data-fit-work] > div:first-child {
-    min-height: 0;
-  }
-  [data-fit-controls],
-  [data-fit-pad] {
-    width: 100%;
-    max-height: 36dvh;
-    border: 0;
-    border-top: 1px solid var(--color-borderColor);
-  }
-  [data-fit-work] [data-fit-pad]:not(:empty) {
-    order: 1;
-  }
-  [data-fit-pad] [data-contour-keypad] > div {
-    max-width: 22rem;
-  }
-  [data-fit-pad] [data-contour-keypad='right'] > div {
-    margin-left: auto;
-  }
-}
-@media (max-width: 51.99rem) and (min-height: 31.26rem) {
-  [data-fit-work]:has([data-contour-keypad]) [data-fit-controls] {
-    display: flex;
-    order: 2;
-  }
-  [data-fit-work]:has([data-contour-keypad]) [data-fit-controls] > :not([data-fit-input]) {
-    display: none;
-  }
-}
-[data-fit-pair='both'] > button {
-  width: 50%;
-  overflow: hidden;
-}
-[data-fit-board] footer [data-fit-options] {
-  flex: 1;
-  max-width: 45rem;
-  margin-inline: auto;
-}
-[data-fit-impact] {
-  min-width: 0;
-  overflow-x: auto;
-}
-/* Let the seam report wrap before the adjacent action leaves the viewport. */
-[data-fit-impact] > button:first-child {
-  flex-shrink: 1;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-@media (min-width: 52rem) and (min-height: 31.26rem) {
-  [data-fit-board='Balance'] [data-fit-work]:not(:has([data-contour-keypad])) [data-fit-controls] {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.5fr);
-  }
-  [data-fit-board='Balance'] [data-fit-controls] > [data-fit-impact] {
-    grid-column: -2 / -1;
-  }
-}
-@media (max-height: 31.25rem) {
-  [data-fit-board='Balance'] [data-fit-work] {
-    flex-direction: column;
-  }
-  [data-fit-board='Balance'] [data-fit-work] > div:first-child {
-    min-height: 0;
-  }
-  [data-fit-board='Balance'] [data-fit-controls] {
-    flex-direction: row;
-    align-items: center;
-    width: 100%;
-    max-height: 4rem;
-    border: 0;
-    border-top: 1px solid var(--color-borderColor);
-  }
-}
-[data-fit-options] button > span > span:last-child {
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
 /* The tool strip has its own gutter. Flipping sides must leave the drawing scale alone. */
 [data-contour-focus] {
   --rail: 7.5rem;
@@ -1168,27 +985,6 @@
     height: clamp(10rem, 49dvh, 40rem);
   }
 }
-@media (min-width: 52rem) and (min-height: 31.26rem) {
-  [data-fit-work]:not(:has([data-contour-keypad])) {
-    flex-direction: column;
-  }
-  [data-fit-work] > div:first-child {
-    min-height: 0;
-  }
-  [data-fit-work]:not(:has([data-contour-keypad])) [data-fit-controls] {
-    width: 100%;
-    max-height: 30dvh;
-    border: 0;
-    border-top: 1px solid var(--color-borderColor);
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-content: start;
-  }
-  [data-fit-controls] > :is([role='status'], [data-fit-options]) {
-    grid-column: 1/-1;
-  }
-}
-
 @media (max-width: 48rem) and (max-height: 61rem) {
   [data-contour-focus]:has([data-contour-panel]) {
     --rail: 6.75rem;
@@ -1304,9 +1100,6 @@
 /* Keep the keypad on one side of the piece, including in landscape.
    The focused field below already displays the live value. */
 @media (height <= 26rem) and (width >= 30rem) {
-  [data-contour-focus]:has([data-contour-tools] > footer [data-contour-keypad]) {
-    --tool-width: 18rem;
-  }
   [data-contour-keypad] {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1376,16 +1169,6 @@
   }
 }
 @media (max-width: 420px) {
-  [data-contour-tools] > footer [aria-label='Seam changes'] {
-    flex: 1 1 0;
-    max-width: 10.5rem;
-  }
-  [data-contour-tools] > footer [aria-label='Seam changes'] [role='status'] {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
   [data-contour-tools]
     > header:has([aria-label='Fit piece'], [aria-label='Keep in draft'])
     button:is([aria-label='Undo'], [aria-label='Redo'], [aria-label='Draft changes']):disabled {
@@ -1418,23 +1201,6 @@
     overflow-x: auto;
   }
 }
-@media (any-pointer: coarse) and (height <= 26rem) and (width >= 30rem) {
-  [data-fit-work] [data-fit-pad]:not(:empty) {
-    width: min(18rem, 51vw);
-  }
-  [data-fit-pad] [data-contour-keypad] {
-    grid-template-areas:
-      'reading reading reading reading reading reading'
-      'd7 d8 d9 erase plus side'
-      'd4 d5 d6 sign minus hide'
-      'd1 d2 d3 d0 dot next';
-  }
-  [data-fit-pad] [data-contour-keypad] > div:first-child > span {
-    display: block;
-    grid-area: reading;
-  }
-}
-
 [data-compare-actions],
 [data-correction-comparison] {
   grid-column: 1/-1;
@@ -1460,25 +1226,6 @@
   background: var(--color-pageBg);
 }
 
-@media (width <= 36rem) and (height > 31.25rem) {
-  [data-layout-bar] {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-  [data-layout-bar] > button {
-    flex: 1 0 auto;
-  }
-  [data-layout-bar] > :is(select, :has(select)) {
-    order: 1;
-    flex: 1 1 43%;
-    min-width: 0;
-  }
-  [data-layout-bar] > span:last-child {
-    flex: 1 0 100%;
-    text-align: center;
-  }
-}
-
 [data-correction-comparison] thead button {
   width: 100%;
   white-space: normal;
@@ -1496,5 +1243,750 @@
 @media (min-height: 31.26rem) {
   [data-fit-board] [data-fit-work] [data-fit-controls]:has([data-correction-comparison]) {
     max-height: min(42dvh, 21rem);
+  }
+}
+
+/* Pattern commands follow the visible drawing, not the width of the longest option. */
+[data-contour-focus] :is([data-fit-inline], [data-layout-bar], [data-align-bar]) select {
+  border: 0;
+  width: auto;
+  field-sizing: content;
+  max-width: 16rem;
+  background-color: var(--color-bgColor);
+  min-height: 2rem;
+  flex: 0 1 auto;
+}
+[data-contour-focus]
+  :is([data-fit-inline], [data-layout-bar], [data-align-bar])
+  select:is(:hover, :focus-visible),
+[data-contour-focus] button:focus-visible:not(:disabled) {
+  background-color: var(--color-pageBg);
+  color: var(--color-textColor);
+}
+[data-contour-focus] [data-fit-inline] > :is(header, footer) {
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  min-height: 2.75rem;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+[data-fit-inline] button,
+[data-layout-bar] button {
+  text-transform: lowercase;
+}
+[data-fit-select] {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+[data-fit-select] select {
+  cursor: pointer;
+}
+[data-fit-paper] {
+  min-width: 0;
+}
+[data-fit-controls],
+[data-paper-actions],
+[data-fit-actions],
+[data-fit-options],
+[data-fit-consequences],
+[data-table-actions] {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  background: var(--color-bgColor);
+  max-width: calc(100% - 1rem);
+}
+[data-paper-tools] {
+  position: absolute;
+  inset: 0.5rem 0.5rem auto;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  pointer-events: none;
+}
+[data-paper-tools] > div {
+  position: static;
+  pointer-events: auto;
+  max-width: 100%;
+}
+[data-paper-tools] [data-fit-controls] {
+  order: -1;
+  max-width: min(24rem, 100%);
+}
+[data-paper-tools] [data-paper-actions] {
+  order: 2;
+  margin-left: auto;
+  background: transparent;
+}
+[data-paper-actions] > * {
+  background-color: var(--color-bgColor);
+}
+[data-paper-actions] button[aria-pressed='true'] {
+  background: var(--color-bgColor);
+  box-shadow: inset 0 0 0 3rem color-mix(in srgb, var(--color-highlightColor) 10%, transparent);
+}
+[data-paper-tools] [data-fit-consequences] {
+  margin-inline: auto;
+}
+[data-fit-controls]:empty {
+  display: none;
+}
+[data-fit-controls] {
+  align-items: flex-start;
+  flex-direction: column;
+  max-width: min(24rem, calc(100% - 1rem));
+  overflow: auto;
+  max-height: 42dvh;
+}
+[data-fit-controls]:has([data-correction-comparison]) {
+  z-index: 4;
+  border: 1px solid var(--color-borderColor);
+  width: 24rem;
+}
+[data-compare-actions] {
+  border: 0;
+}
+[data-fit-controls] > [role='alert'] {
+  max-width: 100%;
+}
+[data-paper-actions],
+[data-table-actions] {
+  top: 0.5rem;
+  right: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+[data-fit-work] > [data-fit-options],
+[data-fit-actions] {
+  left: 50%;
+  bottom: 0.5rem;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  border: 1px solid var(--color-borderColor);
+}
+[data-fit-actions] {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+[data-fit-actions] > div {
+  max-width: 100%;
+}
+[data-fit-options] button {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  padding: 0.375rem 0.75rem;
+  order: 1;
+}
+[data-fit-options] button > span {
+  overflow: hidden;
+}
+[data-fit-options] button > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-fit-options][data-reversed='true'] button:first-child,
+[data-fit-options]:not([data-reversed='true']) button:nth-child(2) {
+  order: 3;
+}
+[data-fit-options] button:last-child {
+  order: 2;
+}
+[data-fit-options] button[aria-pressed='true'] span {
+  color: inherit;
+}
+[data-fit-consequences] {
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
+}
+[data-fit-result] {
+  display: block;
+  padding: 0.375rem 0.5rem;
+}
+[data-fit-impact],
+[data-fit-linked] {
+  border: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+/* Let the seam report wrap before the adjacent action leaves the viewport. */
+[data-fit-impact] > button:first-child {
+  flex-shrink: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+[data-fit-consequences] button {
+  white-space: normal;
+  text-align: left;
+}
+[data-fit-consequences]:has([data-fit-linked]) {
+  row-gap: 0.125rem;
+}
+[data-fit-inline]:has([data-correction-comparison]) [data-fit-consequences] {
+  visibility: hidden;
+}
+[data-table-tools] {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  border-bottom: 1px solid var(--color-borderColor);
+}
+[data-table-tools] [data-session-bar] {
+  min-width: 0;
+  max-width: 33%;
+  border: 0;
+}
+[data-table-tools] [data-layout-bar] {
+  border: 0;
+  flex-shrink: 1;
+  min-width: 0;
+}
+[data-table-tools] [data-layout-bar] select {
+  flex-shrink: 0;
+}
+[data-table-actions] {
+  top: calc(var(--desk-rows, 3rem) + 0.5rem);
+  z-index: 2;
+}
+[data-table-actions] button {
+  pointer-events: auto;
+}
+[data-contour-focus] [data-at-drawing] {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  pointer-events: auto;
+  max-width: calc(100vw - 0.75rem);
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--color-bgColor);
+  border: 1px solid var(--color-borderColor);
+  padding: 0.1875rem;
+  width: max-content;
+  box-sizing: border-box;
+}
+[data-at-drawing] [data-contour-field] {
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+[data-at-drawing] [data-contour-field] input {
+  max-width: 100%;
+}
+/* Keep the reading and the editable row aligned as a preview changes. */
+[data-contour-focus] [data-at-drawing]:has([data-measure-control]) {
+  padding: 0;
+}
+[data-measure-control] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 27.5rem;
+  gap: 0.625rem;
+  padding: 0.75rem;
+}
+[data-smoothing-hint] {
+  color: var(--color-labelColor);
+  line-height: 1.125rem;
+}
+[data-at-drawing='joint'] [data-measure-control] {
+  width: 21.5rem;
+}
+[data-measure-heading],
+[data-fit-input] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+[data-measure-control] [data-measure-heading] {
+  padding: 0;
+  line-height: 1.125rem;
+}
+[data-measure-heading] > :last-child {
+  white-space: nowrap;
+  color: var(--color-labelColor);
+}
+[data-fit-input] {
+  white-space: nowrap;
+}
+[data-fit-input] > span {
+  flex: 1;
+}
+[data-fit-input] > button {
+  padding-inline: 0.25rem;
+  text-transform: none;
+}
+[data-fit-input] > button:first-child {
+  padding-left: 0;
+}
+[data-fit-input] > button:last-child {
+  width: 7rem;
+  padding-inline: 0.5rem;
+  color: var(--color-highlightColor);
+  background: color-mix(in srgb, var(--color-highlightColor) 10%, transparent);
+}
+[data-fit-input] > button:last-child:enabled:hover {
+  background: color-mix(in srgb, var(--color-highlightColor) 16%, transparent);
+}
+[data-fit-input] [data-contour-field] {
+  width: 5.5rem;
+  flex: 1 1 5.5rem;
+  min-width: 4.5rem;
+  gap: 0.375rem;
+  padding-right: 0.5rem;
+  height: 2rem;
+  font-size: inherit;
+}
+[data-fit-input] [data-contour-field] > span {
+  position: static;
+  order: 1;
+}
+[data-fit-input] [data-contour-field] input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0 0 0 0.25rem;
+  background: transparent;
+}
+@media (any-pointer: coarse) {
+  [data-fit-input] [data-contour-field] {
+    height: 2.75rem;
+    min-width: 5.375rem;
+  }
+}
+[data-at-drawing='edit'] [data-contour-field] {
+  width: 7rem;
+}
+[data-at-drawing='edit']
+  [data-contour-field]:is([data-contour-field='Length'], [data-contour-field='Offset']) {
+  width: 8.5rem;
+}
+[data-at-drawing='seam'] button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.125rem 0.5rem;
+  text-align: left;
+  white-space: normal;
+  max-width: min(17rem, 86vw);
+}
+[data-at-drawing='seam'] button > span {
+  grid-column: 1;
+}
+[data-at-drawing='seam'] button > svg {
+  grid-area: 1 / 2 / span 2;
+}
+[data-blend-options] {
+  border-inline-start: 1px solid var(--color-borderColor);
+}
+@media (max-width: 40rem) {
+  [data-blend-options] {
+    border: 0;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  [data-table-tools] [data-layout-bar] {
+    gap: 0;
+    padding-inline: 0;
+  }
+  [data-table-tools] [data-layout-bar] select {
+    max-width: 7rem;
+    padding-inline: 0.25rem 1.625rem;
+  }
+  [data-contour-focus] [data-table-tools] [data-session-bar] {
+    max-width: max(4.5rem, calc(100% - 17.875rem));
+  }
+  [data-table-tools] [data-desk-tabs] button {
+    max-width: 100%;
+    padding-inline: 0.125rem;
+  }
+  [data-desk-tabs] span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+[data-at-drawing='seam'] button span[role='status'] {
+  color: var(--color-textColor);
+}
+[data-at-drawing='seam'] button span:first-child {
+  color: var(--color-highlightColor);
+}
+[data-contour-tools]:has([data-contour-panel], [data-contour-delta]) [data-at-drawing],
+[data-contour-tools]:has([data-desk-warning]) [data-at-drawing='seam'] {
+  visibility: hidden;
+}
+[data-at-drawing]:has([data-floating-pad]) {
+  z-index: 5;
+}
+[data-contour-focus] [data-contour-keypad][data-floating-pad] {
+  position: fixed;
+  margin: 0;
+  bottom: auto;
+  right: auto;
+  width: min(19rem, calc(100vw - 1rem));
+  max-width: none;
+  max-height: calc(100dvh - 8rem);
+  z-index: 5;
+  pointer-events: auto;
+  border: 1px solid var(--color-borderColor);
+}
+[data-pad-handle] {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 0.5rem;
+  min-height: 2rem;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+[data-pad-handle]:active {
+  cursor: grabbing;
+}
+[data-contour-focus] [data-at-drawing] input {
+  font-size: var(--text-small);
+}
+@media (any-pointer: coarse) {
+  [data-contour-focus] :is([data-at-drawing], [data-table-actions]) :is(button, input) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  [data-contour-focus] [data-at-drawing] input {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 52rem) {
+  [data-fit-select] {
+    width: 100%;
+    justify-content: center;
+    max-width: 100%;
+  }
+  [data-fit-select] select {
+    min-width: 0;
+  }
+  [data-contour-focus] [data-fit-inline] > header {
+    justify-content: center;
+    gap: 0;
+    padding: 0.125rem;
+  }
+  [data-contour-focus] [data-fit-inline] > footer {
+    padding: 0.25rem;
+    gap: 0;
+  }
+  [data-fit-inline] > :is(header, footer) button {
+    padding-inline: 0.375rem;
+  }
+  [data-fit-inline] > footer button[aria-label='Keep fitting'] {
+    width: 4.5rem;
+  }
+  [data-fit-consequences] {
+    order: 3;
+    max-height: 25dvh;
+    overflow: auto;
+  }
+  [data-fit-options] button {
+    padding-inline: 0.375rem;
+    flex-shrink: 1;
+  }
+  [data-fit-options] button:last-child {
+    flex-shrink: 0;
+  }
+  [data-fit-actions],
+  [data-fit-work] > [data-fit-options] {
+    bottom: 3.5rem;
+  }
+  [data-fit-actions] button,
+  [data-paper-actions] button {
+    padding-inline: 0.375rem;
+  }
+  [data-fit-actions] > div {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  [data-table-tools] {
+    overflow-x: auto;
+  }
+  [data-table-tools] [data-session-bar] {
+    flex-shrink: 0;
+  }
+  [data-table-tools] [data-layout-bar] {
+    flex-shrink: 0;
+  }
+}
+@media (max-height: 26rem) and (min-width: 30rem) {
+  [data-contour-focus] [data-fit-inline] > header {
+    justify-content: start;
+    flex-wrap: nowrap;
+  }
+  [data-fit-select] {
+    width: auto;
+  }
+  [data-fit-actions],
+  [data-fit-work] > [data-fit-options] {
+    bottom: 0.25rem;
+  }
+  [data-fit-consequences] {
+    order: 0;
+  }
+  [data-contour-focus] [data-contour-keypad][data-floating-pad] {
+    grid-template-areas:
+      'reading reading reading reading reading reading'
+      'd7 d8 d9 erase plus side' 'd4 d5 d6 sign minus hide' 'd1 d2 d3 d0 dot next';
+    max-height: calc(100dvh - 7rem);
+  }
+  [data-contour-keypad][data-floating-pad] > div:first-child > [data-pad-handle] {
+    display: flex;
+    grid-area: reading;
+  }
+}
+
+[data-fit-work][data-dragging] [data-at-drawing] {
+  visibility: hidden;
+}
+/* The phone bar stays below the drawing in either orientation.
+   Keep the same inputs mounted when rotating or switching between touch and mouse. */
+@media (max-width: 37.49rem),
+  (max-height: 31.25rem) and (max-width: 60rem) and (any-pointer: coarse) {
+  [data-contour-focus] [data-at-drawing] {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    justify-content: center;
+  }
+  [data-contour-focus] [data-at-drawing='edit'] {
+    order: -1;
+    flex: 1 0 100%;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  [data-contour-tools] > footer[data-editing]::after {
+    display: none;
+  }
+  [data-contour-tools]:has([data-contour-panel], [data-contour-delta]) [data-at-drawing] {
+    display: none;
+  }
+  [data-contour-tools]:has([data-contour-panel], [data-contour-delta]) {
+    --contour-footer: 3.375rem;
+  }
+  [data-contour-tools] > footer [data-normal-vector] {
+    max-width: 5.5rem;
+    white-space: pre-line;
+    line-height: 1.25;
+    flex-shrink: 1;
+  }
+  [data-contour-tools] > footer > div:first-child {
+    display: contents;
+  }
+  [data-contour-tools] > footer > div:first-child > :not([data-at-drawing]) {
+    order: 1;
+  }
+  [data-contour-tools] > footer > div.ml-auto {
+    order: 2;
+  }
+  [data-contour-tools] > footer > button {
+    order: 3;
+  }
+  [data-contour-focus] [data-at-drawing='edit'] [data-contour-field] {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  [data-contour-tools] [data-at-drawing='edit'] [data-contour-field] input {
+    width: 100%;
+    max-width: 100%;
+  }
+  [data-contour-focus] [data-at-drawing='seam'] {
+    position: absolute;
+    inset: auto 0 100%;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  [data-at-drawing='seam'] button {
+    grid-template-columns: minmax(0, auto) 1fr auto;
+    width: 100%;
+    max-width: none;
+    padding-inline: 0.5rem;
+  }
+  [data-at-drawing='seam'] button > span {
+    grid-column: auto;
+  }
+  [data-at-drawing='seam'] button > span:first-child {
+    max-width: 36vw;
+  }
+  [data-at-drawing='seam'] button > svg {
+    grid-area: 1 / 3;
+  }
+  [data-contour-tools]:has([data-at-drawing='seam']) [data-pattern-navigation] {
+    transform: translateY(-2.875rem);
+  }
+  [data-fit-work] {
+    flex-direction: column;
+  }
+  [data-fit-work] > [data-fit-paper] {
+    min-height: 0;
+  }
+  [data-fit-work] [data-paper-tools] {
+    display: contents;
+  }
+  [data-fit-work] [data-paper-tools] > [data-paper-actions] {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    max-width: calc(100% - 0.5rem);
+    justify-content: flex-end;
+  }
+  [data-fit-work] [data-paper-tools] > [data-fit-controls] {
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    max-width: calc(100% - 3.5rem);
+    z-index: 3;
+  }
+  [data-fit-work] > [data-fit-actions],
+  [data-fit-work] > [data-fit-options],
+  [data-fit-work] [data-fit-consequences],
+  [data-fit-work] [data-at-drawing] {
+    position: static;
+    flex: none;
+    width: 100%;
+    max-width: 100%;
+    transform: none;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--color-borderColor);
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-inline: 0.25rem;
+  }
+  [data-fit-work] [data-fit-consequences] {
+    order: 1;
+  }
+  [data-contour-focus] [data-fit-inline] [data-fit-actions] select {
+    min-width: 0;
+    flex: 1;
+    max-width: 100%;
+  }
+  [data-fit-work] > [data-fit-actions],
+  [data-fit-work] > [data-fit-options] {
+    order: 2;
+  }
+  [data-fit-work] [data-at-drawing] {
+    order: 3;
+  }
+  [data-fit-work] [data-fit-actions] > div,
+  [data-fit-work] [data-fit-consequences] > * {
+    flex: none;
+    max-width: none;
+    flex-wrap: nowrap;
+    border-top: 0;
+  }
+  [data-fit-work] [data-fit-consequences] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    max-height: none;
+  }
+  [data-fit-work] [data-fit-consequences] [data-fit-result] {
+    grid-column: 1 / -1;
+    padding-block: 0.125rem;
+  }
+  [data-fit-work] [data-fit-impact] {
+    min-width: 0;
+  }
+  [data-fit-work] [data-fit-impact] button {
+    white-space: normal;
+    max-width: 100%;
+    padding-inline: 0.25rem;
+  }
+  [data-fit-work] [data-fit-options] button {
+    flex-grow: 1;
+  }
+  [data-fit-work] [data-at-drawing] > div {
+    width: 100%;
+  }
+  [data-fit-work] [data-measure-control] {
+    gap: 0.5rem;
+    padding: 0.5rem;
+  }
+  [data-fit-work] [data-measure-heading] {
+    min-height: 1.125rem;
+  }
+  [data-fit-work] [data-fit-input] {
+    gap: 0.375rem;
+  }
+  [data-fit-work] [data-fit-input] > button {
+    padding-inline: 0.125rem;
+  }
+  [data-fit-work] [data-fit-input] > button:last-child {
+    width: 6rem;
+    padding-inline: 0.5rem;
+  }
+  [data-fit-inline]:has([data-correction-comparison]) [data-fit-consequences] {
+    display: none;
+  }
+}
+@media (max-width: 23rem) {
+  [data-fit-work] [data-measure-control] {
+    padding-inline: 0.25rem;
+  }
+  [data-fit-work] [data-fit-input] {
+    gap: 0.25rem;
+  }
+  [data-fit-work] [data-fit-input] > button {
+    padding-inline: 0;
+  }
+  [data-fit-work] [data-fit-input] > button:last-child {
+    width: 5.25rem;
+    padding-inline: 0.125rem;
+  }
+  [data-fit-work] [data-fit-input] [data-contour-field] {
+    min-width: 4.5rem;
+    padding-right: 0.25rem;
+  }
+}
+@media (max-height: 31.25rem) and (max-width: 60rem) and (any-pointer: coarse) {
+  [data-contour-focus] {
+    --contour-footer: 3.375rem;
+  }
+  [data-contour-tools] > footer {
+    flex-wrap: nowrap;
+  }
+  [data-contour-focus] [data-at-drawing='edit'] {
+    flex: 1 1 16rem;
+    max-width: 20rem;
+  }
+  [data-fit-work] [data-paper-tools] [data-fit-consequences] {
+    display: flex;
+  }
+  [data-fit-work] [data-fit-consequences] [data-fit-impact] {
+    flex-shrink: 1;
+  }
+  [data-fit-work] [data-at-drawing] > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  [data-fit-work] [data-smoothing-hint] {
+    order: -1;
+    max-width: 12rem;
+  }
+  [data-fit-work] [data-measure-heading] {
+    padding: 0 0.75rem 0 0;
+    flex-wrap: wrap;
+    gap: 0.125rem 0.625rem;
+  }
+  [data-fit-work] [data-fit-input] {
+    flex: 1 0 19rem;
+    max-width: 28rem;
+  }
+  [data-fit-work] [data-fit-actions]:has(> span:only-child) {
+    display: none;
   }
 }

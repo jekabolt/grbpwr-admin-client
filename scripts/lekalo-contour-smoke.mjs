@@ -813,8 +813,14 @@ try {
     const [dx, dy] = await displacement();
     assert.ok(Math.abs(Math.hypot(dx, dy) - 4) < 0.01);
     const display = await tools.locator('[data-normal-vector]').innerText();
-    for (const delta of [dx, dy])
-      assert.ok(display.includes(String(Number(delta.toFixed(2)))), display);
+    for (const [delta, arrow] of [
+      [dx, dx < 0 ? '←' : '→'],
+      [dy, dy < 0 ? '↓' : '↑'],
+    ])
+      assert.ok(
+        display.includes(arrow + ' ' + Number(Math.abs(delta).toFixed(2)) + ' mm'),
+        display,
+      );
     await check('normal');
     await offset.fill('-4');
     const reverse = await displacement();
@@ -1505,7 +1511,11 @@ try {
       : useWebKit
         ? [390, 1180]
         : [1440, 390, 1180])
-      await fitting({ editor, center, useWebKit, width });
+      if (
+        !process.argv.some((a) => a.startsWith('--width=')) ||
+        process.argv.includes('--width=' + width)
+      )
+        await fitting({ editor, center, useWebKit, width });
   } else if (process.argv.includes('--rules')) {
     const { rules } = await import('./lekalo-contour-rules.mjs');
     for (const width of process.argv.includes('--desktop-only')
