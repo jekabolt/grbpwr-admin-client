@@ -7,7 +7,11 @@ import {
   facingSourceEdges,
   planFacingPath,
 } from '../facing-geometry';
-import { applyWorkspacePattern, type WorkspacePatternGeometry } from '../workspace-pieces';
+import {
+  applyWorkspacePattern,
+  workspacePatternSchema,
+  type WorkspacePatternGeometry,
+} from '../workspace-pieces';
 import { readPieceGrading, addGradeCopies } from './operations';
 import { previewFacing, facingSource } from './derived-facing';
 import { signedArea, pathOf } from 'lib/grade-map/geom';
@@ -41,6 +45,14 @@ it('retains the verified FP_R neckline and refuses to replace missing size-speci
     { ...settings, widthMm: 25, allowanceMm: 6, trimStartMm: 6 },
   );
   expect(variant.cut).not.toEqual(original.cut);
+  const manual = facingPatternPiece(fixture, pieceId, variant, 'manual', 'Manual facing');
+  const both = workspacePatternSchema.parse({ removed: [], pieces: [piece, manual] });
+  expect(both.pieces[0].facingOf).toBeUndefined();
+  expect(both.pieces[1].facingOf).toBe(pieceId);
+  expect(both.pieces[1].facing).toBeUndefined();
+  const separate = readPieceGrading(applyWorkspacePattern(fixture, both), both, 'manual');
+  expect(() => facingSource(separate)).toThrow(/created from an edge/);
+  expect(separate.workspace.pieces[1].outline).toEqual(variant.cut);
   expect(pathOf(variant.source, false)?.total).toBeCloseTo(edge.lengthMm - 9, 6);
   state = addGradeCopies(state, model(pieceId), ['M', 'L1']);
   expect(() => previewFacing(model('neck'), 'link', [{ size: 'L1', sourceSize: 'L1' }])).toThrow(

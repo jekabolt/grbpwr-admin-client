@@ -25,6 +25,22 @@ export const signed = (n: number) => (n >= 0.005 ? '+' : '') + String(Math.round
 export const strip =
   'flex min-w-0 items-center gap-1 overflow-x-auto overscroll-contain px-2 py-1 whitespace-nowrap [&>*]:shrink-0';
 
+export function gradeShift(from: { x: number; y: number }, to: { x: number; y: number }) {
+  const x = to.x - from.x,
+    y = to.y - from.y;
+  if (Math.hypot(x, y) <= 1e-6) return '—';
+  const amount = (n: number) =>
+    Math.abs(n) < 0.005 ? '<0.005' : signed(Math.abs(n)).replace(/^\+/, '');
+  return (
+    [
+      Math.abs(x) > 5e-7 && (x > 0 ? 'RIGHT ' : 'LEFT ') + amount(x),
+      Math.abs(y) > 5e-7 && (y > 0 ? 'UP ' : 'DOWN ') + amount(y),
+    ]
+      .filter(Boolean)
+      .join(' · ') + ' mm'
+  );
+}
+
 export function GradeLens({
   focusPoint,
   contactSide,
@@ -352,6 +368,7 @@ export function GradeMatrix({
   onAllowance,
   allowanceMode,
   selectionTools,
+  beforeBatch,
   selecting,
   mode,
   expanded,
@@ -370,6 +387,7 @@ export function GradeMatrix({
 }: {
   resetAnchor?: () => void;
   selectionTools?: ReactNode;
+  beforeBatch?: Readings['values'];
   onLibrary: () => void;
   ruleName?: string;
   onFacing: () => void;
@@ -398,6 +416,10 @@ export function GradeMatrix({
     sizes = lane.keys;
   const links = anchors.find((a) => a.id === selected)?.links;
   const currentLink = links?.find((l) => l.size === active);
+  const [reading, inspect] = useState<{ label: string; before: string; after: string }>();
+  useLayoutEffect(() => {
+    if (!beforeBatch) inspect(undefined);
+  }, [beforeBatch]);
   const revision = scene.sheet.rows.find((row) => row.size === active)?.revision;
   const supplierRule = revision?.reassignments?.find((a) => a.point === selected);
   const inherited = new Map(
@@ -588,6 +610,41 @@ export function GradeMatrix({
     );
   }
   const columns: GradeMode[] = detailed ? ['base', 'step'] : [mode];
+  function cell(size: string, label: string, axis: GradeAxis, column: GradeMode) {
+    if (!beforeBatch) return field(size, axis, column);
+    // Compare the displayed step, including changes to its reference size.
+    const old = gradeValue(scene.series, beforeBatch, size, column)?.[axis];
+    const next = gradeValue(scene.series, readings.values, size, column)?.[axis];
+    if (old === undefined || next === undefined || Math.abs(next - old) < 1e-8)
+      return field(size, axis, column);
+    const name = label + ' · ' + axis.toUpperCase();
+    // Keep fine adjustments distinguishable if both round to the same hundredth.
+    const format = signed(old) === signed(next) ? (n: number) => String(+n.toFixed(8)) : signed;
+    const before = format(old),
+      after = format(next);
+    const show = () => inspect({ label: name, before, after });
+    return (
+      <Input
+        data-grade-axis={axis}
+        data-grade-changed=''
+        aria-label={[selected, size, axis.toUpperCase(), column, 'mm'].join(' ')}
+        aria-description={'Before ' + before + ' mm. After ' + after + ' mm.'}
+        readOnly
+        inputMode='none'
+        value={after}
+        onFocus={show}
+        onBlur={() => inspect(undefined)}
+        onPointerEnter={(e: React.PointerEvent<HTMLInputElement>) => {
+          if (e.pointerType !== 'touch') show();
+        }}
+        onPointerLeave={(e: React.PointerEvent<HTMLInputElement>) => {
+          if (e.pointerType === 'mouse' && document.activeElement !== e.currentTarget)
+            inspect(undefined);
+        }}
+        onClick={show}
+      />
+    );
+  }
   function measure(span: GradeSpan) {
     const reading = gradeSpan(scene, readings, span);
     if (!reading) return <EmptyCell key={span.side} />;
@@ -644,7 +701,22 @@ export function GradeMatrix({
           ) : (
             !detailed && <b>RULES</b>
           ))}
-        {selectionTools}
+        {beforeBatch && reading ? (
+          <span
+            data-grade-reading=''
+            className='flex min-w-0 flex-1 items-center justify-center gap-4 tabular-nums'
+          >
+            <strong className='truncate'>{reading.label}</strong>
+            <span className='grid text-labelColor'>
+              Before<span className='text-textColor'>{reading.before} mm</span>
+            </span>
+            <span className='grid text-labelColor'>
+              After<strong className='text-highlightColor'>{reading.after} mm</strong>
+            </span>
+          </span>
+        ) : (
+          selectionTools
+        )}
         {lengths && (
           <Button size='xs' type='button' variant='secondary' disabled={disabled} onClick={onPairs}>
             SEAM PAIRS
@@ -701,7 +773,7 @@ export function GradeMatrix({
             Reset Stack
           </Button>
         ) : (
-          <span className='grade-unit text-labelColor'>mm</span>
+          !(beforeBatch && reading) && <span className='grade-unit text-labelColor'>mm</span>
         )}
       </div>
       <div
@@ -819,7 +891,7 @@ export function GradeMatrix({
                 ? (['before', 'after'] as const).map((side) => measure({ size, side }))
                 : columns.flatMap((column) =>
                     (['x', 'y'] as const).map((axis) => (
-                      <div key={column + axis}>{field(size, axis, column)}</div>
+                      <div key={column + axis}>{cell(size, label, axis, column)}</div>
                     )),
                   )}
               {detailed && (

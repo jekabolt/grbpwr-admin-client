@@ -6,8 +6,9 @@ import { previewLayerGrades } from './linked-layer';
 import { FacingEditor } from './facing-editor';
 import { readPieceGrading, type PieceGrading, type GradeEditPreview } from './operations';
 import { strip } from './panels';
+import { pieceTitle } from './seam-board';
 
-function tree(model: PieceGrading) {
+function tree(model: PieceGrading, display: PieceGrading['fixture']) {
   const { fixture, workspace } = model;
   const ids = fixture.pieces.map((p) => p.pieceId);
   const edges = workspace.grading?.dependencies ?? [];
@@ -26,6 +27,9 @@ function tree(model: PieceGrading) {
       );
       if (records.some((r) => r.facing?.state === 'frozen'))
         owner?.notes.push(records.filter((r) => r.facing?.state === 'frozen').length + ' FROZEN');
+    } else if (p.facingOf) {
+      const owner = rows.get(p.id);
+      owner?.parents.add(p.facingOf);
     }
     if (!p.layer) continue;
     const node = rows.get(p.id);
@@ -39,7 +43,7 @@ function tree(model: PieceGrading) {
   for (const d of edges) rows.get(d.follow.pieceId)?.parents.add(d.lead.pieceId);
   const order: { id: string; depth: number; description: string }[] = [];
   const seen = new Set<string>();
-  const name = (id: string) => fixture.pieceDisplayNames.get(id) ?? id;
+  const name = (id: string) => pieceTitle(display, id);
   function add(id: string, depth: number) {
     const item = rows.get(id);
     if (!item || seen.has(id)) return;
@@ -48,7 +52,10 @@ function tree(model: PieceGrading) {
     const notes = [...item.notes];
     if (inbound.length) notes.push(inbound.length + ' LINKED');
     if (inbound.some((d) => d.local)) notes.push(inbound.filter((d) => d.local).length + ' LOCAL');
-    if (item.parents.size) notes.push('← ' + [...item.parents].map(name).join(' + '));
+    const manual = workspace.pieces.find((piece) => piece.id === id)?.facingOf;
+    if (manual) notes.push('Manual facing for ' + name(manual));
+    const parents = [...item.parents].filter((parent) => parent !== manual);
+    if (parents.length) notes.push('← ' + parents.map(name).join(' + '));
     order.push({ id, depth, description: notes.join(' · ') });
     for (const child of rows.values()) if (child.parents.has(id)) add(child.id, depth + 1);
   }
@@ -59,6 +66,7 @@ function tree(model: PieceGrading) {
 
 export function PieceLinks({
   model,
+  display,
   point,
   size,
   enabled,
@@ -68,11 +76,12 @@ export function PieceLinks({
   onPreview,
 }: {
   model: PieceGrading;
+  display: PieceGrading['fixture'];
   point: string;
   size: string;
   enabled: boolean;
   onPiece: (id: string) => void;
-  onPair: (id: string) => void;
+  onPair: (id: string, closeMenu?: boolean) => void;
   onBack: () => void;
   onPreview: (p: GradeEditPreview) => void;
 }) {
@@ -93,12 +102,14 @@ export function PieceLinks({
   const existing = rules.find(
     (d) => d.follow.pieceId === target && d.follow.point === point && d.follow.size === size,
   );
-  const options = useMemo(() => tree(model), [model]);
+  const options = useMemo(() => tree(model, display), [model, display]);
   const sources = options.filter((p) => p.id !== target);
-  const layer = workspace.pieces.find((p) => p.id === target)?.layer;
-  const facing = workspace.pieces.find((p) => p.id === target)?.facing;
-  const name = (id: string) => fixture.pieceDisplayNames.get(id) ?? id;
-  const [choice, choose] = useState(layer?.sourceId ?? '');
+  const piece = workspace.pieces.find((p) => p.id === target);
+  const layer = piece?.layer;
+  const facing = piece?.facing;
+  const manual = !!piece?.facingOf && !facing && model.rings.size === 1 && !existing;
+  const name = (id: string) => pieceTitle(display, id);
+  const [choice, choose] = useState(layer?.sourceId ?? piece?.facingOf ?? '');
   const source =
     existing?.lead.pieceId ?? sources.find((p) => p.id === choice)?.id ?? sources[0]?.id;
   const [anchor, setAnchor] = useState('');
@@ -165,9 +176,45 @@ export function PieceLinks({
     }
   };
   return (
-    <div className='grade-link-layout' onChange={() => setError('')}>
+    <div
+      className='grade-link-layout'
+      data-manual-facing={manual || undefined}
+      onChange={() => setError('')}
+    >
       <div className='min-w-0'>
-        {facing ? (
+        {manual ? (
+          <div className='flex flex-wrap items-center gap-2 p-2'>
+            <Button type='button' variant='underline' size='xs' onClick={onBack}>
+              ‹ LAYERS
+            </Button>
+            <strong>{name(target)}</strong>
+            {source && (
+              <div className='flex items-center gap-2 w-full'>
+                <Select
+                  native
+                  className='min-w-0 flex-1'
+                  aria-label='Show with'
+                  value={source}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  {sources.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {name(p.id)}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='secondary'
+                  onClick={() => onPair(source, true)}
+                >
+                  SHOW PAIR
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : facing ? (
           <FacingEditor
             key={size}
             recipe={facing}
@@ -402,7 +449,7 @@ export function PieceLinks({
         {options.map((p) => (
           <div
             key={p.id}
-            className='flex items-center gap-2 border-t border-hairline'
+            className='flex flex-wrap items-center gap-x-2 gap-y-1 py-1 border-t border-hairline'
             style={{ paddingInlineStart: Math.min(5, p.depth) + 'rem' }}
           >
             <Button
@@ -417,7 +464,9 @@ export function PieceLinks({
               {p.depth ? '↳ ' : ''}
               {name(p.id).toUpperCase()}
             </Button>
-            <span className='min-w-0 break-words text-labelColor'>{p.description}</span>
+            {p.description && (
+              <span className='min-w-0 break-words text-labelColor'>{p.description}</span>
+            )}
           </div>
         ))}
       </div>

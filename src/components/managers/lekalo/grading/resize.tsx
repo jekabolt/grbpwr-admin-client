@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 
 // The preference belongs to this device, never to the pattern or its Undo stack.
 function preference(key: string) {
@@ -11,7 +11,7 @@ function preference(key: string) {
 }
 
 type Bounds = { min: number; max: number; value: number; key: string };
-type Drag = { id: number; start: number; at: number; previous: string; key: string };
+type Drag = { id: number; start: number; at: number; previous: string };
 
 // Consecutive key events can arrive before ResizeObserver reports the previous step.
 function panelSize(handle: HTMLDivElement, horizontal: boolean) {
@@ -118,14 +118,14 @@ export function GradeDivider({
       }
     }
   }
-  function cancel() {
+  const cancel = useCallback(() => {
     const start = drag.current;
     drag.current = null;
-    if (!start || start.key !== bounds?.key) return;
+    if (!start) return;
     const el = ref.current;
     if (el?.hasPointerCapture(start.id)) el.releasePointerCapture(start.id);
     el?.parentElement?.style.setProperty(variable, start.previous);
-  }
+  }, [variable]);
   function move(e: PointerEvent<HTMLDivElement>) {
     const start = drag.current;
     if (!start || e.pointerId !== start.id) return;
@@ -134,6 +134,18 @@ export function GradeDivider({
     apply(start.start + start.at - (horizontal ? e.clientY : e.clientX), end);
     e.stopPropagation();
   }
+  useLayoutEffect(() => {
+    // Resizing while typing keeps focus in the field. Escape belongs to the
+    // drag until the handle is released, then to the unfinished number.
+    function escape(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || !drag.current || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    }
+    document.addEventListener('keydown', escape, true);
+    return () => document.removeEventListener('keydown', escape, true);
+  }, [cancel]);
   return (
     <div
       ref={ref}
@@ -153,11 +165,11 @@ export function GradeDivider({
         e.preventDefault();
         e.stopPropagation();
         const el = e.currentTarget;
-        el.focus({ preventScroll: true });
+        if (!document.activeElement?.matches('#lekalo-grade-studio input[data-grade-axis]'))
+          el.focus({ preventScroll: true });
         el.setPointerCapture(e.pointerId);
         drag.current = {
           id: e.pointerId,
-          key: bounds.key,
           at: horizontal ? e.clientY : e.clientX,
           start: panelSize(el, horizontal),
           previous: el.parentElement!.style.getPropertyValue(variable),

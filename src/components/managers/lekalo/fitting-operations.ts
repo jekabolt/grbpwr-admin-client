@@ -3,13 +3,18 @@ import { z } from 'zod';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { seamChains } from './seam-chain';
 import { sheetStitches } from './sheet-plies';
-import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtSeam } from './fixture';
+import {
+  shirtWorkspaceIdentity,
+  type ShirtFixture,
+  type ShirtSeam,
+  type ShirtWorkspaceRef,
+} from './fixture';
 
 export const skippedSeamIdsSchema = z
   .array(z.string().trim().min(1))
   .max(2_000)
   .refine((ids) => ids.length === new Set(ids).size, 'Repeated skipped seam');
-export const skippedSeamIdsKey = (fixture: ShirtFixture) =>
+export const skippedSeamIdsKey = (fixture: ShirtWorkspaceRef) =>
   'lekalo:shirt-fitting-skips:1:' + shirtWorkspaceIdentity(fixture);
 
 export function readSkippedSeamIds(fixture: ShirtFixture): readonly string[] {

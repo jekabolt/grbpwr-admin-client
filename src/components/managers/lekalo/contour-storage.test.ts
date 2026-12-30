@@ -1,6 +1,57 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { readDeskPreview } from './contour-session';
 import { reverseGrade, contourWriter, recoverContour, contourBackup } from './contour-storage';
+
+import { installArchiveEntries } from './linked-storage';
+
+it('restores every size on a quota failure and rejects conflicting copies before any write', () => {
+  const store = storage();
+  const base = 'lekalo:shirt-workspace-pieces:1:archive:M';
+  const darts = 'lekalo:shirt-darts:1:archive:L';
+  const buttons = 'lekalo:shirt-fasteners:1:archive:S';
+  const rows = [
+    [base, { grade: 1 }],
+    [darts, ['waist']],
+    [buttons, []],
+  ] as const;
+  store.setItem(base, '  {} ');
+  const before = [...store.data];
+  const put = vi.spyOn(store, 'setItem');
+  expect(() => installArchiveEntries('archive:M', [...rows, [base, { grade: 2 }]], store)).toThrow(
+    'Conflicting',
+  );
+  expect(put).not.toHaveBeenCalled();
+  store.block('fasteners');
+  expect(() => installArchiveEntries('archive:M', rows, store)).toThrow('quota');
+  expect([...store.data]).toEqual(before);
+  store.block('');
+  installArchiveEntries('archive:M', [...rows, rows[0]], store);
+  expect([...store.data]).toEqual(rows.map(([key, data]) => [key, JSON.stringify(data)]));
+});
+
+it('keeps a second writer’s newer record when opening an archive fails', () => {
+  const store = storage();
+  const put = store.setItem;
+  store.setItem = (key, value) => {
+    if (key === 'S') {
+      put('L', 'other tab');
+      throw Error('quota');
+    }
+    put(key, value);
+  };
+  expect(() =>
+    installArchiveEntries(
+      'archive:M',
+      [
+        ['M', 1],
+        ['L', 2],
+        ['S', 3],
+      ],
+      store,
+    ),
+  ).toThrow('quota');
+  expect([...store.data]).toEqual([['L', 'other tab']]);
+});
 
 function storage() {
   const data = new Map<string, string>();

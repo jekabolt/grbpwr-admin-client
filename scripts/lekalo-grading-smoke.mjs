@@ -12,7 +12,11 @@ const phoneLandscape = { width: phonePortrait.height, height: phonePortrait.widt
 const tabletPortrait = process.argv.includes('--split-tablet')
   ? { width: 640, height: 1024 }
   : { width: 820, height: 1180 };
-const server = await createServer({
+const distProfile = process.argv.includes('--dist-profile');
+if (distProfile) {
+  assert(process.argv.includes('--frame-history') && process.argv.includes('--profile-grading'));
+}
+const devOptions = {
   cacheDir: join(tmpdir(), 'lekalo-grading-vite'),
   server: { host: '127.0.0.1', port: 0, strictPort: false, watch: null, hmr: false },
   plugins: [
@@ -81,6 +85,71 @@ const server = await createServer({
             anchor,
             `
             window.gradeFrame = {
+              profileCounts:()=>({
+                pieces:baseFixture.pieces.length,
+                vertices:baseFixture.pieces.reduce((total,p)=>total+p.contours.reduce((n,c)=>n+c.vertices.length,0),0),
+                sizes:baseFixture.sizeOptions.length,
+              }),
+              sleeveCut: (piece='SL_R') => {
+                const model=readPieceGrading(baseFixture,workspacePattern,piece);
+                return [...model.rings].map(([size,ring])=>({
+                  size, outline:ring.outline, ids:[...ring.bindings].map(([id,vertex])=>[id,ring.vertices.indexOf(vertex)])
+                }));
+              },
+              facing: async (target,id) => {
+                const {facingSourceEdges,planFacingPath,facingPatternPiece}=await import('./facing-geometry');
+                const {boundaryReferencePath}=await import('./point-line-binding');
+                const edge=facingSourceEdges(target,'FP_R').find(e=>e.curved && /neck/i.test(e.seamName));
+                if (!edge) throw Error('Expected neckline on the right front');
+                const geometry=planFacingPath(boundaryReferencePath(target,'FP_R',edge.reference),{
+                  widthMm:30,allowanceMm:8,trimStartMm:5,trimEndMm:3,side:'inside'
+                });
+                return facingPatternPiece(target,'FP_R',geometry,id,'Neck facing');
+              },
+              manual: async () => addCanvasPiece(await window.gradeFrame.facing(baseFixture,'neck-manual')),
+              peer: async (prepare) => {
+                if (!sourceFiles?.rul) throw Error('Missing RUL in the open project.');
+                const raw = (await readShirtPatternSource(sourceFiles, 'L')).fixture;
+                const small = (await readShirtPatternSource(sourceFiles, 'S')).fixture;
+                const id = shirtWorkspaceIdentity(raw);
+                const skip = raw.seams.find(s => s.name === 'Right side').id;
+                if (prepare) {
+                  if (wsLocal.getItem(workspacePatternKey(raw)) !== null)
+                    throw Error('Expected L without a width edit');
+                  wsLocal.setItem(shirtDartsKey(id), JSON.stringify([{
+                    id:'waist-L', pieceId:'BP_1', kind:'fish-eye', widthMm:8,
+                    top:{x:0.4,y:0.35}, bottom:{x:0.4,y:0.65}, widest:0.5
+                  }]));
+                  wsLocal.setItem(skippedSeamIdsKey(raw), JSON.stringify([skip]));
+                  wsLocal.setItem(fastenersKey(small), '[]');
+                }
+                const doc = readShirtSizeState(raw);
+                const xs = (await readShirtPatternSource(sourceFiles, 'XS')).fixture;
+                const {waistAnchor, resolveLandmark} = await import('./desk-landmarks');
+                const back = xs.pieces.find(p=>p.pieceId==='BP_1');
+                const ys=back.contours[0].vertices.map(v=>v.pointMm.y);
+                const level=(Math.max(...ys)+Math.min(...ys))/2;
+                const anchor=waistAnchor(xs,'BP_1',level);
+                const facing=await window.gradeFrame.facing(xs,'xs-facing');
+                if (prepare) {
+                  if (wsLocal.getItem(workspacePatternKey(xs)) !== null) throw Error('Expected a clean XS');
+                  wsLocal.setItem(workspacePatternKey(xs), JSON.stringify({
+                    pieces:[facing],removed:[],fitLandmarks:[anchor]
+                  }));
+                }
+                const restored=readShirtSizeState(xs);
+                const saved=restored.geometry.fitLandmarks?.[0];
+                const owner=restored.geometry.pieces.find(p=>p.id===facing.id);
+                return {
+                  level, measured:saved && resolveLandmark(restored.fixture,saved)?.level,
+                  facingOf:owner?.facingOf, automatic:!!owner?.facing,
+                  sameOutline:JSON.stringify(owner?.outline)===JSON.stringify(facing.outline),
+                  dart: doc.fixture.authoredDarts?.[0]?.dart.id,
+                  skipped: wsLocal.getItem(skippedSeamIdsKey(raw)) === JSON.stringify([skip]),
+                  removed: wsLocal.getItem(fastenersKey(small)),
+                  archiveId: raw.archiveId,
+                };
+              },
               linked: (id,point) => {
                 const size=baseFixture.projection.sizeToken;
                 const model=readPieceGrading(baseFixture,workspacePattern,id);
@@ -114,6 +183,16 @@ const server = await createServer({
                 return {pos,reference};
               },
               dart: (dart) => writeDarts([...darts,dart]),
+              arrangement: () => ({
+                stored:wsLocal.getItem(storageKey(baseFixture)),
+                layout:tablePieces.map(p=>[p.identity.key,p.offsetMm,p.rotationDegrees]),
+              }),
+              rotateSleeve: degrees => table.update(session => ({
+                ...session,
+                layout:{...session.layout,pieces:session.layout.pieces.map(p =>
+                  p.identity.pieceId==='SL_R' ? {...p,rotationDegrees:degrees}:p
+                )}
+              })),
               importDrawing: async (bytes) => {
                 const {readLekaloShirtCatalog}=await import('./fixture');
                 const file=await readLekaloShirtCatalog(new Uint8Array(bytes).buffer,'current.dxf');
@@ -232,11 +311,14 @@ const server = await createServer({
       },
     },
   ],
-});
+};
 let browser;
+const server = distProfile ? null : await createServer(devOptions);
 try {
-  await server.listen();
-  const url = new URL('?project=sample', server.resolvedUrls.local[0]);
+  await server?.listen();
+  const url = server
+    ? new URL('?project=sample', server.resolvedUrls.local[0])
+    : new URL('https://workspace.test/lekalo?project=sample');
   const phone = process.argv.includes('--phone') || smallPhone;
   const useWebKit = process.argv.includes('--webkit');
   browser = await (useWebKit ? webkit : chromium).launch();
@@ -297,12 +379,17 @@ try {
           ? 12000
           : 30000,
       );
-      await page.route('**/*', (route) => {
-        const target = new URL(route.request().url());
-        return target.origin === url.origin && !target.pathname.startsWith('/api/')
-          ? route.continue()
-          : route.abort();
-      });
+      if (distProfile) {
+        const { localBundle } = await import('./lekalo-grading-profile.mjs');
+        await localBundle(page, url.origin);
+      } else {
+        await page.route('**/*', (route) => {
+          const target = new URL(route.request().url());
+          return target.origin === url.origin && !target.pathname.startsWith('/api/')
+            ? route.continue()
+            : route.abort();
+        });
+      }
       const pairedDraft = process.argv.includes('--paired-draft');
       if (process.argv.includes('--comparison')) {
         await page.goto(new URL('?prepare', url).href, {
@@ -2545,7 +2632,7 @@ try {
           assert.equal(Number(await field('P1').inputValue()), 2.5);
           await action('FIT SELECTION');
           const info = root.locator('[data-grade-review="Right"]');
-          assert.match(await info.innerText(), /Q1 Δ \+2.5/);
+          assert.match(await info.innerText(), /Q1 · RIGHT 2\.5 mm/);
           await root
             .locator('[data-grade-destination="Right"] [data-grade-proposed="L1"]')
             .first()
@@ -5224,7 +5311,7 @@ try {
   }
 } finally {
   await browser?.close();
-  await server.close();
+  await server?.close();
 }
 
 // Verify the real solver request independently of the visible warning count.
@@ -5322,6 +5409,20 @@ async function checkFrameHistory({
   const pieceId = 'SL_R';
   const device = touch ? 'ipad' : 'desktop';
   const read = () => page.evaluate((id) => window.gradeFrame.read(id), pieceId);
+  const checkPeer = async (prepare, tag) => {
+    if (!process.argv.includes('--backup-peer')) return;
+    const result = await page.evaluate((flag) => window.gradeFrame.peer(flag), prepare);
+    assert.equal(result.dart, 'waist-L');
+    assert.equal(result.skipped, true);
+    assert.equal(result.removed, '[]');
+    assert.equal(result.facingOf, 'FP_R');
+    assert.equal(result.automatic, false);
+    assert.equal(result.sameOutline, true);
+    assert(Math.abs(result.measured - result.level) < 1e-6);
+    console.log(device, tag, 'XS waist anchor and manual facing on FP_R', result.measured);
+    if (!prepare) assert(result.archiveId);
+    console.log(device, tag, 'L waist dart and skipped side seam, S fasteners cleared');
+  };
   const positions = ({ frame, curve, dart, projected }) => {
     assert(curve?.length > 2 && dart?.kind === 'fish-eye', 'Authored geometry missing');
     assert.equal(projected.drills.length, 3);
@@ -5352,6 +5453,7 @@ async function checkFrameHistory({
     assert(drift < 1e-6);
   };
   if (!archive) {
+    await checkPeer(true, 'before grading');
     await page.evaluate(
       (id) =>
         window.gradeFrame.draw({
@@ -5395,6 +5497,7 @@ async function checkFrameHistory({
     .locator('[data-grade-overlay="sheet"] [data-grade-size="M"]')
     .waitFor({ state: 'attached' });
   const checkArchive = async (tag) => {
+    await checkPeer(false, tag);
     const now = await read();
     if (process.argv.includes('--anchor-impact')) {
       assert(now.attached);
@@ -6239,13 +6342,69 @@ async function checkProjectArchive(page, press, touch, archive) {
         animations: 'disabled',
       });
   };
+  async function waitForMannequin() {
+    const measure = 'measurement-open-reference-display-quality-worker/v1';
+    await page.waitForFunction(
+      (name) => performance.getEntriesByName(name, 'measure').length > 0,
+      measure,
+      { timeout: 90000 },
+    );
+    await page.getByText('Preparing mannequin…', { exact: true }).waitFor({
+      state: 'hidden',
+      timeout: 90000,
+    });
+  }
+  const webkit = page.context().browser().browserType().name() === 'webkit';
+  const verifyNoNetwork = async () => {
+    if (!webkit) assert.equal(await page.evaluate(() => navigator.onLine), false);
+    const accessible = await page.evaluate(() =>
+      fetch(location.href, { cache: 'no-store' }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    assert.equal(accessible, false, 'Network remained available while reading archived rules');
+  };
   if (archive) {
+    if (archive.savedVersions) {
+      // The WebKit worker may import the mannequin after the page is already idle.
+      if (webkit) await waitForMannequin();
+      await page.waitForLoadState('networkidle', { timeout: 90000 });
+    }
     await fileActions();
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       press(button('Open project ZIP')),
     ]);
     const { name, mimeType, buffer } = archive;
+    if (archive.savedVersions) {
+      // Start with just the loaded application in a fresh browser context.
+      // No original project records or live catalogue during ZIP import.
+      assert.equal(
+        await page.evaluate(() => JSON.stringify(localStorage).includes('Sleeve width')),
+        false,
+      );
+      if (webkit) {
+        // Playwright WebKit setOffline also rejects File.arrayBuffer() on local blobs.
+        // Block network requests while keeping the browser's file reader available.
+        const denyHttp = (route) => {
+          const request = route.request();
+          console.log('Blocked', request.resourceType(), new URL(request.url()).pathname);
+          return route.abort('connectionfailed');
+        };
+        await page.context().route(/^https?:/, denyHttp);
+        await page.route(/^https?:/, denyHttp);
+        console.log('HTTP(S) blocked before selecting project ZIP');
+      } else {
+        await page.context().setOffline(true);
+        await page.waitForFunction(() => !navigator.onLine);
+        console.log('Offline before selecting project ZIP');
+      }
+      await verifyNoNetwork();
+      page.on('pageerror', (err) =>
+        console.log('Archive exception', err.message, err.stack?.slice(0, 360)),
+      );
+    }
     await chooser.setFiles({ name, mimeType, buffer });
     console.log('Selected downloaded project in a new browser context');
   } else {
@@ -6261,6 +6420,26 @@ async function checkProjectArchive(page, press, touch, archive) {
     { timeout: 90000 },
   );
   const fromL = process.argv.includes('--archive-from-size');
+  async function downloadProject() {
+    const exp = page.getByRole('button', { name: /^export$/i }).first();
+    if (!(await exp.isVisible())) await fileActions();
+    await press(exp);
+    const menu = page.getByLabel('Shirt export formats', { exact: true });
+    await press(menu.getByRole('radio', { name: /^project$/i }));
+    const download = menu.getByRole('button', { name: 'Download ZIP', exact: true });
+    await download.waitFor();
+    await shot('download');
+    const [file] = await Promise.all([
+      page.waitForEvent('download', { timeout: 90000 }),
+      press(download),
+    ]);
+    assert.equal(await file.failure(), null);
+    const name = file.suggestedFilename();
+    assert.equal(name, fromL ? 'lekalo-shirt-L.zip' : 'lekalo-shirt-M.zip');
+    const buffer = readFileSync(await file.path());
+    console.log('Downloaded', name, buffer.length, 'bytes');
+    return { name, buffer, mimeType: 'application/zip' };
+  }
   async function checkDeskSize(size) {
     const file = button('File actions');
     const label = file.locator('[data-current-pattern-size]');
@@ -6301,7 +6480,10 @@ async function checkProjectArchive(page, press, touch, archive) {
   }
   const enter = async () => {
     await page
-      .getByRole('button', { name: 'Size range', exact: true })
+      .getByRole('button', {
+        name: process.argv.includes('--profile-grading') ? 'Grading' : 'Size range',
+        exact: true,
+      })
       .waitFor({ state: 'attached', timeout: 90000 });
     await press(button('Grading'));
     await piece.waitFor({ timeout: 30000 });
@@ -6409,26 +6591,378 @@ async function checkProjectArchive(page, press, touch, archive) {
       await row.getByText('Notches checked for S').waitFor();
     }
   };
-  if (archive && process.argv.includes('--reload-after-mannequin')) {
+  const warmProfile =
+    process.argv.includes('--profile-grading') && process.argv.includes('--profile-ready');
+  if (warmProfile || (archive && process.argv.includes('--reload-after-mannequin'))) {
     // networkidle can be reached before the imported mannequin starts to load.
     // Wait for a completed background evaluation, leaving fast reload tested separately.
     assert(!process.argv.includes('--reload-early'));
     await button('Grading').waitFor({ state: 'visible', timeout: 90000 });
-    const measure = 'measurement-open-reference-display-quality-worker/v1';
-    await page.waitForFunction(
-      (name) => performance.getEntriesByName(name, 'measure').length > 0,
-      measure,
-      { timeout: 90000 },
+    await waitForMannequin();
+    console.log(
+      touch ? 'ipad' : 'desktop',
+      'mannequin worker completed before',
+      warmProfile ? 'profile' : 'project reload',
     );
-    await page.getByText('Preparing mannequin…', { exact: true }).waitFor({
-      state: 'hidden',
-      timeout: 90000,
-    });
-    console.log(touch ? 'ipad' : 'desktop', 'mannequin worker completed before project reload');
   }
   await enter();
   let expected;
   if (process.argv.includes('--frame-history')) {
+    if (process.argv.includes('--profile-grading')) {
+      const { profileGrading } = await import('./lekalo-grading-profile.mjs');
+      await profileGrading({ page, studio, piece, press, touch, action, editGrade, distProfile });
+      return;
+    }
+    if (process.argv.includes('--panel-entry')) {
+      const degrees = process.argv.includes('--tilt-sleeve') ? 27.5 : 0;
+      if (degrees) {
+        await page.evaluate((angle) => window.gradeFrame.rotateSleeve(angle), degrees);
+        await page.waitForFunction(
+          (angle) => window.gradeFrame.arrangement().layout.some((p) => p[2] === angle),
+          degrees,
+        );
+      }
+      await piece.selectOption('SL_R');
+      const landscape = page.viewportSize();
+      if (touch && process.argv.includes('--split-tablet'))
+        await page.setViewportSize(tabletPortrait);
+      await press(studio.locator('.grade-sizebar').getByRole('button', { name: 'L', exact: true }));
+      await editGrade(studio, press);
+      await action('STACK');
+      await studio.getByLabel('Stack anchor', { exact: true }).selectOption('P1');
+      if (process.argv.includes('--panel-motion')) {
+        await studio.getByLabel('Second point', { exact: true }).selectOption('P100');
+        await action('ALIGN');
+        await action('RULES');
+        await checkPanelMotion({ page, studio, action, press, touch, degrees, shot });
+        return;
+      }
+      await action('XY');
+      await press(studio.locator('.grade-focus'));
+      await action('P481');
+      await action('RULES');
+      const field = studio.getByLabel('P481 L X base mm', { exact: true });
+      await field.waitFor({ timeout: 5000 });
+      const camera = () =>
+        page.locator('svg[data-sheet-viewport]').first().getAttribute('data-sheet-camera');
+      const records = () => page.evaluate(() => window.gradeFrame.read('SL_R').saved);
+      const sleeve = () =>
+        studio.locator('[data-grade-overlay="sheet"] [data-grade-size="L"]').getAttribute('points');
+      const before = await records();
+      const outline = await sleeve();
+      if (process.argv.includes('--panel-across')) {
+        await checkAcrossSleeves({ page, studio, press, action, records, shot, camera, touch });
+        return;
+      }
+      if (process.argv.includes('--panel-shared')) {
+        const savedVersions = async () => ({
+          catalog: JSON.parse((await records())[2]).grading.library,
+          sleeves: await page.evaluate(() =>
+            ['SL_R', 'SL_L'].map((id) => window.gradeFrame.sleeveCut(id)),
+          ),
+        });
+        if (archive?.savedVersions) {
+          assert.deepEqual(await savedVersions(), archive.savedVersions);
+          await press(studio.locator('.grade-scope'));
+          await press(studio.getByRole('radio', { name: 'VIEW', exact: true }));
+          await action('Rule library');
+          const library = studio.locator('[data-grade-library]');
+          assert.equal(await library.getByLabel('Rule version', { exact: true }).inputValue(), '2');
+          const details = await library.textContent();
+          const anchor = studio.locator('[data-grade-overlay="sheet"] [data-grade-label="P1"]');
+          await anchor.waitFor({ state: 'visible' });
+          const clear = await anchor.evaluate((el) => {
+            const label = el.getBoundingClientRect();
+            const zoom = document.querySelector('#lekalo-grade-studio .grade-zoom').getBoundingClientRect();
+            return Math.max(zoom.left - label.right, zoom.top - label.bottom);
+          });
+          console.log('Stack label clearance from zoom control', clear, 'px');
+          assert(clear >= 2, 'Stack label covered by zoom control');
+          for (const pieceName of ['Right sleeve', 'Left sleeve'])
+            assert(details.includes(pieceName + ' · P481 · LINK v2'), details);
+          assert.match(details, /Left sleeve[\s\S]*LOCAL S/);
+          await shot('reopened-links');
+          await action('COMPARE');
+          const compare = library.locator('[data-rule-versions]');
+          assert.match(await compare.locator('[data-version-size="S"]').innerText(), /DOWN 1 mm/);
+          assert.match(
+            await compare.locator('[data-version-size="L"]').innerText(),
+            /RIGHT 0.5 mm/,
+          );
+          await shot('reopened-versions');
+          await action('BACK');
+          await action('CLOSE');
+          assert.deepEqual(await savedVersions(), archive.savedVersions);
+          await verifyNoNetwork();
+          console.log(
+            'Offline ZIP restored both saved versions, links, local S and both sleeve contours',
+          );
+          return;
+        }
+        await checkSharedSleeves({
+          page,
+          studio,
+          press,
+          action,
+          records,
+          shot,
+          piece,
+          camera,
+          touch,
+        });
+        if (process.argv.includes('--version-archive')) {
+          const snapshot = await savedVersions();
+          assert.equal(snapshot.catalog.rules[0].versions.length, 2);
+          assert.equal(snapshot.catalog.assignments.length, 2);
+          await action('‹ GRADING');
+          await studio.waitFor({ state: 'hidden', timeout: 60000 });
+          await checkDeskSize('M');
+          return { ...(await downloadProject()), savedVersions: snapshot };
+        }
+        return;
+      }
+      if (process.argv.includes('--panel-paste')) {
+        await checkPanelPaste({ page, studio, press, action, records, touch, shot, piece });
+        return;
+      }
+      if (process.argv.includes('--panel-keys')) {
+        await checkPanelKeys({ page, studio, action, records, touch, shot });
+        return;
+      }
+      if (process.argv.includes('--panel-gestures')) {
+        await checkPenInterruptions({ page, studio, field, action, records });
+        await checkTouchInterruptions(
+          page,
+          studio.locator('[data-grade-overlay="sheet"] [data-grade-point="P481"]'),
+          field,
+        );
+        assert.deepEqual(await records(), before);
+        return;
+      }
+      const initial = await field.inputValue();
+      const value = String(Number(initial) + 0.5).replace('.', ',');
+      const focus = () =>
+        field.evaluate((n) => [n === document.activeElement, n.selectionStart, n.selectionEnd]);
+      await field.fill(value);
+      await field.evaluate((n) => n.setSelectionRange(1, 2));
+      const screen = await camera();
+      const visibleLabels = async () => {
+        const sheet = studio.locator('[data-grade-overlay="sheet"]');
+        const labels = await sheet.locator('[data-grade-label]').evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            const canvas = node.closest('svg[data-sheet-viewport]').getBoundingClientRect();
+            const clearance = Math.min(
+              box.left - canvas.left,
+              canvas.right - box.right,
+              box.top - canvas.top,
+              canvas.bottom - box.bottom,
+            );
+            const label = node.getScreenCTM();
+            const owner = node.parentElement.getScreenCTM();
+            const angle = (m) => (Math.atan2(m.b, m.a) * 180) / Math.PI;
+            return [node.dataset.gradeLabel, clearance, angle(label), angle(owner)];
+          }),
+        );
+        assert.deepEqual(labels.map(([name]) => name).sort(), ['P1', 'P481']);
+        for (const [name, clearance, angle, parent] of labels) {
+          assert(clearance >= 0, name + ' clipped by ' + -clearance + 'px');
+          assert(
+            Math.abs(angle) < 0.001 && Math.abs(parent + degrees) < 0.001,
+            name + ' label angle ' + angle + ' on piece ' + parent,
+          );
+        }
+      };
+      const preview = await sleeve();
+      assert.notEqual(outline, preview);
+      console.log('Stack P1 · P481', initial, value, screen, await focus(), 'piece angle', degrees);
+      let lens = true,
+        rules = true;
+      for (const ctrl of ['LENS', 'RULES', 'LENS', 'RULES', 'RULES', 'LENS', 'RULES', 'LENS']) {
+        await action(ctrl);
+        if (ctrl === 'LENS') lens = !lens;
+        else rules = !rules;
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
+        await shot('panel-' + Number(lens) + Number(rules));
+        await visibleLabels();
+        console.log(ctrl, 'Lens', lens, 'Rules', rules, await camera());
+        assert.deepEqual(await records(), before, 'View change wrote to grading');
+        assert.equal(await studio.getAttribute('data-lens'), String(lens));
+        assert.equal(await studio.getAttribute('data-rules'), String(rules));
+        assert.equal(await field.inputValue({ timeout: 2500 }), value);
+        assert.deepEqual(await focus(), [true, 1, 2]);
+        assert.equal(await sleeve(), preview);
+        assert.equal(await camera(), screen);
+        assert.equal(
+          await studio.getByRole('button', { name: 'STACK XY P1', exact: true }).count(),
+          1,
+        );
+        assert.equal(
+          await studio.getByRole('button', { name: 'SIZES · L', exact: true }).count(),
+          1,
+        );
+      }
+      await field.press('Escape');
+      assert.equal(await sleeve(), outline);
+      assert.deepEqual(await records(), before);
+      console.log(
+        'Both panel cycles with decimal selection, locked Stack pivot and preview passed',
+      );
+      await press(studio.getByRole('radio', { name: 'STEP', exact: true }));
+      const step = studio.getByLabel('P481 L Y step mm', { exact: true });
+      const original = await step.inputValue();
+      await step.fill('-0,');
+      await step.evaluate((n) => n.setSelectionRange(3, 3));
+      const frame = () =>
+        page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
+      const checkStep = async () => {
+        await frame();
+        assert.equal(await step.inputValue({ timeout: 3000 }), '-0,');
+        assert.deepEqual(
+          await step.evaluate((n) => [
+            n === document.activeElement,
+            n.selectionStart,
+            n.selectionEnd,
+          ]),
+          [true, 3, 3],
+        );
+        assert.equal(await camera(), screen);
+        assert.deepEqual(await records(), before);
+        assert.equal(await sleeve(), outline);
+      };
+      await checkStep();
+      const divider = studio.getByRole('separator', {
+        name: touch ? 'Resize Rules height' : 'Resize grading sidebar',
+      });
+      const resize = async (cancel) => {
+        const box = await divider.boundingBox();
+        const x = box.x + box.width / 2,
+          y = box.y + box.height / 2;
+        const old = Number(await divider.getAttribute('aria-valuenow'));
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - (touch ? 0 : 35), y - (touch ? 35 : 0), { steps: 4 });
+        await frame();
+        assert(Number(await divider.getAttribute('aria-valuenow')) > old);
+        if (cancel) await page.keyboard.press('Escape');
+        await page.mouse.up();
+        await checkStep();
+        assert.equal(Number(await divider.getAttribute('aria-valuenow')), cancel ? old : old + 35);
+      };
+      await resize(true);
+      await resize(false);
+      await action('RULES');
+      await checkStep();
+      if (touch) await page.setViewportSize(tabletPortrait);
+      await checkStep();
+      await shot('panel-entry-step');
+      await visibleLabels();
+      await action('LENS');
+      await checkStep();
+      await action('RULES');
+      await checkStep();
+      await action('LENS');
+      if (touch) await page.setViewportSize(landscape);
+      await checkStep();
+      await page.keyboard.type('5');
+      assert.equal(await step.inputValue(), '-0,5');
+      await step.press('Enter');
+      const pending = studio.locator('[data-grade-point-review]');
+      await pending.waitFor({ timeout: 4000 });
+      assert.deepEqual(await records(), before);
+      await action('APPLY');
+      await pending.waitFor({ state: 'hidden', timeout: 4500 });
+      const after = await records();
+      assert.notDeepEqual(after, before);
+      assert.equal(Number(await step.inputValue()), -0.5);
+      await action('Undo grading');
+      assert.deepEqual(await records(), before);
+      assert.equal(await step.inputValue(), original);
+      await action('Redo grading');
+      assert.deepEqual(await records(), after);
+      console.log(
+        'Step Y, resize and Escape, -0, then 5, confirmation, single Undo and Redo passed',
+      );
+      if (touch) {
+        await step.tap();
+        const keypad = studio.locator('.grade-keypad');
+        const tap = (key) => keypad.getByRole('button', { name: key, exact: true }).tap();
+        for (const key of ['0', '±', '.']) await tap(key);
+        await page.setViewportSize(tabletPortrait);
+        const pad = keypad.getByLabel('Grade value in millimetres');
+        assert.equal(await pad.inputValue(), '-0.');
+        assert(await keypad.getByRole('button', { name: /APPLY|PREVIEW/ }).isDisabled());
+        await tap('4');
+        assert.equal(await pad.inputValue(), '-0.4');
+        await tap('CANCEL');
+        assert.deepEqual(await records(), after);
+        assert.equal(Number(await step.inputValue()), -0.5);
+        assert.equal(await studio.getAttribute('data-rules'), 'true');
+        assert.equal(await studio.getAttribute('data-lens'), 'true');
+        console.log('Touch keypad partial decimal, rotation, cancel and panel restoration passed');
+      }
+      return;
+    }
+    if (process.argv.includes('--fit-links')) {
+      await page.evaluate(() => window.gradeFrame.manual());
+      await piece.selectOption('neck-manual', { timeout: 5000 });
+      await editGrade(studio, press);
+      await action('LAYERS');
+      await action('PIECES');
+      const selected = studio.locator('.grade-link-tree [aria-pressed=true]');
+      await selected.waitFor({ timeout: 5000 });
+      const active = await selected.locator('..').innerText();
+      console.log('Facing tree', active);
+      assert.match(active, /Manual facing/);
+      assert.match(active, /Right front/i);
+      assert.equal(await studio.getByLabel('Show with', { exact: true }).inputValue(), 'FP_R');
+      assert.equal(await studio.getByLabel('Leading piece').count(), 0);
+      assert.equal(await studio.getByLabel('Facing width (mm)', { exact: true }).count(), 0);
+      await shot('fit-linked-facing');
+      if (touch) {
+        await page.setViewportSize(tabletPortrait);
+        await selected.scrollIntoViewIfNeeded();
+        await shot('fit-linked-facing-portrait');
+      }
+      assert(await selected.isVisible());
+      const savedDrawing = () =>
+        page.evaluate(() => ({
+          records: window.gradeFrame.read('SL_R').saved,
+          arrangement: window.gradeFrame.arrangement(),
+        }));
+      const beforePair = await savedDrawing();
+      assert(beforePair.arrangement.layout.length > 2);
+      await action('SHOW PAIR');
+      await selected.waitFor({ state: 'hidden', timeout: 3000 });
+      assert.equal(await studio.getAttribute('data-isolate'), 'pair');
+      const partner = studio.locator(
+        '[data-cad-zero-connect-piece="FP_R"]:has([data-grade-context="pair"])',
+      );
+      await partner.waitFor({ state: 'visible', timeout: 4000 });
+      assert.equal(await partner.evaluate((el) => getComputedStyle(el).opacity), '1');
+      assert.equal(
+        await partner.locator('[data-cad-zero-connect-piece-label]').textContent(),
+        'Right front',
+      );
+      assert.equal(await studio.getAttribute('data-lens'), 'false');
+      await shot('fit-linked-pair');
+      const facing = studio.locator('[data-grade-overlay="sheet"] [data-grade-size="M"]').first();
+      const first = await facing.boundingBox();
+      const second = await partner.boundingBox();
+      assert(first && second && first.x + first.width < second.x);
+      assert(first.y + first.height > second.y && first.y < second.y + second.height);
+      assert.deepEqual(await savedDrawing(), beforePair);
+      await piece.selectOption('FP_R', { timeout: 5000 });
+      await partner.waitFor({ state: 'hidden', timeout: 4000 });
+      assert.equal(await studio.getAttribute('data-isolate'), 'piece');
+      assert.deepEqual(await savedDrawing(), beforePair);
+      await shot('fit-linked-return');
+      return;
+    }
     expected = await checkFrameHistory({
       page,
       press,
@@ -6514,6 +7048,14 @@ async function checkProjectArchive(page, press, touch, archive) {
           const entries = unzipSync(new Uint8Array(buffer));
           assert(!entries['patterns/current.dxf']);
           assert(entries['source/grade.rul']?.byteLength);
+          if (process.argv.includes('--backup-peer')) {
+            const { rows } = JSON.parse(strFromU8(entries['project.json'])).editable.sizeRange;
+            assert.equal(rows.find((r) => r.size === 'L').cut.darts[0].id, 'waist-L');
+            assert.deepEqual(rows.find((r) => r.size === 'S').cut.fasteners, []);
+            const xs = rows.find((r) => r.size === 'XS').cut.geometry;
+            assert.equal(xs.fitLandmarks[0].task, 'waist');
+            assert.equal(xs.pieces[0].facingOf, 'FP_R');
+          }
           assert.deepEqual(
             JSON.parse(strFromU8(entries['project.json'])).editable.geometry.grading,
             grading,
@@ -6695,23 +7237,7 @@ async function checkProjectArchive(page, press, touch, archive) {
       await checkDeskSize('L');
       await shot('desk-L');
     }
-    const exp = page.getByRole('button', { name: /^export$/i }).first();
-    if (!(await exp.isVisible())) await fileActions();
-    await press(exp);
-    const menu = page.getByLabel('Shirt export formats', { exact: true });
-    await press(menu.getByRole('radio', { name: /^project$/i }));
-    const download = menu.getByRole('button', { name: 'Download ZIP', exact: true });
-    await download.waitFor();
-    await shot('download');
-    const [file] = await Promise.all([
-      page.waitForEvent('download', { timeout: 90000 }),
-      press(download),
-    ]);
-    assert.equal(await file.failure(), null);
-    const name = file.suggestedFilename();
-    assert.equal(name, fromL ? 'lekalo-shirt-L.zip' : 'lekalo-shirt-M.zip');
-    const buffer = readFileSync(await file.path());
-    console.log('Downloaded', name, buffer.length, 'bytes');
+    const { name, buffer } = await downloadProject();
     if (expected) {
       const { unzipSync } = await import('fflate');
       const drawing = unzipSync(new Uint8Array(buffer), {
@@ -7534,6 +8060,9 @@ async function checkSourceFit(page, press, touch) {
       };
       await choose();
       const save = btn('APPLY TO S + L');
+      const sizeTab = (name) =>
+        desk.locator('.grade-sizebar').getByRole('button', { name, exact: true });
+      assert(await sizeTab('S').isDisabled(), 'The range is a pending write');
       const checkDimensions = async (container, vertical) => {
         const height = container.locator('[data-guide-height]');
         await height.waitFor({ timeout: 4000 });
@@ -7629,10 +8158,81 @@ async function checkSourceFit(page, press, touch) {
         assert.equal(await pocketFocus.getAttribute('data-grade-drawing-focus'), 'graded');
         await press(pocketFocus.getByRole('button', { name: 'EDIT · S' }));
         assert.equal(await f('Distance from shoulder').inputValue(), '270');
+        const zoom = desk.getByLabel('Lens magnification', { exact: true });
+        await zoom.selectOption('8');
+        const switchRule = async (target, drop) => {
+          const tab = sizeTab(target);
+          assert(await tab.isEnabled(), 'Open the saved pocket in ' + target);
+          await press(tab);
+          assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+          assert.equal(await f('Source mark').locator('option:checked').innerText(), 'Pocket');
+          assert.equal(
+            await f('Match target mark').locator('option:checked').innerText(),
+            'Separate line',
+          );
+          assert(await btn('APPLY TO ' + target).isEnabled());
+          assert.equal(await f('Distance from shoulder').inputValue(), String(drop));
+          assert.equal(await f('Distance from front cut').inputValue(), '140.5');
+          assert.equal(await btn('REMOVE RULE').count(), 1);
+          assert.equal(await sizes.count(), 0);
+          assert.equal(await zoom.inputValue(), '8');
+          const lens = desk.locator('[data-grade-lens-viewport]');
+          const frame = await lens.boundingBox();
+          const corner = await lens
+            .locator('[data-grade-mark-preview="' + target + '"]')
+            .boundingBox();
+          for (const [axis, dim] of [
+            ['x', 'width'],
+            ['y', 'height'],
+          ]) {
+            const middle = (b) => b[axis] + b[dim] / 2;
+            assert(Math.abs(middle(frame) - middle(corner)) < 2, 'Center on the saved corner');
+          }
+          await checkDimensions(desk.locator('[data-grade-overlay="sheet"]'), drop);
+        };
+        await switchRule('L', 270);
+        await switchRule('S', 270);
+        assert.equal(await state(), committed);
+        await press(f('Add to other sizes'));
+        const extra = sizes.getByRole('button', { name: 'XS', exact: true });
+        await press(extra);
+        assert(await sizeTab('L').isDisabled());
+        await press(extra);
+        assert(await sizeTab('L').isEnabled());
+        await press(f('Add to other sizes'));
+        await f('Distance from shoulder').fill('');
+        assert(await sizeTab('L').isDisabled());
         await f('Distance from shoulder').fill('265');
         assert(await base.isDisabled());
+        assert(await sizeTab('L').isDisabled());
         await press(btn('CANCEL'));
+        assert.equal(await state(), committed);
+        await press(pocketFocus.getByRole('button', { name: 'EDIT · S' }));
+        await f('Distance from shoulder').fill('265');
+        await press(btn('APPLY TO S'));
+        await pocketFocus.waitFor({ timeout: 4000 });
+        const exception = await state();
+        assert.notEqual(exception, committed);
+        await press(pocketFocus.getByRole('button', { name: 'EDIT · S' }));
+        await switchRule('L', 270);
+        await switchRule('S', 265);
+        await capture('switch-rule-s');
+        await zoom.selectOption('4');
+        await stepTo('M', 'source', 270);
+        assert.equal(await panel.count(), 0);
+        assert.equal(await state(), exception);
+        await press(
+          desk.getByLabel('Undo grading', { exact: true }).filter({ visible: true }).first(),
+        );
+        assert.equal(await state(), committed);
+        await stepTo('S', 'graded', 270);
+        await press(pocketFocus.getByRole('button', { name: 'EDIT · S' }));
         await stepTo('XS', 'missing');
+        assert.equal(await panel.count(), 0);
+        console.log(
+          'Switched pocket rules S 265 / L 270, protected draft, source and missing size',
+          device,
+        );
         assert.equal(
           await desk.locator('[data-grade-overlay="sheet"] [data-grade-mark-preview]').count(),
           0,
@@ -7647,7 +8247,8 @@ async function checkSourceFit(page, press, touch) {
         );
         await capture('follow-xs');
         await press(pocketFocus.getByRole('button', { name: 'ADD TO XS' }));
-        assert(await btn('SET MARK').isEnabled());
+        assert(await btn('APPLY TO XS').isEnabled());
+        assert(await sizeTab('L').isDisabled());
         if (await f('Match target mark').count())
           assert.equal(await f('Match target mark').inputValue(), 'add');
         await capture('follow-add');
@@ -7695,7 +8296,7 @@ async function checkSourceFit(page, press, touch) {
       }
       await press(desk.locator('.grade-sizebar').getByRole('button', { name: /^L\b/ }));
       await selectPocket();
-      assert(await btn('SET MARK').isEnabled());
+      assert(await btn('APPLY TO L').isEnabled());
       await capture('range-after-move');
       await press(btn('CANCEL'));
       console.log('Moved working M to 280 while L and S keep their own drop of 270', device);
@@ -7752,7 +8353,7 @@ async function checkSourceFit(page, press, touch) {
         }
         await press(desk.locator('.grade-sizebar').getByRole('button', { name: /^L\b/ }));
         await selectPocket();
-        assert(await btn('SET MARK').isEnabled());
+        assert(await btn('APPLY TO L').isEnabled());
         await capture('range-after-shoulder');
         await press(btn('CANCEL'));
         console.log(
@@ -15373,6 +15974,1096 @@ async function checkSourceFit(page, press, touch) {
     device,
     'Walked L to its notch. Unpaired armhole reports both sides and disables walk.',
   );
+}
+
+async function zoomGradeOrigin({ page, action, camera, touch }) {
+  const fitted = await camera();
+  await action('More tools');
+  await action('Zoom in');
+  await action('Zoom in');
+  await action('Close grading menu');
+  if (!touch) {
+    const box = await page.locator('svg[data-sheet-viewport]').first().boundingBox();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
+    await page.mouse.wheel(0, -100);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+  }
+  const initialCamera = (await camera()).split(' ').map(Number);
+  assert(initialCamera[2] < Number(fitted.split(' ')[2]));
+  const checkReturn = async (how) => {
+    // A tap can finish before WebKit commits the queued viewport command.
+    // Require the original bounds, then verify them again after the next paint.
+    await page.waitForFunction(
+      (expected) => {
+        const bounds = document
+          .querySelector('svg[data-sheet-viewport]')
+          ?.getAttribute('data-sheet-camera')
+          ?.split(' ')
+          .map(Number);
+        return bounds && expected.every((n, i) => Math.abs(n - bounds[i]) < 1e-7);
+      },
+      initialCamera,
+      { timeout: 5000 },
+    );
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    const restored = (await camera()).split(' ').map(Number);
+    console.log(how, 'camera', initialCamera, 'returned to', restored);
+    assert(
+      initialCamera.every((n, i) => Math.abs(n - restored[i]) < 1e-7),
+      'Lost the zoom or position after ' + how,
+    );
+  };
+  return checkReturn;
+}
+
+async function checkAcrossSleeves({ page, studio, press, action, records, shot, camera, touch }) {
+  if (process.argv.includes('--primary-targets')) {
+    const saved = await records();
+    await action('FIT');
+    await action('SELECT');
+    await action('Select L X');
+    await action('POINTS · 1');
+    const target = studio.locator('[data-batch-targets="SL_R"]');
+    const options = studio.locator('[data-batch-picker="SL_R"]');
+    const at = async (id) => {
+      const { x, y, hit } = await target.evaluate((g, id) => {
+        const row = window.gradeFrame.sleeveCut().find((r) => r.size === 'L');
+        const pos = row.outline[row.ids.find(([code]) => code === id)[1]];
+        const { x, y } = new DOMPoint(pos.x, -pos.y).matrixTransform(g.getScreenCTM());
+        return { x, y, hit: g.contains(document.elementFromPoint(x, y)) };
+      }, id);
+      assert(hit, 'Target outside grade canvas ' + id + ' at ' + x + ', ' + y);
+      if (touch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    const centres = studio.locator('[data-grade-overlay="sheet"] [data-grade-selected]');
+    const sourcePanels = async () => [
+      await studio.getAttribute('data-lens'),
+      await studio.getAttribute('data-rules'),
+    ];
+    assert.deepEqual(await sourcePanels(), ['true', 'true']);
+    await at('P481');
+    assert.equal(await centres.count(), 1);
+    const initial = await camera();
+    await at('P3');
+    const choice = options.locator('[data-batch-option="P4"]');
+    await choice.waitFor({ timeout: 5000 });
+    await page.waitForFunction(
+      (old) =>
+        document.querySelector('svg[data-sheet-viewport]')?.getAttribute('data-sheet-camera') !==
+        old,
+      initial,
+      { timeout: 5000 },
+    );
+    const location = await target.locator('[data-batch-nearby="P4"]').boundingBox();
+    const area = await page.locator('svg[data-sheet-viewport]').first().boundingBox();
+    assert(location && area);
+    assert(Math.abs(location.x - area.x - area.width / 2) < area.width * 0.25);
+    assert(Math.abs(location.y - area.y - area.height / 2) < area.height * 0.25);
+    assert.deepEqual(await sourcePanels(), ['false', 'false']);
+    await shot('target-rotated');
+    await press(choice);
+    await page.waitForFunction(
+      (old) => {
+        const next = document
+          .querySelector('svg[data-sheet-viewport]')
+          ?.getAttribute('data-sheet-camera')
+          .split(' ')
+          .map(Number);
+        return old
+          .split(' ')
+          .map(Number)
+          .every((n, i) => Math.abs(n - next[i]) < 1e-6);
+      },
+      initial,
+      { timeout: 5000 },
+    );
+    assert.equal(await centres.count(), 2);
+    assert.deepEqual(await sourcePanels(), ['true', 'true']);
+    await press(options.locator('[data-batch-option="P4"]'));
+    assert.equal(await centres.count(), 1);
+    await action('ALL POINTS');
+    assert.equal(await options.locator('[data-batch-option]').count(), 482);
+    await press(options.locator('[data-batch-option="P1"]'));
+    await studio.getByLabel('Batch operation').selectOption('add');
+    await studio.getByLabel('Batch value').fill('0.5');
+    await action('PREVIEW');
+    await studio
+      .getByText('Reset Stack to edit this anchor.', { exact: false })
+      .first()
+      .waitFor({ timeout: 5000 });
+    await action('CANCEL');
+    assert.deepEqual(await records(), saved);
+    console.log(
+      'Rotated primary, Stack focus, retained P481, extra point P4, full list, protected P1 and cancel passed',
+    );
+    return;
+  }
+  const checkReturn = await zoomGradeOrigin({ page, action, camera, touch });
+  const isolation = await studio.getAttribute('data-isolate');
+  const snapshot = () =>
+    page.evaluate(() => ['SL_R', 'SL_L'].map((id) => window.gradeFrame.sleeveCut(id)));
+  const before = await snapshot(),
+    saved = await records();
+  const sizes = () => press(studio.getByRole('button', { name: /^SIZES ·/ }));
+  await sizes();
+  await action('Hide XL');
+  await sizes();
+  const secondary = studio.locator('[data-grade-destination="SL_L"]');
+  let firstPick = true;
+  const pickOnCut = async () => {
+    const target = studio.locator('[data-batch-targets="SL_L"]');
+    const selected = secondary.locator('[data-batch-chosen="P481"]');
+    const footer = studio.locator('[data-batch-picker="SL_L"]');
+    const lookup = studio.getByLabel('Find point', { exact: true });
+    const key = (id) => footer.locator('[data-batch-option="' + id + '"]');
+    await target.waitFor({ state: 'attached', timeout: 7000 });
+    assert.equal(await studio.locator('.grade-matrix').count(), 0);
+    assert.equal(await studio.locator('[data-grade-overlay="sheet"]').count(), 0);
+    assert.equal(
+      await secondary.locator('[data-grade-layer="grain"][data-grade-art-size="L"]').count(),
+      1,
+    );
+    assert.equal(
+      await secondary.locator('[data-grade-layer="sewing"][data-grade-art-size="L"]').count(),
+      1,
+    );
+    assert(
+      (await secondary.locator('[data-grade-layer="notches"][data-grade-art-size="L"]').count()) >=
+        2,
+    );
+    assert.equal(
+      await studio.locator('[data-cad-zero-connect-piece="SL_L"]').first().isVisible(),
+      false,
+    );
+    const clickAt = async (id, next) => {
+      const row = before[1].find((r) => r.size === 'L');
+      const coord = (id) => row.outline[row.ids.find(([k]) => k === id)[1]];
+      const a = coord(id),
+        b = coord(next ?? id);
+      const at = await target.evaluate(
+        (g, p) => {
+          const { x, y } = new DOMPoint(p.x, -p.y).matrixTransform(g.getScreenCTM());
+          const el = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            hit: g.contains(el),
+            node: el?.tagName,
+            outer: el?.parentElement?.tagName,
+          };
+        },
+        { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      );
+      console.log('Batch tap', id, next, at);
+      assert(at.hit, JSON.stringify(at));
+      if (touch) await page.touchscreen.tap(at.x, at.y);
+      else await page.mouse.click(at.x, at.y);
+    };
+    const waitChosen = () => selected.waitFor({ state: 'attached', timeout: 6000 });
+    assert.equal(await footer.getByRole('button').count(), 1);
+    await lookup.fill('481');
+    assert.equal(await key('P481').count(), 1);
+    if (!touch) await key('P481').hover();
+    else await key('P481').focus();
+    await target
+      .locator('[data-batch-locate="P481"]')
+      .waitFor({ state: 'attached', timeout: 5000 });
+    await shot('target-find');
+    await press(key('P481'));
+    await waitChosen();
+    await clickAt('P481');
+    await selected.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await studio.getByRole('button', { name: 'POINTS · 1', exact: true }).count(), 1);
+    const fullWidth = Number((await camera()).split(' ')[2]);
+    const waitWidth = async (near) =>
+      page.waitForFunction(
+        ({ fullWidth, near }) => {
+          const current = Number(
+            document
+              .querySelector('svg[data-sheet-viewport]')
+              ?.getAttribute('data-sheet-camera')
+              ?.split(' ')[2],
+          );
+          return near ? current < fullWidth * 0.5 : Math.abs(current - fullWidth) < 1e-6;
+        },
+        { fullWidth, near },
+        { timeout: 5000 },
+      );
+    await clickAt('P3', 'P4');
+    await key('P3').waitFor({ timeout: 5000 });
+    await waitWidth(true);
+    assert((await target.locator('[data-batch-nearby]').count()) >= 2);
+    await target.locator('[data-batch-origin]').waitFor({ state: 'attached', timeout: 3000 });
+    const options = footer.locator('[data-batch-option]');
+    const distances = await options.evaluateAll((items) =>
+      items.map((el) => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.right - 2, box.top + box.height / 2);
+        if (!el.contains(hit)) throw new Error('Partly hidden candidate ' + el.textContent);
+        return Number(el.querySelector('strong').textContent);
+      }),
+    );
+    assert(distances.every((mm, i) => Number.isFinite(mm) && (!i || mm >= distances[i - 1])));
+    assert.equal(await key('P3').locator('strong').textContent(), '12.29');
+    assert.equal(await key('P4').locator('strong').textContent(), '12.33');
+    console.log(
+      'Distances from corner',
+      await footer.locator('[data-batch-option]').allTextContents(),
+    );
+    console.log('Zoom at candidates', fullWidth, await camera());
+    await press(footer.getByRole('button', { name: '‹ BACK', exact: true }));
+    await waitWidth(false);
+    assert.equal(await secondary.locator('[data-batch-chosen]').count(), 0);
+    await clickAt('P3', 'P4');
+    await waitWidth(true);
+    assert.equal(await key('P4').count(), 1);
+    assert.equal(await secondary.locator('[data-batch-chosen]').count(), 0);
+    await shot('target-nearby');
+    await press(key('P4'));
+    await secondary
+      .locator('[data-batch-chosen="P4"]')
+      .waitFor({ state: 'attached', timeout: 5000 });
+    await waitWidth(false);
+    await press(key('P4'));
+    await clickAt('P481');
+    await waitChosen();
+    await shot('target-chosen');
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await records(), saved);
+    console.log('Search, pinpoint, remove, nearby candidates and direct pick passed');
+  };
+  const start = async () => {
+    await action('SELECT');
+    await action('Select L X');
+    await action('Select XL X');
+    await action('POINTS · 1');
+    await studio.getByLabel('Target piece').selectOption('SL_L');
+    if (firstPick && process.argv.includes('--panel-targets')) {
+      firstPick = false;
+      await pickOnCut();
+    } else {
+      await studio.getByLabel('Find point', { exact: true }).fill('481');
+      await press(
+        studio.locator('.grade-footer').getByRole('button', { name: 'P481', exact: true }),
+      );
+    }
+    await studio.getByLabel('Batch operation').selectOption('add');
+    await studio.getByLabel('Batch value').fill('0,5');
+  };
+  const preview = async () => {
+    await action('PREVIEW');
+    const info = studio.locator('[data-grade-review="SL_L"]');
+    await info.waitFor({ timeout: 5000 });
+    console.log('Other sleeve', await info.innerText());
+    assert.match(
+      await studio.locator('[data-grade-review="SL_R"]').innerText(),
+      /L, XL \(hidden\) · Right sleeve · P481 · RIGHT 0\.5 mm · Exception to rule 2228/,
+    );
+    assert.match(
+      await info.innerText(),
+      /L, XL \(hidden\) · Left sleeve · P481 · RIGHT 0\.5 mm · Exception to rule 113/,
+    );
+    assert.equal(await studio.getAttribute('data-isolate'), 'pair');
+    assert.equal(
+      await studio.locator('[data-cad-zero-connect-piece="FP_R"]').first().isVisible(),
+      false,
+    );
+    await action('FIT SELECTION');
+    const fit = studio.locator('[data-grade-overview] button');
+    const box = await fit.boundingBox();
+    const caption = await studio
+      .locator('[data-grade-overlay="sheet"] [data-grade-caption="L"]')
+      .boundingBox();
+    const anchor = await studio
+      .locator('[data-grade-overlay="sheet"] [data-grade-label="P1"]')
+      .boundingBox();
+    assert(box && caption && anchor);
+    for (const rect of [caption, anchor])
+      assert(box.y + box.height <= rect.y, 'Fit control must clear labels');
+    if (!touch) await fit.hover();
+    const ink = await fit.evaluate((el) => [
+      getComputedStyle(el).color,
+      getComputedStyle(el).backgroundColor,
+    ]);
+    console.log('Fit selection colors', ink);
+    assert.notEqual(ink[0], ink[1]);
+    await shot('across-review');
+    assert.equal(await secondary.locator('[data-grade-proposed="XL"]').count(), 0);
+    await secondary
+      .locator('[data-grade-proposed="L"]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 5000 });
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await records(), saved);
+  };
+  await start();
+  await preview();
+  await action('BACK');
+  await checkReturn('Back');
+  assert.equal(await studio.getAttribute('data-isolate'), isolation);
+  await action('FIT SELECTION');
+  await action('CANCEL');
+  await checkReturn('Cancel');
+  assert.equal(await studio.getAttribute('data-isolate'), isolation);
+  assert.deepEqual(await snapshot(), before);
+  await start();
+  await preview();
+  await action('APPLY');
+  await checkReturn('Apply');
+  assert.equal(await studio.getAttribute('data-isolate'), isolation);
+  const updated = await snapshot();
+  for (const [i, piece] of updated.entries()) {
+    for (const row of piece) {
+      const old = before[i].find((item) => item.size === row.size);
+      if (!['L', 'XL'].includes(row.size)) {
+        assert.deepEqual(row, old);
+        continue;
+      }
+      const index = old.ids.find(([id]) => id === 'P481')[1];
+      assert(Math.abs(row.outline[index].x - old.outline[index].x - 0.5) < 1e-7);
+      assert.equal(row.outline[index].y, old.outline[index].y);
+    }
+  }
+  await action('Undo grading');
+  assert.deepEqual(await snapshot(), before);
+  await action('Redo grading');
+  assert.deepEqual(await snapshot(), updated);
+  console.log(
+    'Both sleeves L and hidden XL moved 0.5 mm in X. Camera, isolation and history restored.',
+  );
+}
+
+async function checkSharedSleeves({
+  page,
+  studio,
+  press,
+  action,
+  records,
+  shot,
+  piece,
+  camera,
+  touch,
+}) {
+  const left = await page.evaluate(() => window.gradeFrame.sleeveCut('SL_L'));
+  const at = (size, id) => {
+    const r = left.find((item) => item.size === size);
+    return r.outline[r.ids.find((pair) => pair[0] === id)[1]];
+  };
+  const dest = 'P481';
+  assert.equal(at('L', dest).x - at('M', dest).x, -5);
+  const open = () => action('Rule library');
+  const library = studio.locator('[data-grade-library]');
+  const field = (id, size, axis) =>
+    studio.getByLabel(id + ' ' + size + ' ' + axis + ' base mm', { exact: true });
+  const choose = async (id, point) => {
+    await piece.selectOption(id);
+    await editGrade(studio, press);
+    if (!(await studio.locator('.grade-matrix').isVisible())) await action('RULES');
+    if (!(await field(point, 'L', 'X').count())) {
+      await press(studio.locator('.grade-focus'));
+      await action(point);
+    }
+    await field(point, 'L', 'X').waitFor({ timeout: 5000 });
+  };
+  const write = async (input, n) => {
+    await input.fill(String(n));
+    await input.press('Enter');
+    if (await studio.locator('[data-grade-point-review]').count()) await action('APPLY');
+    assert.equal(Number(await input.inputValue()), n);
+  };
+  await open();
+  await action('NEW RULE');
+  await library.getByLabel('Rule name').fill('Sleeve width');
+  await library.getByLabel('Garment type').fill('Shirt');
+  await action('SAVE & LINK');
+  await choose('SL_L', dest);
+  await open();
+  await press(library.getByRole('button', { name: /Shirt.*Sleeve width/ }));
+  await action('LINK ' + dest);
+  await action('APPLY RULE');
+  assert.equal(Number(await field(dest, 'L', 'X').inputValue()), -7.3);
+  console.log('Linked both sleeves at P481, left L changed from -5 to -7.3 mm');
+  await write(field(dest, 'S', 'Y'), -0.5);
+  const locked = process.argv.includes('--shared-lock');
+  const sizes = () => press(studio.getByRole('button', { name: /^SIZES ·/ }));
+  if (locked) {
+    await sizes();
+    await action('Lock XL');
+    await sizes();
+  }
+  await choose('SL_R', 'P481');
+  await write(field('P481', 'S', 'Y'), -1);
+  await write(field('P481', 'XL', 'X'), -14.4);
+  await write(field('P481', 'L', 'X'), -6.8);
+  await open();
+  await action('VERSION FROM P481');
+  await action('SAVE VERSION');
+  await sizes();
+  await action('Hide XL');
+  await sizes();
+  const checkReturn = await zoomGradeOrigin({ page, action, camera, touch });
+  const snapshot = () =>
+    page.evaluate(() => ['SL_R', 'SL_L'].map((id) => window.gradeFrame.sleeveCut(id)));
+  const before = await snapshot(),
+    saved = await records();
+  if (process.argv.includes('--compare-versions')) {
+    const initialCamera = await camera();
+    await open();
+    const version = library.getByLabel('Rule version', { exact: true });
+    assert.equal(await version.inputValue(), '1');
+    await action('BACK');
+    const filter = library.getByLabel('Filter grading rules');
+    await filter.fill('sleeve');
+    await press(library.getByRole('button', { name: /Shirt.*Sleeve width/ }));
+    assert.equal(await version.inputValue(), '2');
+    await action('COMPARE');
+    const compare = library.locator('[data-rule-versions]');
+    const from = compare.getByLabel('From version');
+    const to = compare.getByLabel('To version');
+    const change = (size) => compare.locator('[data-version-size="' + size + '"]');
+    assert.equal(await from.inputValue(), '1');
+    assert.equal(await to.inputValue(), '2');
+    assert.equal(await change('XS').count(), 0);
+    assert.match(await change('L').innerText(), /RIGHT 0.5 mm/);
+    assert.match(await change('XL').innerText(), /RIGHT 0.2 mm/);
+    assert.match(await change('S').innerText(), /DOWN 1 mm/);
+    assert.equal(await studio.getByRole('button', { name: 'APPLY RULE' }).count(), 0);
+    const fits = async () => {
+      const clips = await compare.evaluate((el) =>
+        [el, ...el.querySelectorAll('button,select,table,td,th')]
+          .filter((n) => n.scrollWidth > n.clientWidth + 1)
+          .map((n) => n.tagName + ':' + n.innerText.slice(0, 40)),
+      );
+      assert.deepEqual(clips, []);
+    };
+    await fits();
+    await shot('version-shifts');
+    await from.selectOption('2');
+    assert.equal(await to.inputValue(), '1');
+    assert.match(await change('L').innerText(), /LEFT 0.5 mm/);
+    await to.selectOption('2');
+    assert.equal(await from.inputValue(), '1');
+    await press(compare.getByRole('button', { name: 'X/Y' }));
+    assert.match(await change('L').innerText(), /-7.3 \/ 0[\s\S]*-6.8 \/ 0/);
+    await fits();
+    await shot('version-xy');
+    await action('BACK');
+    assert.equal(await version.inputValue(), '2');
+    await action('BACK');
+    assert.equal(await filter.inputValue(), 'sleeve');
+    await action('CLOSE');
+    assert.equal(await camera(), initialCamera);
+    await press(studio.locator('.grade-scope'));
+    await press(studio.getByRole('radio', { name: 'VIEW', exact: true }));
+    await open();
+    assert.match(await studio.locator('.grade-footer').innerText(), /VIEW/);
+    assert.equal(
+      await library.getByRole('button', { name: /VERSION FROM|DETACH|REVIEW/ }).count(),
+      0,
+    );
+    await action('COMPARE');
+    assert.equal(await from.inputValue(), '1');
+    assert.equal(await to.inputValue(), '2');
+    assert.match(await change('S').innerText(), /DOWN 1 mm/);
+    assert.equal(await studio.getByRole('button', { name: 'APPLY RULE' }).count(), 0);
+    await fits();
+    await shot('version-view');
+    await action('BACK');
+    assert.equal(await version.inputValue(), '1');
+    await action('CLOSE');
+    await editGrade(studio, press);
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await records(), saved);
+    console.log(
+      'Saved v1 vs v2, hidden XL, local exception, reverse, X/Y, Back, filter, read-only View and unchanged camera and project passed',
+    );
+  }
+  const review = async () => {
+    await open();
+    await library.getByLabel('Rule version').selectOption('2');
+    await action('REVIEW ALL · 2');
+    console.log('Sleeve review', await library.innerText());
+    assert.match(await library.innerText(), /Right sleeve.*P481[\s\S]*Left sleeve.*P481/);
+    assert.match(await library.locator('[data-rule-size="XL"]').innerText(), /hidden/);
+    assert.equal(
+      (await library.locator('[data-rule-size="XL"]').innerText()).includes('Locked'),
+      locked,
+    );
+    assert.match(await studio.locator('.grade-title > span').innerText(), /Left sleeve/);
+    assert.equal(await studio.locator('.grade-lens').isVisible(), false);
+    await shot('shared-rules');
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await records(), saved);
+    const fit = studio.getByRole('button', { name: 'FIT SELECTION', exact: true });
+    assert(await fit.isVisible(), 'Other sleeve must have a visible Fit selection');
+    const partner = studio.locator('[data-grade-destination="SL_L"]');
+    const line = partner.locator('[data-grade-proposed="L"]').first();
+    await line.waitFor({ state: 'visible', timeout: 4500 });
+    const inCanvas = async () =>
+      page.waitForFunction(
+        () => {
+          const el = document.querySelector(
+            '[data-grade-destination="SL_L"] [data-grade-proposed="L"]',
+          );
+          if (!el) return false;
+          const box = el.getBoundingClientRect(),
+            surface = el.ownerSVGElement.getBoundingClientRect();
+          return (
+            box.width > 100 &&
+            box.height > 60 &&
+            box.left >= surface.left - 1 &&
+            box.right <= surface.right + 1 &&
+            box.top >= surface.top - 1 &&
+            box.bottom <= surface.bottom + 1 &&
+            Number(getComputedStyle(el).opacity) > 0
+          );
+        },
+        null,
+        { timeout: 5000 },
+      );
+    await inCanvas();
+    await press(fit);
+    await inCanvas();
+    assert.equal(await partner.locator('[data-grade-proposed="XL"]').count(), 0);
+    assert.equal(await partner.locator('[data-grade-proposed="S"]').count(), 0);
+    const local = library.locator('[data-rule-size="S"]');
+    await press(local.getByText('USE RULE', { exact: true }));
+    await partner
+      .locator('[data-grade-proposed="S"]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 4000 });
+    await press(local.getByText('KEEP LOCAL', { exact: true }));
+    assert.equal(await partner.locator('[data-grade-proposed="S"]').count(), 0);
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await records(), saved);
+    await shot('shared-fit');
+    return line.getAttribute('points');
+  };
+  await review();
+  await action('CANCEL');
+  await checkReturn('Cancel');
+  assert.match(await studio.locator('.grade-title > span').innerText(), /Right sleeve/);
+  assert.equal(await studio.locator('.grade-lens').isVisible(), true);
+  assert.equal(await studio.locator('[data-grade-proposed]').count(), 0);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await records(), saved);
+  const proposed = await review();
+  await action('APPLY RULE');
+  await checkReturn('Apply');
+  const updated = await snapshot();
+  assert.deepEqual(updated[0], before[0]);
+  assert.notDeepEqual(updated[1], before[1]);
+  const sizeRow = (cut, size) => cut[1].find((r) => r.size === size).outline;
+  assert.equal(
+    sizeRow(updated, 'L')
+      .map((p) => p.x + ',' + -p.y)
+      .join(' '),
+    proposed,
+  );
+  for (const size of ['XS', 'S', 'M', ...(locked ? ['XL'] : [])])
+    assert.deepEqual(sizeRow(updated, size), sizeRow(before, size));
+  await action('Undo grading');
+  assert.deepEqual(await snapshot(), before);
+  await action('Redo grading');
+  assert.deepEqual(await snapshot(), updated);
+  await choose('SL_L', dest);
+  assert.equal(Number(await field(dest, 'S', 'Y').inputValue()), -0.5);
+  assert.equal(Number(await field(dest, 'L', 'X').inputValue()), -6.8);
+  if (!locked) assert.equal(Number(await field(dest, 'XL', 'X').inputValue()), -14.4);
+  console.log(
+    'Right sleeve unchanged, local S kept, L matches preview, hidden XL',
+    locked ? 'locked and unchanged' : 'updated',
+    'one Undo and Redo.',
+  );
+}
+
+async function checkPanelPaste({ page, studio, press, action, records, touch, shot, piece }) {
+  const field = (size, axis) =>
+    studio.getByLabel('P481 ' + size + ' ' + axis + ' base mm', { exact: true });
+  const sizes = () => press(studio.getByRole('button', { name: /^SIZES ·/ }));
+  const initial = () => page.evaluate(() => window.gradeFrame.sleeveCut());
+  const cut = await initial();
+  const selection = studio.getByLabel('Paste grade values');
+  const values = () =>
+    Promise.all(
+      ['XS', 'S', 'M', 'L', 'XL'].map(async (size) => [
+        Number(await field(size, 'X').inputValue()),
+        Number(await field(size, 'Y').inputValue()),
+      ]),
+    );
+  const original = await values();
+  console.log('Initial sleeve deltas', original);
+  const cells = '\t−0,5\n0\t\n0\t\n−14,8\t0,2';
+  const expected = original.map((row) => row.slice());
+  expected[1][1] = -0.5;
+  expected[3][0] = 0;
+  expected[4] = [-14.8, 0.2];
+  await sizes();
+  await action('Hide XL');
+  await action('Lock XL');
+  await sizes();
+  assert(await field('XL', 'X').isDisabled());
+  const hidden = () =>
+    studio.locator('[data-grade-overlay="sheet"] [data-grade-size="XL"]').count();
+  assert.equal(await hidden(), 0);
+  const paste = async () => {
+    if (touch) {
+      await action('SELECT');
+      await studio.getByLabel('Batch operation').selectOption('paste');
+      await action('Select S X');
+      await selection.fill(cells);
+    } else {
+      await field('S', 'X').focus();
+      await field('S', 'X').evaluate((input, text) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        input.dispatchEvent(
+          new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+        );
+      }, cells);
+    }
+    assert.equal(await selection.inputValue({ timeout: 5000 }), cells);
+  };
+  const locked = await records();
+  await paste();
+  await action('PREVIEW');
+  await studio.getByText('Locked sizes: XL', { exact: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual(await records(), locked);
+  assert.deepEqual(await initial(), cut);
+  await action('CANCEL');
+  await sizes();
+  await action('Unlock XL');
+  await sizes();
+  const before = await records();
+  console.log('Hidden locked XL blocked the entire paste');
+  await paste();
+  for (const [text, reason] of [
+    ['1\n2', /base row/],
+    [cells + '\n2', /exceeds/],
+    ['\t\n\t', /Select points/],
+  ]) {
+    await selection.fill(text);
+    await action('PREVIEW');
+    await studio.getByText(reason).waitFor({ timeout: 5000 });
+    assert.deepEqual(await records(), before);
+  }
+  await selection.fill(cells);
+  const preview = async () => {
+    await action('PREVIEW');
+    const summary = studio.locator('.grade-footer [data-fitting]');
+    await summary.waitFor({ timeout: 5000 });
+    const text = await summary.innerText();
+    console.log('Paste preview', text);
+    assert.match(text, /XL \(hidden\)/i);
+    assert.match(text, /Right sleeve/);
+    assert.match(text, /2228/);
+    assert.deepEqual(await values(), expected);
+    assert.equal(await hidden(), 0);
+    assert.deepEqual(await records(), before);
+    assert.deepEqual(await initial(), cut);
+  };
+  await preview();
+  const changes = studio.locator('input[data-grade-changed]');
+  assert.deepEqual(
+    await changes.evaluateAll((nodes) => nodes.map((el) => el.getAttribute('aria-label'))),
+    ['P481 S Y base mm', 'P481 L X base mm', 'P481 XL X base mm', 'P481 XL Y base mm'],
+  );
+  const reading = studio.locator('[data-grade-reading]');
+  const inspect = field('L', 'X');
+  if (touch) await inspect.tap();
+  else await inspect.hover();
+  await reading.waitFor({ timeout: 4000 });
+  assert.match(
+    (await reading.innerText()).replace(/\s+/g, ' '),
+    /L · X\s*Before\s*-7\.3 mm\s*After\s*0 mm/,
+  );
+  assert.equal(await studio.locator('.grade-keypad').count(), 0);
+  assert.equal(await inspect.evaluate((n) => n.readOnly), true);
+  assert.deepEqual(await records(), before);
+  await shot('paste-preview');
+  await field('XL', 'X').focus();
+  assert.match(
+    (await reading.innerText()).replace(/\s+/g, ' '),
+    /XL · X\s*Before\s*-14\.6 mm\s*After\s*-14\.8 mm/,
+  );
+  await action('BACK');
+  assert.equal(await selection.inputValue(), cells);
+  await preview();
+  await field('XL', 'Y').focus();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await values(), original);
+  assert.deepEqual(await records(), before);
+  await paste();
+  await preview();
+  await action('APPLY');
+  assert.deepEqual(await values(), expected);
+  const saved = await records();
+  assert.notDeepEqual(saved, before);
+  await action('Undo grading');
+  assert.deepEqual(await records(), before);
+  assert.deepEqual(await initial(), cut);
+  await action('Redo grading');
+  assert.deepEqual(await records(), saved);
+  await piece.selectOption('SL_L');
+  await editGrade(studio, press);
+  await action('SELECT');
+  assert.equal(await studio.getByLabel('Batch operation').inputValue(), 'set');
+  assert.equal(await studio.locator('[aria-label^="Select "][aria-pressed=true]').count(), 0);
+  assert.equal(await studio.getByLabel('Batch value').inputValue(), '');
+  await action('CANCEL');
+  console.log('Skip, base, 0, hidden XL, Back, cancel, grouped history and new piece passed');
+}
+
+async function checkPenInterruptions({ page, studio, field, action, records }) {
+  const session = await page.context().newCDPSession(page);
+  const initial = await records();
+  const review = studio.locator('[data-grade-point-review]');
+  const original = await field.inputValue();
+  const pen = async (type, x, y) =>
+    session.send('Input.dispatchMouseEvent', {
+      type,
+      x,
+      y,
+      pointerType: 'pen',
+      button: type === 'mouseMoved' ? 'none' : 'left',
+      buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: type === 'mouseMoved' ? 0 : 1,
+    });
+  const frame = () =>
+    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  for (const surface of ['sheet', 'lens']) {
+    const node = studio.locator('[data-grade-overlay="' + surface + '"] [data-grade-point="P481"]');
+    for (const end of ['palm', 'release', 'capture', 'blur', 'escape', 'pressed', 'returned']) {
+      const { x, y } = await node.evaluate((el) => {
+        const m = el.getScreenCTM();
+        el.addEventListener(
+          'pointerdown',
+          (e) => {
+            window.lastPen = [e.pointerType, e.pointerId];
+          },
+          { once: true, capture: true },
+        );
+        return { x: m.e, y: m.f };
+      });
+      await pen('mousePressed', x, y);
+      if (end === 'pressed' || end === 'returned') {
+        if (end === 'returned') {
+          await pen('mouseMoved', x + 16, y);
+          await frame();
+          assert.notEqual(await field.inputValue(), original);
+          await pen('mouseMoved', x + 1, y);
+        }
+        await frame();
+        assert.equal(await field.inputValue(), original);
+        await page.keyboard.press('Escape');
+        await pen('mouseReleased', x + 16, y);
+        await frame();
+        assert(await studio.isVisible(), 'Escape closed grading during ' + surface + ' ' + end);
+        assert.equal(await review.count(), 0);
+        assert.equal(await field.inputValue(), original);
+        assert.deepEqual(await records(), initial);
+        console.log(surface, 'pen and', end, 'passed');
+        continue;
+      }
+      await pen('mouseMoved', x + 16, y);
+      await frame();
+      const [type, id] = await page.evaluate(() => window.lastPen);
+      assert.equal(type, 'pen');
+      const value = await field.inputValue();
+      assert.notEqual(value, original);
+      assert(await node.evaluate((el, p) => el.hasPointerCapture(p), id));
+      const simultaneous = end === 'palm' || end === 'release';
+      if (simultaneous) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: x + 16, y, id: 1 }],
+        });
+        await session.send('Input.dispatchTouchEvent', {
+          type: end === 'palm' ? 'touchCancel' : 'touchEnd',
+          touchPoints: [],
+        });
+        await frame();
+        assert.equal(
+          await field.inputValue(),
+          value,
+          'Ignoring an unrelated palm contact must preserve the pen draft',
+        );
+      } else if (end === 'capture') {
+        await node.evaluate((el, p) => el.releasePointerCapture(p), id);
+        await pen('mouseMoved', x + 17, y);
+      } else if (end === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      else await page.keyboard.press('Escape');
+      await pen('mouseReleased', x + 16, y);
+      await frame();
+      if (simultaneous) {
+        await review.waitFor({ timeout: 4000 });
+        await action('CANCEL');
+      }
+      assert.equal(await review.count(), 0);
+      assert.equal(await field.inputValue(), original);
+      assert.deepEqual(await records(), initial);
+      console.log(surface, 'pen and', end, 'passed');
+    }
+  }
+  await session.detach();
+}
+
+async function checkPanelKeys({ page, studio, action, records, touch, shot }) {
+  const field = (size, axis) =>
+    studio.getByLabel('P481 ' + size + ' ' + axis + ' base mm', { exact: true });
+  const small = field('S', 'Y'),
+    large = field('L', 'X');
+  const review = studio.locator('[data-grade-point-review]');
+  const pad = studio.getByLabel('Grade value in millimetres');
+  const focused = async (target) => {
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    const active = await page.evaluate(
+      () => document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName,
+    );
+    console.log('Keyboard focus', active);
+    assert.equal(active, await target.getAttribute('aria-label'));
+    assert(await target.evaluate((n) => n === document.activeElement));
+  };
+  const initial = await records();
+  const value = await small.inputValue();
+  assert(await field('M', 'X').isDisabled());
+  assert(await field('M', 'Y').isDisabled());
+  await small.press('Tab');
+  await focused(large);
+  await page.keyboard.press('Shift+Tab');
+  await focused(small);
+  const sleeve = () =>
+    studio.locator('[data-grade-overlay="sheet"] [data-grade-size="S"]').getAttribute('points');
+  const original = await sleeve();
+  await small.fill('-0,5');
+  const draft = await sleeve();
+  assert.notEqual(draft, original);
+  await small.fill('-0,');
+  await page.keyboard.press('Tab');
+  await focused(small);
+  assert.equal(await small.inputValue(), '-0,');
+  assert.equal(await sleeve(), draft);
+  await page.keyboard.press('Escape');
+  assert.equal(await small.inputValue(), value);
+  assert.equal(await sleeve(), original);
+  assert.deepEqual(await records(), initial);
+  console.log(
+    'Base skipped in both directions. Incomplete decimal retains last valid preview and cancels.',
+  );
+  for (const confirm of [false, true]) {
+    if (touch) await small.tap();
+    const input = touch ? pad : small;
+    await input.fill('-0,5');
+    await input.press('Tab');
+    await review.waitFor({ timeout: 4000 });
+    assert.deepEqual(await records(), initial);
+    assert(
+      await review.evaluate(
+        (el) => document.activeElement?.contains(el) && document.activeElement !== document.body,
+      ),
+    );
+    if (!confirm) await page.keyboard.press('Escape');
+    else if (!touch) {
+      for (const text of ['CANCEL', 'APPLY']) {
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.innerText), text);
+      }
+      await page.keyboard.press('Enter');
+    } else await action('APPLY');
+    await review.waitFor({ state: 'hidden', timeout: 4000 });
+    await focused(confirm ? large : small);
+    if (!confirm) assert.deepEqual(await records(), initial);
+  }
+  assert.equal(Number(await small.inputValue()), -0.5);
+  const after = await records();
+  assert.notDeepEqual(after, initial);
+  await shot('keyboard-tab');
+  await large.fill('-6,8');
+  await large.press('Shift+Tab');
+  await review.waitFor({ timeout: 4000 });
+  await action('APPLY');
+  await focused(small);
+  assert.equal(Number(await large.inputValue()), -6.8);
+  const second = await records();
+  await small.fill('-0,6');
+  await small.press('Enter');
+  await focused(small);
+  assert.equal(Number(await small.inputValue()), -0.6);
+  const third = await records();
+  assert.notDeepEqual(third, second);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await records(), second);
+  await page.keyboard.press('Control+Shift+z');
+  assert.deepEqual(await records(), third);
+  await small.fill('-0,7');
+  await small.press('Tab');
+  await focused(large);
+  assert.equal(Number(await small.inputValue()), -0.7);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await records(), third);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await records(), second);
+  console.log('Local override Enter, Tab, Ctrl+Z and redo do not double commit on blur');
+  await action('Undo grading');
+  assert.deepEqual(await records(), after);
+  await action('Undo grading');
+  assert.deepEqual(await records(), initial);
+  console.log('Forward, backward and canceled RUL confirmations restore focus. One undo per edit.');
+}
+
+async function checkPanelMotion({ page, studio, action, press, touch, degrees, shot }) {
+  const cdp =
+    touch && !process.argv.includes('--webkit') ? await page.context().newCDPSession(page) : null;
+  const read = () => page.evaluate(() => window.gradeFrame.sleeveCut());
+  const original = await read();
+  const row = (size) => original.find((r) => r.size === size);
+  const at = (r, id) => r.outline[r.ids.find((pair) => pair[0] === id)[1]];
+  const angle = (r) => Math.atan2(at(r, 'P100').y - at(r, 'P1').y, at(r, 'P100').x - at(r, 'P1').x);
+  const alpha = angle(row('M')) - angle(row('L'));
+  console.log('Sleeve rotation and Stack in degrees', degrees, (alpha * 180) / Math.PI);
+  assert(Math.abs(Math.sin(alpha)) > 1e-5);
+  const select = async (id) => {
+    if ((await studio.locator('.grade-focus').getAttribute('aria-label')) === 'Point ' + id) return;
+    await press(studio.locator('.grade-focus'));
+    await action(id);
+  };
+  const field = (id, mode = 'base') =>
+    studio.getByLabel(id + ' L X ' + mode + ' mm', { exact: true });
+  const drag = async (surface, id, z) => {
+    const node = studio.locator(
+      '[data-grade-overlay="' + surface + '"] [data-grade-point="' + id + '"]',
+    );
+    const start = await node.evaluate((el) => {
+      const m = el.getScreenCTM();
+      const sheet = document
+        .querySelector(
+          '[data-grade-overlay="sheet"] [data-grade-point="' + el.dataset.gradePoint + '"]',
+        )
+        .getScreenCTM();
+      const out = {
+        x: m.e,
+        y: m.f,
+        angle: Math.atan2(-m.b, m.a),
+        scale: Math.hypot(m.a, m.b),
+        sheetScale: Math.hypot(sheet.a, sheet.b),
+        labelSlope: el.parentElement.querySelector('[data-grade-label]')?.getScreenCTM().b,
+        hit: el === document.elementFromPoint(m.e, m.f),
+      };
+      window.observedMotion = [];
+      for (const type of ['pointerdown', 'pointerup'])
+        el.ownerDocument.addEventListener(
+          type,
+          (e) => window.observedMotion.push([e.clientX, e.clientY]),
+          { capture: true, once: true },
+        );
+      return out;
+    });
+    const theta = alpha + (surface === 'lens' ? 0 : (degrees * Math.PI) / 180);
+    console.log(surface, z, id, start);
+    assert(start.hit);
+    if (surface === 'lens') assert(Math.abs(start.scale / start.sheetScale - z) < 0.001);
+    assert(Math.abs(start.labelSlope) < 1e-5);
+    assert(Math.abs(Math.sin(theta - start.angle)) < 1e-5);
+    const end = {
+      x: start.x - 4 * start.scale * Math.cos(theta),
+      y: start.y + 4 * start.scale * Math.sin(theta),
+    };
+    if (cdp) {
+      for (const [type, pt] of [
+        ['touchStart', start],
+        ['touchMove', end],
+        ['touchEnd', null],
+      ])
+        await cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: pt ? [{ id: 1, x: pt.x, y: pt.y }] : [],
+        });
+    } else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 4 });
+      await page.mouse.up();
+    }
+    const [[a, b], [x, y]] = await page.evaluate(() => window.observedMotion);
+    const dx = ((x - a) * Math.cos(theta) - (y - b) * Math.sin(theta)) / start.scale;
+    const dy = (-(x - a) * Math.sin(theta) - (y - b) * Math.cos(theta)) / start.scale;
+    assert(Math.hypot(dx + 4, dy) <= Math.SQRT2 / start.scale + 0.001);
+    return { dx, dy };
+  };
+  const review = studio.locator('[data-grade-point-review]');
+  for (const id of ['P1', 'P100']) {
+    await select(id);
+    assert(await field(id).isDisabled());
+    await studio.locator('.grade-focus').focus();
+    await page.keyboard.press('ArrowLeft');
+    await drag('lens', id, 4);
+    await drag('sheet', id);
+    if (await studio.getByText('Choose point', { exact: true }).isVisible()) await action(id);
+    assert.equal(await review.count(), 0);
+    assert.deepEqual(await read(), original);
+    console.log('Protected', id);
+  }
+  await select('P481');
+  const points = row('L').outline,
+    origin = at(row('L'), 'P481');
+  const distances = (outline) => {
+    const pivot = points.indexOf(origin);
+    return [-1, 1].map((sign) => {
+      let total = 0,
+        i = pivot;
+      do {
+        const next = (i + sign + outline.length) % outline.length;
+        total += Math.hypot(outline[i].x - outline[next].x, outline[i].y - outline[next].y);
+        i = next;
+      } while (!row('L').ids.some((pair) => pair[1] === i));
+      return total;
+    });
+  };
+  const preciseX = origin.x - at(row('M'), 'P481').x;
+  const verify = async (tag, { dx, dy } = { dx: -4, dy: 0 }) => {
+    await review.waitFor({ timeout: 6000 });
+    await action('APPLY');
+    await review.waitFor({ state: 'hidden', timeout: 6000 });
+    const rows = await read();
+    for (const item of rows) if (item.size !== 'L') assert.deepEqual(item, row(item.size));
+    const moved = rows.find((r) => r.size === 'L');
+    const result = at(moved, 'P481');
+    assert(Math.hypot(result.x - origin.x - dx, result.y - origin.y - dy) < 1e-6);
+    const expected = points.map((p) => (p === origin ? { x: p.x + dx, y: p.y + dy } : p));
+    const lengths = distances(moved.outline),
+      reference = distances(expected);
+    console.log(tag, 'local delta and adjacent lengths', dx, dy, lengths);
+    for (let i = 0; i < 2; i++) assert(Math.abs(lengths[i] - reference[i]) < 1e-6);
+    await action('Undo grading');
+    assert.deepEqual(await read(), original);
+  };
+  for (const mode of ['base', 'step']) {
+    if (mode === 'step') await press(studio.getByRole('radio', { name: 'STEP', exact: true }));
+    const input = field('P481', mode);
+    await input.fill((preciseX - 4).toFixed(10));
+    await input.press('Enter');
+    await verify(mode);
+  }
+  await press(studio.getByRole('radio', { name: 'FROM M', exact: true }));
+  // Left/right inside the radio group switch modes. Return to the point first.
+  await studio.locator('.grade-focus').focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.down('ArrowLeft');
+  await page.keyboard.up('ArrowLeft');
+  await verify('four repeated arrows');
+  for (const z of [0, 2, 4, 8]) {
+    if (z) await action(z + '×');
+    const motion = await drag(z ? 'lens' : 'sheet', 'P481', z);
+    if (z === 8) await shot('motion-8');
+    await verify(z ? z + '×' : 'sheet', motion);
+  }
+  await cdp?.detach();
 }
 
 async function editGrade(root, press) {

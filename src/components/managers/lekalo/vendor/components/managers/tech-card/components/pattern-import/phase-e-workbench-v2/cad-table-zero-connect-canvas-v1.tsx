@@ -45,6 +45,7 @@ import {
   selectPatternImportDxfPhaseECadTablePiecesInLassoV1,
   selectPatternImportDxfPhaseECadTablePiecesV1,
   translateSelectedPatternImportDxfPhaseECadTablePiecesV1,
+  type PatternImportDxfPhaseECadTablePieceLayoutV1,
   type PatternImportDxfPhaseECadTablePieceLayoutSessionV1,
 } from './cad-table-piece-layout-session-v1';
 import type {
@@ -136,7 +137,10 @@ export type PatternImportDxfPhaseECadTableZeroConnectCanvasPropsV1 = Readonly<{
   keyboardView?: SheetKeyboardView;
   backdrop?: ReactNode;
   foreground?: ReactNode;
-  pieceForeground?: (pieceId: string, unit: number, layer: 'paths' | 'labels', zoom: number, labelBox?: ViewBox) => ReactNode;
+  pieceForeground?: (
+    pieceId: string, unit: number, layer: 'paths' | 'labels', zoom: number,
+    labelBox: ViewBox | undefined, viewport: ViewBox, placed: PatternImportDxfPhaseECadTablePieceLayoutV1,
+  ) => ReactNode;
   viewOverlay?: (view: { box: ViewBox; unit: number }) => ReactNode;
   pieceSeamHighlights?: (pieceId: string) => readonly Readonly<{
     seamId: string;
@@ -1296,7 +1300,7 @@ function CadTableZeroCanvas({
                   })
                 : null}
               {pieceForeground && (['paths', 'labels'] as const).flatMap((layer) => layout.pieces.map((placed) => {
-                const content = pieceForeground(placed.identity.pieceId, unit, layer, zoom, labelBox);
+                const content = pieceForeground(placed.identity.pieceId, unit, layer, zoom, labelBox, box, placed);
                 return content && <g key={`${placed.identity.key}:${layer}`}
                   data-key={placed.identity.key} data-cad-zero-connect-piece-foreground={layer}
                   data-cad-piece-dimmed={dimmedKeys.has(placed.identity.key) || undefined}

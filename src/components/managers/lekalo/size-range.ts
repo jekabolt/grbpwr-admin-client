@@ -1,3 +1,4 @@
+import { checkFitLandmarks } from './grading/fit-landmarks';
 import { v4 as uuidv4 } from 'uuid';
 import { recoverOffset } from './grading/offset-storage';
 import { seamReport, targetSource } from './grading/seam-report';
@@ -204,6 +205,7 @@ export function projectShirtSizeChest(
     if (prior) edits[piece.pieceId] = { ...prior, ...shirtPieceDimensions(piece), moves: [] };
   }
   const next = state.rebuild(base, edits);
+  checkFitLandmarks(fixture, next, nextGeometry.fitLandmarks);
   const after = readShirtChest(next);
   verifyChestWidths(chest, after, delta, frontShare);
   const target = chest.front + chest.back + delta;

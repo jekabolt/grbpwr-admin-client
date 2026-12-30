@@ -48,6 +48,7 @@ export type MarkEntry = MarkSelection & {
   y: string;
   replace: string;
   existing: boolean;
+  edited?: boolean;
   shapeOpen: boolean;
   sizesOpen?: boolean;
   additional?: string[];
@@ -301,8 +302,9 @@ export function MarkEditor({
   const missing = sheet.marks?.filter((m) => m.size === e.size && !f?.[m.kind][m.from.index]);
   const target = artwork.get(e.size)?.features?.[e.kind];
   const line = e.kind === 'internal' ? f?.internal[e.index] : undefined;
+  const drawing = line && 'authoredMarkId' in line;
   const dims = line && line.pts.length > 1 ? lineBounds(line.pts) : undefined;
-  const patch = (v: Partial<MarkEntry>) => onEdit({ ...e, ...v });
+  const patch = (v: Partial<MarkEntry>) => onEdit({ ...e, ...v, edited: true });
   const reset = (kind: MarkRule['kind'], index: number) =>
     onEdit(openMark(e.model, scene, { kind, index, size: e.size }, selected, artwork, fixture));
   const path = e.mode !== 'xy' && e.mode !== 'point' && e.mode !== 'guides';
@@ -410,7 +412,7 @@ export function MarkEditor({
             onChange={(ev) => patch({ replace: ev.target.value, additional: [], sizesOpen: false })}
           >
             <option value=''>MATCH…</option>
-            <option value='add'>Add new</option>
+            <option value='add'>{drawing && e.existing ? 'Separate line' : 'Add new'}</option>
             {!e.dart &&
               target.map((m, i) =>
                 (m.kind === 'drill' && drillDart(artwork.get(e.size), i) !== undefined) ||
@@ -710,7 +712,7 @@ export function MarkEditor({
               variant={e.shapeOpen ? 'main' : 'secondary'}
               aria-expanded={e.shapeOpen}
               aria-label='Line dimensions'
-              onClick={() => patch({ shapeOpen: !e.shapeOpen })}
+              onClick={() => onEdit({ ...e, shapeOpen: !e.shapeOpen })}
             >
               {guide
                 ? 'Shape'
@@ -782,7 +784,7 @@ export function MarkEditor({
             variant={e.sizesOpen ? 'main' : 'secondary'}
             aria-expanded={!!e.sizesOpen}
             aria-label='Add to other sizes'
-            onClick={() => patch({ sizesOpen: !e.sizesOpen })}
+            onClick={() => onEdit({ ...e, sizesOpen: !e.sizesOpen })}
           >
             {additional.length ? 'Sizes · ' + (additional.length + 1) : 'More sizes'}
           </Button>
@@ -818,7 +820,8 @@ export function MarkEditor({
                   aria-pressed={checked}
                   variant={checked ? 'main' : 'secondary'}
                   onClick={() =>
-                    patch({
+                    onEdit({
+                      ...e,
                       additional: checked
                         ? additional.filter((s) => s !== size)
                         : [...additional, size],
@@ -844,10 +847,12 @@ export function MarkEditor({
           onClick={onApply}
           title={targets}
         >
-          {additional.length
+          {additional.length || drawing
             ? targets.length <= 18
               ? 'APPLY TO ' + targets
-              : 'APPLY TO ' + (additional.length + 1) + ' SIZES'
+              : additional.length
+                ? 'APPLY TO ' + (additional.length + 1) + ' SIZES'
+                : 'APPLY'
             : 'SET MARK'}
         </Button>
       </div>

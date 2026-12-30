@@ -17,7 +17,7 @@ import { parameters as curveParameters } from './contour-cubic';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { wsLocal } from 'lib/workspace/storage';
 import { useSnackBarStore } from 'lib/stores/store';
-import { patternStep, placementKey } from './linked-storage';
+import { installArchiveEntries, patternStep, placementKey } from './linked-storage';
 import {
   FinishNumberSetting,
   FinishSettingsDialog,
@@ -145,7 +145,6 @@ import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
 import {
   captureSizeRange,
-  installArchiveEntries,
   activeSizeEntries,
   colorwaysStorageKey,
 } from './grading/size-archive';
@@ -862,6 +861,8 @@ import { GradeDestination, GradeOverlay, PieceContext } from './grading/drawing'
 import { otherHalf } from './grading/layers';
 import { applyGradeOverlays } from './grading/document';
 import { checkChangedHardwareCuts } from './grading/hardware';
+import { checkFitLandmarks } from './grading/fit-landmarks';
+import { pieceTitle as gradePieceTitle } from './grading/seam-board';
 import { checkGradeDependencies } from './grading/inheritance';
 import {
   GradeLengthCanvasValue,
@@ -3158,6 +3159,8 @@ function ShirtWorkbench({
   const gradeSeams = useGradeRecord(shirtSeamStorageKey(baseFixture), customSeams, sourceFixture);
   const gradeFasteners = useGradeRecord(fastenersKey(baseFixture), fasteners, sourceFixture);
   const gradeMeasures = useGradeRecord(shirtPomsKey(baseFixture), pointsOfMeasure, sourceFixture);
+  const gradeElastic = useGradeRecord(elasticKey(shirtWorkspaceIdentity(sourceFixture)), elasticOperations, sourceFixture);
+  const gradeSkips = useGradeRecord(skippedSeamIdsKey(sourceFixture), requestedSkips, sourceFixture);
   const checkDrawing = gradingActive || !!curvePieceId || !!workspacePattern.grading?.sheets.some(s=>s.marks?.some(m=>m.kind==='internal'));
   const gradeVersion = useMemo(() => {
     if (!checkDrawing || !gradeOutline || !gradePieceEdits || !gradeMarks || !gradeDarts || !gradePlacement ||
@@ -5361,7 +5364,7 @@ function ShirtWorkbench({
     project: draft.placements ? { ...project, placements: placement } : project,
     range: sizeRangeEdits,
     records: [gradeOutline, gradePieceEdits, gradeMarks, gradeDarts, gradePlacement,
-      gradeSeams, gradeFasteners, gradeMeasures],
+      gradeSeams, gradeFasteners, gradeMeasures, gradeElastic, gradeSkips],
   });
   const fittingAdvancing = !playbackPaused && (running || settlingCloth);
   const canDrag = Boolean(!running && !settlingCloth && !playbackPaused && clothView?.grab);
@@ -5936,18 +5939,24 @@ function ShirtWorkbench({
     onClose: restorePointBindingFocus,
   });
   const beforeStation = useRef<SheetKeyboardView['bounds']>(undefined);
-  const drawingTable = useStationTable(canvasTable, bindingTool.pairPieceIds, bindingTool.focusedSide, setKeyboardView);
+  const [facingPartner, setFacingPartner] = useState<string>();
+  const facingPair = gradePiece && facingPartner && !bindingTool.pairPieceIds.length
+    ? [gradePiece, facingPartner] : undefined;
+  const drawingTable = useStationTable(
+    canvasTable, facingPair ?? bindingTool.pairPieceIds,
+    facingPair ? undefined : bindingTool.focusedSide, setKeyboardView, !!facingPair,
+  );
   const bindingPieceFeatures = useMemo(() => {
-    if (!bindingTool.active) return displayedPieceFeatures;
+    if (!bindingTool.active && !gradePiece) return displayedPieceFeatures;
     const named = new Map(displayedPieceFeatures);
     for (const { pieceId, pieceLineKey } of fixture.pieces) {
       const key = patternImportDxfPhaseECadTablePieceKeyV1(pieceId, pieceLineKey);
       const features = named.get(key);
-      const pieceLabel = patternToolLabels.get(pieceId);
+      const pieceLabel = gradePiece ? gradePieceTitle(fixture, pieceId) : patternToolLabels.get(pieceId);
       if (features && pieceLabel) named.set(key, { ...features, pieceLabel });
     }
     return named;
-  }, [bindingTool.active, displayedPieceFeatures, fixture.pieces, patternToolLabels]);
+  }, [bindingTool.active, displayedPieceFeatures, fixture, gradePiece, patternToolLabels]);
   const selectedBindings =
     !bindingTool.active && selectedPatternMark?.pointBindings?.length
       ? patternMarkControls(fixture, selectedPatternMark).results
@@ -7043,6 +7052,7 @@ function ShirtWorkbench({
       equalized,
     );
     const edited = applyShirtPieceEdits(baseFixture, next);
+    checkFitLandmarks(priorFixture, edited, workspacePattern.fitLandmarks);
     if (edit && edit.moves.length && edit.moves !== priorEdits[pieceId]?.moves) {
       const ring = edited.pieces.find((piece) => piece.pieceId === pieceId)?.contours[0].vertices;
       const imported = !workspacePattern.pieces.some(({ id }) => id === pieceId);
@@ -7519,6 +7529,8 @@ function ShirtWorkbench({
           workspacePattern.editablePaths?.some(({pieceId}) => pieceId === id) ||
           workspacePattern.outlineInsertions?.some(({pieceId}) => pieceId === id)) && 'shape',
         pieceEdits[id]?.allowanceProfile && 'seam allowance',
+        workspacePattern.fitLandmarks?.some((l) => l.pieceId === id) && 'fit references',
+        workspacePattern.pieces.some((p) => p.facingOf === id) && 'manual facing',
         patternMarks.some(({pieceId}) => pieceId === id) && 'marks',
         workspacePattern.symmetryLinks?.some(({a,b}) => a === id || b === id) && 'symmetry',
         (workspacePattern.layerGuides?.some(({a,b}) => a.pieceId === id || b.pieceId === id) ||
@@ -10385,6 +10397,8 @@ function ShirtWorkbench({
       nextPieceEdits = syncSymmetryEdits(updated, links, linkedEdits, equalized);
     }
     const edited = applyShirtPieceEdits(updated, nextPieceEdits);
+    if (next.fitLandmarks?.length)
+      checkFitLandmarks(applyShirtPieceEdits(priorBase, previousEdits), edited, next.fitLandmarks);
     const updatedAssembly = applyShirtFasteners(
       applyShirtCustomSeams(edited, nextSeams),
       nextFasteners,
@@ -12522,6 +12536,10 @@ function ShirtWorkbench({
   }
 
   function cutBlocker(pieceId: string, guide?: CutGuide) {
+    if (workspacePattern.fitLandmarks?.some((l) => l.pieceId === pieceId))
+      return 'Remove the fit references before splitting this piece.';
+    if (workspacePattern.pieces.some((p) => p.facingOf === pieceId))
+      return 'Review the manual facing before splitting its source piece.';
     if ((fixture.gradeContours.get(pieceId)?.size ?? 0) > 1)
       return 'Cutting requires a single-size piece. Use a copy made before grading.';
     if (
@@ -12977,7 +12995,9 @@ function ShirtWorkbench({
         .filter(({ id }) => id !== pieceId)
         .map((piece) =>
           piece.layer?.sourceId === pieceId ? { ...piece, layer: undefined } : piece,
-        ),
+        )
+        .map((piece) => piece.facingOf === pieceId ? { ...piece, facingOf: undefined } : piece),
+      fitLandmarks: workspacePattern.fitLandmarks?.filter((ref) => ref.pieceId !== pieceId),
       boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
       outlineInsertions: workspacePattern.outlineInsertions?.filter((edit) => edit.pieceId !== pieceId),
       editablePaths: workspacePattern.editablePaths?.filter((path) => path.pieceId !== pieceId),
@@ -13003,6 +13023,8 @@ function ShirtWorkbench({
       ).length],
       ['Layer guides', (workspacePattern.layerGuides?.length ?? 0) - (geometry.layerGuides?.length ?? 0)],
       ['Layer links', symmetryLayers(pieceId).length],
+      ['Fit references', (workspacePattern.fitLandmarks?.length ?? 0) - (geometry.fitLandmarks?.length ?? 0)],
+      ['Manual facing links', workspacePattern.pieces.filter((p) => p.facingOf === pieceId).length],
       ['Marks and lacing', patternMarks.length - marks.length],
       ['Fasteners', fasteners.length - closures.length],
       ['Darts', darts.length - construction.darts.length],
@@ -13659,7 +13681,7 @@ function ShirtWorkbench({
           }
         }
         await restoreShirtArtwork(authored, archive.artwork);
-        installArchiveEntries([
+        installArchiveEntries(shirtWorkspaceIdentity(imported), [
           ...activeSizeEntries(replacement, snapshot, edits),
           [colorwaysStorageKey(replacement), snapshot.colorways],
           ...(archive.editable.gradingOrigin && 'originKey' in loaded && typeof loaded.originKey === 'string'
@@ -16314,6 +16336,7 @@ function ShirtWorkbench({
   function closeGrading() {
     setGradeHistoryError('');
     if (gradeInProgress.current) return;
+    if (facingPair) focusPattern(false, gradePiece);
     setGradeReturn(undefined);
     setGradePiece(undefined);
     requestAnimationFrame(() => gradeStudioButton.current?.focus({ preventScroll: true }));
@@ -21034,6 +21057,14 @@ function ShirtWorkbench({
                 onHistory={stepHistory}
                 historyError={gradeHistoryError}
                 bounds={gradeBounds}
+                captureView={() => {
+                  const bounds = sheetCameraBounds(
+                    canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]'),
+                  );
+                  return () => setKeyboardView(previous => ({
+                    action: 'focus', bounds, paddingRatio: 0, sequence: (previous?.sequence ?? 0) + 1,
+                  }));
+                }}
                 onZoom={(action) => setKeyboardView((prior) => ({ action, sequence: (prior?.sequence ?? 0) + 1 }))}
                 pieceId={gradePiece}
                 initialSize={gradeReturn?.id === gradePiece ? gradeReturn?.size : undefined}
@@ -21077,9 +21108,17 @@ function ShirtWorkbench({
                 }
                 onClose={closeGrading}
                 onPiece={chooseGradedPiece}
+                onFacingPartner={setFacingPartner}
                 inProgress={gradeInProgress}
                 opening={importing}
                 onFit={(ids, preview) => {
+                  const bounds = drawingTable?.session.viewportBounds;
+                  if (!ids && facingPair && bounds) {
+                    setKeyboardView((prev) => ({
+                      action: 'focus', bounds, paddingRatio: 0, sequence: (prev?.sequence ?? 0) + 1,
+                    }));
+                    return;
+                  }
                   if (preview && ids?.length === 1) {
                     const item = tablePieces?.find(({ identity }) => identity.pieceId === ids[0]);
                     if (item) {
@@ -22370,7 +22409,7 @@ function ShirtWorkbench({
                     compactReview
                     showRulers={false}
                     directManipulation
-                    onPieceMove={bindingTool.pairPieceIds.length ? undefined : moveTablePiece}
+                    onPieceMove={bindingTool.pairPieceIds.length || facingPair ? undefined : moveTablePiece}
                     onDirectDragPreview={(svg, keys) => {
                       const previewSeams = previewCanvasSeamConnections(svg, keys);
                       return (delta) => {
@@ -22494,11 +22533,11 @@ function ShirtWorkbench({
                     }}
                     directPan={canvasPan || editingCurve || Boolean(gradePiece) || !!bindingTool.pairPieceIds.length}
                     additiveSelection={togglePick}
-                    pieceForeground={(pieceId, unit, layer, zoom, labelBox) => {
+                    pieceForeground={(pieceId, unit, layer, zoom, labelBox, viewport, placed) => {
                       if (gradePiece && layer !== 'labels') return undefined;
                       if (gradePiece)
                         return gradePiece === pieceId ? (
-                          <GradeOverlay unit={unit} />
+                          <GradeOverlay unit={unit} viewport={labelBox ?? viewport} placed={placed} />
                         ) : (
                           <GradeDestination pieceId={pieceId} unit={unit} />
                         );
