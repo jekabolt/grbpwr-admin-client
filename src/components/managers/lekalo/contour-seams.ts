@@ -24,6 +24,17 @@ export function seamWithinTolerance(
       !hasNotchWarning(pass, unit, limit) && !sewingDifferenceOutsideTolerance(pass, unit, limit),
   );
 }
+// The linked preview may repair only newly introduced or worsened mismatches.
+// Keep existing out-of-tolerance seams visible for deliberate manual review.
+export function needsLinkedFix(
+  change: { row?: Row; prior?: Row; check: Check },
+  tolerance: Tolerance,
+) {
+  return (
+    !seamWithinTolerance(change, tolerance) &&
+    (!change.prior || !change.row || change.check.priority >= 3)
+  );
+}
 export type Repair = {
   id: string;
   seamId: string;

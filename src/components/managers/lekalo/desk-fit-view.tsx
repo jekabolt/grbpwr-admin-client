@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { dartPaths } from './darts';
 import { closedDartPreview } from './canvas-display';
 import { shownPrecisionCut } from './precision-pattern-preview';
-import { Select } from 'ui';
+import { EmptyCell, Select } from 'ui';
 import { dist } from 'lib/grade-map/geom';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import type { ShirtPoint as Point } from './fixture';
@@ -134,6 +134,7 @@ export function FitBoard({
   const grip = useRef<{ id: number; start: Point; at: Point } | undefined>(undefined);
   const keypad = useRef<HTMLDivElement>(null);
   const [choice, select] = useState<Choice>();
+  const [comparing, setComparing] = useState(false);
   const [options, setOptions] = useState<Partial<Record<Choice, Trial | string>>>({});
   const deg = task === 'shoulder';
   const split = ['sleeve', 'waist', 'chest'].includes(task);
@@ -217,6 +218,17 @@ export function FitBoard({
     originalOnly(false);
     select(undefined);
   }
+  function chooseFix(c: Choice) {
+    const item = options[c];
+    setComparing(false);
+    clear();
+    select(c);
+    if (typeof item === 'object') {
+      show(item);
+      view(ids[choices.indexOf(c)] ?? first);
+      resetView();
+    } else if (item) warn(item);
+  }
   function resetTouch() {
     grip.current = undefined;
     ghost(undefined);
@@ -250,6 +262,7 @@ export function FitBoard({
   }
   useEffect(() => {
     setOptions({});
+    setComparing(false);
     if (mode !== 'Balance' || !seam || !see?.row) return;
     let cancelled = false;
     let timer: number;
@@ -758,58 +771,85 @@ export function FitBoard({
           )}
           {mode === 'Balance' && link && (
             <>
-              <div data-fit-options=''>
-                {choices.map((c, i) => {
-                  const item = options[c],
-                    ok = typeof item === 'object';
-                  return (
-                    <Command
-                      key={c}
-                      disabled={!item}
-                      pressed={choice === c}
-                      label={'Adjust ' + (ids[i] ? name(ids[i]!) : 'both sides')}
-                      onClick={() => {
-                        clear();
-                        restore(undefined);
-                        select(c);
-                        if (ok) {
-                          show(item);
-                          view(ids[i] ?? first);
-                          resetView();
-                        } else if (typeof item === 'string') warn(item);
-                      }}
-                    >
-                      <span className='flex flex-col normal-case'>
-                        <span>{ids[i] ? name(ids[i]!) : 'Share'}</span>
-                        <span className='text-labelColor'>
-                          {!see?.row
-                            ? 'Check join'
-                            : !item
-                              ? '…'
-                              : ok
-                                ? item.correction?.notch
-                                  ? 'Notch ' + signed(item.correction.changes[0]!)
-                                  : i === 2
-                                    ? item.correction?.changes
-                                        .map((n) => signed(n).replace(' mm', ''))
-                                        .join(' / ') + ' mm'
-                                    : signed(item.correction!.changes[i]!)
-                                : 'Unavailable'}
+              {(!comparing || !see?.row) && (
+                <div data-fit-options=''>
+                  {choices.map((c, i) => {
+                    const item = options[c],
+                      ok = typeof item === 'object';
+                    return (
+                      <Command
+                        key={c}
+                        disabled={!item}
+                        pressed={choice === c}
+                        label={'Adjust ' + (ids[i] ? name(ids[i]!) : 'both sides')}
+                        onClick={() => chooseFix(c)}
+                      >
+                        <span className='flex flex-col normal-case'>
+                          <span>{ids[i] ? name(ids[i]!) : 'Share'}</span>
+                          <span className='text-labelColor'>
+                            {!see?.row
+                              ? 'Check join'
+                              : !item
+                                ? '…'
+                                : ok
+                                  ? item.correction?.notch
+                                    ? 'Notch ' + signed(item.correction.changes[0]!)
+                                    : i === 2
+                                      ? item.correction?.changes
+                                          .map((n) => signed(n).replace(' mm', ''))
+                                          .join(' / ') + ' mm'
+                                      : signed(item.correction!.changes[i]!)
+                                  : 'Unavailable'}
+                          </span>
                         </span>
-                      </span>
-                    </Command>
-                  );
-                })}
-              </div>
-              {preferred && !choice && !preferred.risk && (
-                <div className='px-2 py-1 text-labelColor'>
-                  {preferred.newGaps
-                    ? 'Check adjacent seams'
-                    : 'Least impact · ' +
-                      (preferred.choice === 'both'
-                        ? 'Share'
-                        : name(ids[choices.indexOf(preferred.choice)]!))}
+                      </Command>
+                    );
+                  })}
                 </div>
+              )}
+              <div
+                data-compare-actions=''
+                className='flex items-center justify-between border-t border-borderColor'
+              >
+                <Command
+                  label='Compare corrections'
+                  pressed={comparing}
+                  disabled={!see?.row}
+                  onClick={() => setComparing(!comparing)}
+                >
+                  {comparing ? 'Hide comparison' : 'Compare fixes'}
+                </Command>
+                <span className='px-2 text-labelColor'>{original.projection.sizeToken} only</span>
+              </div>
+              {comparing && see?.row && (
+                <CorrectionComparison
+                  options={options}
+                  labels={[name(ids[0]!), name(ids[1]!), 'Share']}
+                  choice={choice}
+                  pick={chooseFix}
+                />
+              )}
+              {preferred &&
+                !choice &&
+                !preferred.risk &&
+                !preferred.unverifiedEnds &&
+                !comparing && (
+                  <div className='px-2 py-1 text-labelColor'>
+                    {preferred.newGaps
+                      ? 'Check adjacent seams'
+                      : 'Least impact · ' +
+                        (preferred.choice === 'both'
+                          ? 'Share'
+                          : name(ids[choices.indexOf(preferred.choice)]!))}
+                  </div>
+                )}
+              {result?.correction?.allowanceWarnings.map((label, i) => (
+                <div key={i} className='px-2 py-1 text-error'>
+                  {label}
+                </div>
+              ))}
+              {!!result?.correction?.unverifiedEnds && (
+                <div className='px-2 py-1'>Join angle unavailable · check True seam</div>
               )}
               {result?.correction && result.correction.angleIncrease > 0.25 && (
                 <div className='px-2 py-1 text-error'>
@@ -819,7 +859,7 @@ export function FitBoard({
               {result?.correction &&
                 (result.correction.newGaps > 0 || result.correction.risk > 0) && (
                   <div className='px-2 py-1 text-error'>
-                    Check {result.correction.newGaps + result.correction.risk} connected seams
+                    Review {result.correction.newGaps + result.correction.risk} linked changes
                   </div>
                 )}
             </>
@@ -975,7 +1015,7 @@ export function FitBoard({
               )}
             </div>
           )}
-          {result && !compare && (chain || impacts.some((i) => i.warning)) && (
+          {result && !compare && (chain || impacts.some((i) => i.worsened)) && (
             <div className='flex items-center overflow-x-auto border-t border-borderColor'>
               <Command
                 label='Preview linked fixes'
@@ -1115,5 +1155,79 @@ function Dimension({
         {text}
       </text>
     </g>
+  );
+}
+
+function CorrectionComparison({
+  options,
+  labels,
+  choice,
+  pick,
+}: {
+  options: Partial<Record<Choice, Trial | string>>;
+  labels: string[];
+  choice?: Choice;
+  pick: (choice: Choice) => void;
+}) {
+  type Impact = NonNullable<Trial['correction']>;
+  const any = (predicate: (item: Impact) => boolean) =>
+    Object.values(options).some(
+      (item) => typeof item === 'object' && item.correction && predicate(item.correction),
+    );
+  const metric = (title: string, read: (v: Impact) => ReactNode) => (
+    <tr>
+      <th scope='row'>{title}</th>
+      {choices.map((c) => {
+        const item = options[c];
+        return (
+          <td key={c} data-current={choice === c || undefined}>
+            {!item ? (
+              '…'
+            ) : typeof item === 'string' || !item.correction ? (
+              <EmptyCell />
+            ) : (
+              read(item.correction)
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+  const number = (n: number) => String(Number(n.toFixed(2)));
+  return (
+    <table data-correction-comparison='' aria-label='Correction outcomes in millimetres'>
+      <thead>
+        <tr>
+          <th scope='col'>Preview · mm</th>
+          {choices.map((key, i) => (
+            <th scope='col' key={key} data-choice={key} data-current={choice === key || undefined}>
+              <Command
+                label={'Preview correction ' + labels[i]}
+                disabled={!options[key]}
+                pressed={choice === key}
+                onClick={() => pick(key)}
+              >
+                <span className='whitespace-normal normal-case'>{labels[i]}</span>
+              </Command>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {metric('Planned ease', (v) => number(v.ease))}
+        {metric('Off plan', (v) => number(v.residual))}
+        {any((v) => v.worstSection != null) &&
+          metric('Worst interval', (v) =>
+            v.worstSection == null ? <EmptyCell /> : number(v.worstSection),
+          )}
+        {metric('Adjacent · worse', (v) => String(v.newGaps))}
+        {any((v) => !!v.existingGaps) && metric('Existing gaps', (v) => String(v.existingGaps))}
+        {metric('Angle increase', (v) =>
+          v.unverifiedEnds || v.notch ? <EmptyCell /> : number(v.angleIncrease) + '°',
+        )}
+        {any((v) => v.measures > 0) && metric('Measure Δ sum', (v) => number(v.measures))}
+        {any((v) => v.risk > 0) && metric('Other warnings', (v) => String(v.risk))}
+      </tbody>
+    </table>
   );
 }

@@ -9,6 +9,7 @@ import {
   material,
   matchFold,
   rankCorrections,
+  seeSeam,
   landmarks,
   trueEnd,
   balance,
@@ -277,7 +278,22 @@ describe('Fitting on the shirt stitch line', () => {
         const id = 'FP_L',
           seam = raw.seams.find((v) => v.name === 'Left side')!.id;
         const initial = construct(start(), id, 'armhole', 8, landmarks(raw, id, 'armhole')[0]);
-        const result = balance(initial.next, id, seam, side, new Set(), { unit: 'mm', limit: 3 });
+        const before = draftResult(initial.next.plan);
+        const tolerance = { unit: 'mm' as const, limit: 3 };
+        const result = balance(initial.next, id, seam, side, new Set(), tolerance);
+        const verified = seeSeam(result.next, id, seam, new Set(), tolerance).change!.row!;
+        expect(draftResult(initial.next.plan)).toEqual(before);
+        expect(result.correction!.ease).toBeCloseTo(verified.expectedB - verified.a, 5);
+        expect(result.correction!.residual).toBeCloseTo(
+          Math.abs(verified.b - verified.expectedB),
+          5,
+        );
+        expect(result.correction!.newGaps).toBe(result.correction!.adjacent.length);
+        const highRisk = {
+          ...result,
+          correction: { ...result.correction!, risk: result.correction!.risk + 1 },
+        };
+        expect(rankCorrections({ first: highRisk, second: result })[0]?.choice).toBe('second');
         expect(result.after).toBeLessThan(0.05);
         expect(rankCorrections({ [side]: result })[0]?.movement).toBeGreaterThan(0);
         if (side === 'both')

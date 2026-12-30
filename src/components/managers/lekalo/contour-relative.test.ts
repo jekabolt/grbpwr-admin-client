@@ -1,3 +1,4 @@
+import { needsLinkedFix } from './contour-seams';
 import { describe, it, expect } from 'vitest';
 import { pathOf, dist } from 'lib/grade-map/geom';
 import { outwardNormal } from './contour-geometry';
@@ -136,6 +137,27 @@ describe('notch review in Edit Contour', () => {
       check.repair,
     );
     expect(restored.seams[0]?.restored).toBe(true);
+  });
+  it('leaves pre-existing gaps out of automatic linked corrections', async () => {
+    const sample = await example(),
+      tolerance = { unit: 'mm' as const, limit: 3 };
+    const initial = sample(0.5),
+      shifted = sample(0.44);
+    const broken = reviewContour(initial, shifted, 'b', new Set(), tolerance).seams[0]!;
+    expect(needsLinkedFix(broken, tolerance)).toBe(true);
+    const existing = reviewContour(
+      shifted,
+      shifted,
+      'b',
+      new Set(),
+      tolerance,
+      undefined,
+      undefined,
+      new Set([broken.id]),
+    ).seams[0]!;
+    expect(needsLinkedFix(existing, tolerance)).toBe(false);
+    const corrected = reviewContour(shifted, initial, 'b', new Set(), tolerance).seams[0]!;
+    expect(needsLinkedFix(corrected, tolerance)).toBe(false);
   });
   it('highlights a new mismatch even when a bigger one was reduced elsewhere', async () => {
     const sample = await example();
