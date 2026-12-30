@@ -30,7 +30,7 @@ export const tasks = {
   hem: 'Panel length',
   shoulder: 'Shoulder slope',
   sleeve: 'Sleeve width',
-  sleeveLength: 'Sleeve length',
+  sleeveLength: 'Sleeve · cap to cuff',
   shoulderLength: 'Shoulder length',
   neck: 'Neck drop',
   waist: 'Waist width',
@@ -702,7 +702,9 @@ export function consequences(
     checks: impact.notices
       .filter((s) => s.status !== 'Shape changed')
       .map((s) => s.name + ' · ' + s.status),
-    measures: measureChanges(before, after).map((m) => m.name + ' ' + signed(m.delta)),
+    measures: measureChanges(before, after).map(
+      (m) => 'Measure · ' + m.name + ' ' + signed(m.delta),
+    ),
   };
 }
 

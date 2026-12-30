@@ -1,3 +1,4 @@
+import { capture } from './lekalo-desk-release.mjs';
 import assert from 'node:assert/strict';
 export async function rules({ editor, width, useWebKit }) {
   const touch = width !== 1440;
@@ -161,8 +162,10 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   const main = (name) => press(button(name));
   const ctl = (name) =>
     press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
-  const snap = (label) =>
-    page.screenshot({
+  const snap = async (label) => {
+    if (process.argv.includes('--audit'))
+      await capture(page, (useWebKit ? 'wk' : 'cr') + '-' + width + '-sizes-' + label, touch);
+    await page.screenshot({
       path:
         'test-results/rules/' +
         (useWebKit ? 'webkit' : 'chromium') +
@@ -172,6 +175,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
         label +
         '.png',
     });
+  };
   const moved = () =>
     page.evaluate(() =>
       Object.entries(localStorage)

@@ -1,3 +1,4 @@
+import { capture } from './lekalo-desk-release.mjs';
 import assert from 'node:assert/strict';
 export async function fitting({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
@@ -13,6 +14,8 @@ export async function fitting({ editor, center, useWebKit, width }) {
   const table = (name) => press(desk.getByRole('button', { name }));
   const snap = async (label) => {
     await page.waitForTimeout(140);
+    if (process.argv.includes('--beta') || process.argv.includes('--audit'))
+      await capture(page, (useWebKit ? 'wk' : 'cr') + '-' + width + '-fitting-' + label, touch);
     await page.screenshot({
       path:
         'test-results/fitting/' +
@@ -75,6 +78,42 @@ export async function fitting({ editor, center, useWebKit, width }) {
     await ctl(/^preview fitting$/i);
     await result();
   };
+  if (process.argv.includes('--lengths')) {
+    for (const [label, task, delta] of [
+      ['Left sleeve', 'sleeveLength', 15],
+      ['Left front', 'shoulderLength', 7],
+    ]) {
+      await main(/^locked piece$/i);
+      await press(tools.getByText(label, { exact: true }));
+      await mount();
+      await choose(task);
+      const points = () =>
+        board
+          .locator('[data-fit-dimension] circle')
+          .evaluateAll((nodes) => nodes.map((c) => [c.cx.baseVal.value, c.cy.baseVal.value]));
+      const before = await points();
+      await preview(delta);
+      await snap(task);
+      const after = await points();
+      const measure = ([[x, y], [u, v]]) =>
+        Math.hypot(task === 'shoulderLength' ? x - u : 0, y - v);
+      assert.ok(Math.abs(measure(after) - measure(before) - delta) < 0.06, task + ' span');
+      assert.ok(
+        Math.hypot(...after[0].map((v, i) => v - before[0][i])) < 0.03,
+        'Fixed reference moved',
+      );
+      await ctl(/^keep fitting$/i);
+    }
+    const kept = await draft();
+    assert.equal(kept.past.length, 2);
+    await main(/^undo$/i);
+    assert.equal((await draft()).past.length, 1);
+    await main(/^redo$/i);
+    assert.deepEqual((await draft()).past, kept.past);
+    console.log('Sleeve, shoulder, physical references and replay', width);
+    await page.close();
+    return;
+  }
   const initial = await outline();
   await mount();
   await snap('entry');

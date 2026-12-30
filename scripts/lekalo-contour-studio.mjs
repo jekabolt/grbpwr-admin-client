@@ -1,3 +1,4 @@
+import { capture } from './lekalo-desk-release.mjs';
 import assert from 'node:assert/strict';
 export async function studio({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
@@ -8,6 +9,8 @@ export async function studio({ editor, center, useWebKit, width }) {
   const ctl = (name) => press(desk.getByRole('button', { name }));
   const snap = async (label) => {
     await page.waitForTimeout(170);
+    if (process.argv.includes('--beta') || process.argv.includes('--audit'))
+      await capture(page, (useWebKit ? 'wk' : 'cr') + '-' + width + '-studio-' + label, touch);
     await page.screenshot({
       path: 'test-results/studio/' + (useWebKit ? 'wk' : 'cr') + width + '-' + label + '.png',
     });
@@ -132,6 +135,8 @@ export async function constructTest({ editor, width, useWebKit }) {
   const mode = board.getByLabel('Construction tool');
   const snap = async (label) => {
     await page.waitForTimeout(140);
+    if (process.argv.includes('--beta') || process.argv.includes('--audit'))
+      await capture(page, (useWebKit ? 'wk' : 'cr') + '-' + width + '-studio-' + label, touch);
     await page.screenshot({
       path: 'test-results/studio/' + (useWebKit ? 'wk' : 'cr') + width + '-' + label + '.png',
     });

@@ -1355,3 +1355,45 @@
     display: none;
   }
 }
+
+/* Shared tablet and phone targets, including the keypad rendered in Fit. */
+@media (any-pointer: coarse) {
+  [data-contour-focus]
+    :is(
+      [data-fit-board],
+      [data-size-canvas],
+      [data-desk-panel],
+      [data-session-bar],
+      [data-pattern-navigation]
+    )
+    :is(button, input:not([type='checkbox']), select) {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+  [data-fit-board] > header,
+  [data-fit-board] > footer,
+  [data-size-canvas] > header,
+  [data-size-canvas] > footer {
+    overflow-x: auto;
+    overscroll-behavior: contain;
+  }
+  [data-fit-controls] > [data-fit-input] {
+    overflow-x: auto;
+  }
+}
+@media (any-pointer: coarse) and (height <= 26rem) and (width >= 30rem) {
+  [data-fit-work] [data-fit-pad]:not(:empty) {
+    width: min(18rem, 51vw);
+  }
+  [data-fit-pad] [data-contour-keypad] {
+    grid-template-areas:
+      'reading reading reading reading reading reading'
+      'd7 d8 d9 erase plus side'
+      'd4 d5 d6 sign minus hide'
+      'd1 d2 d3 d0 dot next';
+  }
+  [data-fit-pad] [data-contour-keypad] > div:first-child > span {
+    display: block;
+    grid-area: reading;
+  }
+}
