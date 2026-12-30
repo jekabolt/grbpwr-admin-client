@@ -87,8 +87,7 @@ try {
     );
     activePage = page;
     if (released) {
-      if (paired || process.argv.includes('--real-sizes'))
-        throw Error('This fixture requires local sources.');
+      if (paired) throw Error('This fixture requires local sources.');
       await setupRelease(page);
     }
     if (useWebKit)
@@ -106,15 +105,17 @@ try {
     });
     page.setDefaultTimeout(30000);
 
-    if (process.argv.includes('--real-sizes')) {
-      const file = process.env.LEKALO_SHIRT_TEST_RUL_DXF;
+    const graded = process.argv.includes('--real-sizes');
+    const file = process.env.LEKALO_SHIRT_TEST_RUL_DXF;
+    if (graded) {
       if (!file) throw Error('Provide LEKALO_SHIRT_TEST_RUL_DXF for the graded shirt test.');
-      await page.route('**/range.rul', (route) =>
-        route.fulfill({ path: file.replace(/\.dxf$/i, '.rul') }),
-      );
+      if (!released)
+        await page.route('**/range.rul', (route) =>
+          route.fulfill({ path: file.replace(/\.dxf$/i, '.rul') }),
+        );
     }
     await page.goto(
-      process.argv.includes('--real-sizes')
+      graded && !released
         ? new URL('?rangeShirt', url).href
         : paired
           ? new URL(
@@ -130,6 +131,19 @@ try {
         waitUntil: 'commit',
       },
     );
+    if (graded && released) {
+      // Import through the shipped picker. setupRelease keeps all test data local.
+      const picker = page.locator('input[accept=".dxf,.rul"]').first();
+      await picker.waitFor({ state: 'attached', timeout: 120000 });
+      const previous = await page.evaluate(() => history.state?.lekaloSourceId);
+      await picker.setInputFiles([file, file.replace(/\.dxf$/i, '.rul')]);
+      await page.waitForFunction(
+        (id) => !!history.state?.lekaloSourceId && history.state.lekaloSourceId !== id,
+        previous,
+        { timeout: 90000 },
+      );
+      console.log('Imported DXF and RUL');
+    }
     const back = page.locator(
       paired ? '[data-cad-zero-connect-piece="b"]' : '[data-cad-zero-connect-piece="BP_1"]',
     );
