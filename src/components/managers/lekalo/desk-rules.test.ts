@@ -1,3 +1,10 @@
+import { sameCut } from './studio-check';
+import { makeShirtProjectDownload, readShirtProjectArchive } from './export-project';
+import { captureSizeRange, installArchiveEntries, restoreSizeRange } from './grading/size-archive';
+import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
+import { readLekaloShirtCatalog, shirtFixtureFromCatalog, shirtWorkspaceIdentity } from './fixture';
+import { patternMarksKey } from './pattern-marks';
+import { shirtPieceStorageKey } from './piece-edits';
 import { bendPath, linePath } from './hand-geometry';
 import { insertContourStations } from './contour-insert';
 import { stitchPiece } from './contour-stitch';
@@ -207,13 +214,14 @@ it.skipIf(!original)(
       { x: n.x * 5, y: n.y * 5 },
       { before: 0, after: 0 },
     );
-    const candidate = applyShirtPieceEdits(source, {
+    const edits = {
       [id]: {
         name: 'Back',
         ...shirtPieceDimensions(piece),
         moves: [materialMotion(source, id, move)],
       },
-    });
+    };
+    const candidate = applyShirtPieceEdits(source, edits);
     const root: ContourPlan = {
       geometry: { pieces: [], removed: [] },
       candidate: source,
@@ -446,6 +454,138 @@ it.skipIf(!original)(
     );
     expect(obsolete.blocked).toContain('unresolved edits');
     expect(() => gradeCommit(root.geometry!, [row, locked])).toThrow();
+
+    // A contour transfer writes the size's edit and drawing columns without
+    // opening the separate chest measurement view or recording a chest row.
+    const committed = gradeCommit(root.geometry!, [graded]);
+    contourWriter(shirtWorkspaceIdentity(source))(
+      edits,
+      [line, second],
+      root.geometry,
+      [],
+      committed.range,
+    );
+    const large = readShirtSizeState(document.raw).fixture;
+    const points = (f: ShirtFixture) => ringAt(f, id, true)!.map((v) => v.pointMm);
+    expect(points(large)).not.toEqual(points(document.fixture));
+    const small = (await readShirtPatternSource(files, 'S')).fixture;
+    const { source: dxf } = await readShirtPatternSource(files, 'M');
+    const active = readShirtSizeState(source).fixture;
+    const snapshot = await captureSizeRange(active, dxf);
+    expect(points(snapshot!.peers.get('L')!)).toEqual(points(large));
+    const { blob } = await makeShirtProjectDownload(active, dxf, {
+      placements: active.pieces.map(({ pieceId, positionM, sourceCenterMm }) => ({
+        pieceId,
+        sourceOriginM: [sourceCenterMm.x * 0.001, sourceCenterMm.y * 0.001, 0],
+        translationM: positionM,
+        rotationRowMajor: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      })),
+      editable: { geometry: root.geometry!, edits, seams: [] },
+      gradingRules: files.rul,
+      patternMarks: [line, second],
+      sizeSnapshot: snapshot,
+    });
+    localStorage.setItem(patternMarksKey(document.raw), '[]');
+    expect(() => snapshot!.assertCurrent()).toThrow('changed');
+    const fresh = memory();
+    vi.stubGlobal('localStorage', fresh.store);
+    const archive = await readShirtProjectArchive(new File([blob], 'graded.zip'));
+    const restored = archive.document;
+    if (!('file' in restored)) throw Error('Missing archived DXF');
+    expect(fresh.data.size).toBe(0);
+    const damage = structuredClone(archive.editable.sizeRange!);
+    damage.rows.find((r) => r.size === 'L')!.cut!.sha256 = '0'.repeat(64);
+    await expect(restoreSizeRange(restored, 'M', damage, () => {})).rejects.toThrow(
+      'Source changed',
+    );
+    expect(fresh.data.size).toBe(0);
+    const m = (await readShirtPatternSource(restored, 'M')).fixture;
+    installArchiveEntries([
+      ...archive.rangeEntries,
+      [shirtPieceStorageKey(m), archive.editable.edits],
+      [patternMarksKey(m), archive.project.patternMarks],
+    ]);
+    const l = (await readShirtPatternSource(restored, 'L')).fixture;
+    const s = (await readShirtPatternSource(restored, 'S')).fixture;
+    expect(points(readShirtSizeState(s).fixture)).toEqual(points(small));
+    expect(points(readShirtSizeState(m).fixture)).toEqual(points(active));
+    expect(points(readShirtSizeState(l).fixture)).toEqual(points(large));
+    expect(
+      readShirtSizeState(l)
+        .marks.filter((v) => v.selectionGroup === 'pair')
+        .map((v) => v.id),
+    ).toEqual([line.id, second.id]);
+    let referenceBlocks: string | undefined;
+    for (const token of ['M', 'L']) {
+      const current = await readShirtPatternSource(restored, token);
+      const live = readShirtSizeState(current.fixture).fixture;
+      const out = await makeShirtCardPatternDxf(live, current.source, {
+        techCardId: 271,
+        scope: shirtPatternWriteJob(live, current.source).scope,
+        fileName: 'range.dxf',
+      });
+      if (!out) throw Error('No card output from ' + token);
+      // The manifest may vary. Every DXF block, including its label, must stay identical.
+      const blocks = (await out.blob.text())
+        .split(/\r?\nBLOCKS\r?\n/)[1]
+        ?.split(/\r?\nENDSEC\r?\n/)[0];
+      expect(blocks).toBeTruthy();
+      referenceBlocks ??= blocks;
+      expect(blocks).toBe(referenceBlocks);
+      const catalog = await readLekaloShirtCatalog(await out.blob.arrayBuffer(), out.fileName);
+      expect(catalog.sizeOptions).toEqual(source.sizeOptions);
+      for (const size of source.sizeOptions) {
+        const expected = readShirtSizeState(
+          (await readShirtPatternSource(restored, size)).fixture,
+        ).fixture;
+        const actual = shirtFixtureFromCatalog(catalog, out.fileName, size);
+        const counts = (f: ShirtFixture) =>
+          shirtPatternWriteJob(f, dxf)
+            .pieces.map((p) => {
+              const a = p.sizes[0]!;
+              return [
+                p.identity,
+                !!a.seam,
+                !!a.grain,
+                a.notches.length,
+                a.internal.length,
+                a.drills.length,
+              ];
+            })
+            .sort();
+        expect(counts(actual), size).toEqual(counts(expected));
+        const back = (f: ShirtFixture) =>
+          shirtPatternWriteJob(f, dxf).pieces.find((p) => p.identity === id)!.sizes[0]!;
+        // Card layout may translate an entire block. Use a single cut origin for
+        // both contours so a shift of the sewing line alone cannot go unnoticed.
+        function local(f: ShirtFixture, kind: 'cut' | 'seam') {
+          const shape = back(f);
+          return shape[kind]!.map((p) => ({ x: p.x - shape.bbox.minX, y: p.y - shape.bbox.minY }));
+        }
+        for (const kind of ['cut', 'seam'] as const)
+          expect(
+            sameCut(local(expected, kind), local(actual, kind)),
+            token + ' → ' + size + ' ' + kind,
+          ).toBe(true);
+      }
+    }
   },
   90000,
 );
+
+it('restores previous columns when a size archive hits storage quota', () => {
+  const { store, data, block } = memory();
+  store.setItem('one', 'old');
+  block('three');
+  expect(() =>
+    installArchiveEntries(
+      [
+        ['one', 1],
+        ['two', 2],
+        ['three', 3],
+      ],
+      store,
+    ),
+  ).toThrow('quota');
+  expect([...data]).toEqual([['one', 'old']]);
+});

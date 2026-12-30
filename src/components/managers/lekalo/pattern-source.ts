@@ -62,6 +62,25 @@ function loadGradedSource(file: File, rul: File) {
   return result;
 }
 
+// The same immutable file is opened once per size during save and restore.
+// Retain the parsed source, never an edited workspace or an archive identity.
+async function plainSource(file: File) {
+  const bytes = await file.arrayBuffer();
+  const catalog = await readLekaloShirtCatalog(bytes, file.name);
+  return { bytes, catalog };
+}
+const plainSources = new WeakMap<File, ReturnType<typeof plainSource>>();
+function loadPlainSource(file: File) {
+  const prior = plainSources.get(file);
+  if (prior) return prior;
+  const result = plainSource(file).catch((reason) => {
+    plainSources.delete(file);
+    throw reason;
+  });
+  plainSources.set(file, result);
+  return result;
+}
+
 export async function readShirtPatternSource(files: PatternSourceFiles, size?: string) {
   const { file, rul, archiveId } = files;
   const scoped = (fixture: ShirtFixture): ShirtFixture =>
@@ -76,7 +95,7 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
     if (rul) throw Error('grade sheets separately');
     const { fixture, source } = await readPatternSheets([file, ...files.sheets], size, files.card);
     const sheet = scoped(fixture);
-    if (!archiveId) return { fixture: sheet, source };
+    if (!archiveId) return { fixture: sheet, source: { ...source, rangeFiles: files } };
     // A project may place the same pieces differently from the open
     // drawing. Let the table restore the positions from that archive.
     const sourceFileId = fixture.sha256 + ':' + archiveId;
@@ -86,14 +105,19 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
         projection: { ...sheet.projection, sourceFileId },
         tableProjection: { ...sheet.tableProjection, sourceFileId },
       },
-      source,
+      source: { ...source, rangeFiles: files },
     };
   }
   const prepared = rul ? await loadGradedSource(file, rul) : undefined;
-  const bytes = prepared?.bytes ?? (await file.arrayBuffer());
-  const original = { bytes, fileName: file.name };
+  const bytes = prepared?.bytes ?? (await loadPlainSource(file)).bytes;
+  const original = {
+    bytes,
+    fileName: file.name,
+    rangeFiles: files,
+    appliedRul: prepared?.catalog ? rul : undefined,
+  };
   if (!prepared?.catalog) {
-    const catalog = await readLekaloShirtCatalog(bytes, file.name);
+    const { catalog } = await loadPlainSource(file);
     const fixture = shirtFixtureFromCatalog(catalog, file.name, size);
     return {
       fixture: scoped(withSheetPurpose(fixture, bytes, file.name, catalog)),
@@ -128,6 +152,12 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
       ...withSheetPurpose(graded, bytes, file.name, catalog),
       ...(graded.gradedShirt && { gradeSource }),
     }),
-    source: { bytes: expanded, fileName: file.name, uploadedBytes: bytes },
+    source: {
+      bytes: expanded,
+      fileName: file.name,
+      uploadedBytes: bytes,
+      rangeFiles: files,
+      appliedRul: rul,
+    },
   };
 }

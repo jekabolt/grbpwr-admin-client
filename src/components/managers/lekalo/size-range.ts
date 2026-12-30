@@ -41,7 +41,7 @@ import {
   type WorkspaceBoundaryEdit,
 } from './workspace-pieces';
 
-const sizeEdits = z.record(z.string(), z.object({ independent: z.boolean() }));
+export const sizeEdits = z.record(z.string(), z.object({ independent: z.boolean() }));
 export type ShirtSizeRangeEdits = z.infer<typeof sizeEdits>;
 
 export const sizeRangeKey = (base: ShirtFixture) =>

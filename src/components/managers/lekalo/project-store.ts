@@ -112,6 +112,23 @@ export async function getPatternProjectArchive(
   const project = requireProject(response.project);
   if (!response.payload) throw new Error('project empty');
   const bytes = base64ToBytes(response.payload);
+  if (
+    project.id !== id ||
+    (response.revision?.revision != null &&
+      project.currentRevision != null &&
+      Number(response.revision.revision) !== Number(project.currentRevision))
+  ) {
+    throw new PatternProjectConflictError();
+  }
+  const digest = await sha256Hex(bytes);
+  for (const meta of [response.revision, project]) {
+    if (
+      (meta?.payloadSize != null && Number(meta.payloadSize) !== bytes.length) ||
+      (meta?.payloadSha256 && meta.payloadSha256 !== digest)
+    ) {
+      throw Error('The saved project is incomplete. Reload the project.');
+    }
+  }
   return {
     project,
     archive: new File([bytes.slice().buffer], `${displayPatternProjectTitle(project.title)}.zip`, {
@@ -129,6 +146,9 @@ export async function savePatternProjectArchive(
     techCardId?: number;
   },
 ): Promise<PatternProject> {
+  // Same limit as the admin service. Refuse before copying the ZIP into base64 on mobile.
+  if (input.archive.size > 48 * 1024 * 1024)
+    throw Error('Project exceeds 48 MiB. Keep a local ZIP.');
   const payload = bytesToBase64(new Uint8Array(await input.archive.arrayBuffer()));
   const request: SavePatternProjectRequest = {
     projectId: input.project?.id ?? '',
@@ -141,7 +161,14 @@ export async function savePatternProjectArchive(
   };
   try {
     const response: SavePatternProjectResponse = await service.SavePatternProject(request);
-    return requireProject(response.project);
+    const saved = requireProject(response.project);
+    if (
+      (input.project?.id && saved.id !== input.project.id) ||
+      (saved.payloadSha256 && saved.payloadSha256 !== request.payloadSha256) ||
+      (saved.payloadSize != null && Number(saved.payloadSize) !== input.archive.size)
+    )
+      throw new PatternProjectConflictError();
+    return saved;
   } catch (error) {
     if (isPatternProjectConflict(error)) throw new PatternProjectConflictError();
     throw error;

@@ -8,6 +8,7 @@ import {
   base64ToBytes,
   bytesToBase64,
   displayPatternProjectTitle,
+  getPatternProjectArchive,
   patternProjectForScope,
   patternProjectOpenTarget,
   patternProjectSha256,
@@ -108,6 +109,62 @@ describe('pattern project store', () => {
         payloadSha256: await patternProjectSha256(archive),
       }),
     );
+  });
+
+  it('checks both revision and byte integrity before opening the latest project', async () => {
+    const payload = bytesToBase64(new Uint8Array([1, 2, 3]));
+    const meta = {
+      payloadSize: 3,
+      payloadSha256: await patternProjectSha256(new Blob([new Uint8Array([1, 2, 3])])),
+    };
+    const data = {
+      project: { ...project, ...meta, currentRevision: 7 },
+      payload,
+      revision: { ...meta, revision: 7 },
+    };
+    const receive = (response: unknown) =>
+      getPatternProjectArchive(
+        { GetPatternProject: vi.fn().mockResolvedValue(response) },
+        project.id!,
+      );
+    expect((await receive(data)).archive.size).toBe(3);
+    await expect(
+      receive({ ...data, revision: { ...data.revision, revision: 6 } }),
+    ).rejects.toBeInstanceOf(PatternProjectConflictError);
+    await expect(
+      receive({ ...data, payload: bytesToBase64(new Uint8Array([1, 3, 2])) }),
+    ).rejects.toThrow('incomplete');
+    await expect(
+      receive({ ...data, payload: bytesToBase64(new Uint8Array([1, 2])) }),
+    ).rejects.toThrow('incomplete');
+  });
+
+  it('does not retry a dropped write or accept a receipt for a different file', async () => {
+    const archive = new Blob(['one']);
+    const SavePatternProject = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce({ project: { ...project, payloadSha256: '0'.repeat(64) } })
+      .mockResolvedValueOnce({
+        project: { ...project, payloadSize: 3, payloadSha256: await patternProjectSha256(archive) },
+      });
+    const save = () =>
+      savePatternProjectArchive({ SavePatternProject }, { project, title: 'test', archive });
+    await expect(save()).rejects.toThrow('offline');
+    expect(SavePatternProject).toHaveBeenCalledTimes(1);
+    await expect(save()).rejects.toBeInstanceOf(PatternProjectConflictError);
+    expect((await save()).id).toBe(project.id);
+    expect(SavePatternProject).toHaveBeenCalledTimes(3);
+  });
+
+  it('refuses oversized server writes without reading a second copy', async () => {
+    const archive = new Blob();
+    Object.defineProperty(archive, 'size', { value: 48 * 1024 * 1024 + 1 });
+    const SavePatternProject = vi.fn();
+    await expect(
+      savePatternProjectArchive({ SavePatternProject }, { title: 'test', archive }),
+    ).rejects.toThrow('48 MiB');
+    expect(SavePatternProject).not.toHaveBeenCalled();
   });
 
   it('computes sha256', async () => {

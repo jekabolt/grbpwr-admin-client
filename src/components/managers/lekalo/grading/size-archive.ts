@@ -1,0 +1,248 @@
+import { wsLocal } from 'lib/workspace/storage';
+import type { ArchivedSizeRange, ShirtDxfSource } from '../export-project';
+import { readShirtPatternSource, type PatternSourceFiles } from '../pattern-source';
+import { shirtWorkspaceIdentity, type ShirtFixture } from '../fixture';
+import { readShirtSizeState, sizeEdits, sizeRangeKey } from '../size-range';
+import { recoverContour } from '../contour-storage';
+import { applyWorkspacePattern, workspacePatternKey } from '../workspace-pieces';
+import { applyShirtPieceEdits, shirtPieceStorageKey } from '../piece-edits';
+import { applyShirtCustomSeams, shirtSeamStorageKey } from '../sewing';
+import { filterPatternMarks, patternMarksKey, type PatternMark } from '../pattern-marks';
+import { shirtPomsKey } from '../points-of-measure';
+import { shirtDartsKey } from '../darts';
+import { elasticKey } from '../elastic';
+import { fastenersKey } from '../fasteners';
+import { skippedSeamIdsKey } from '../fitting-operations';
+
+export type SizeSnapshot = {
+  peers: ReadonlyMap<string, ShirtFixture>;
+  archive?: ArchivedSizeRange;
+  assertCurrent: () => void;
+};
+
+function sizeKeys(raw: ShirtFixture) {
+  const identity = shirtWorkspaceIdentity(raw);
+  return {
+    geometry: workspacePatternKey(raw),
+    edits: shirtPieceStorageKey(raw),
+    poms: shirtPomsKey(raw),
+    darts: shirtDartsKey(identity),
+    elastic: elasticKey(identity),
+    fasteners: fastenersKey(raw),
+    skippedSeamIds: skippedSeamIdsKey(raw),
+    marks: patternMarksKey(raw),
+    seams: shirtSeamStorageKey(raw),
+  };
+}
+
+// Read the documents at the file boundary, not the optional measurement-panel cache.
+// Both a direct drawing edit and a contour transfer can exist without a chest-size row.
+export async function captureSizeRange(
+  current: ShirtFixture,
+  source: ShirtDxfSource,
+  rules?: File,
+): Promise<SizeSnapshot | undefined> {
+  if (source.draft || current.sizeOptions.length < 2) return;
+  const active = current.projection.sizeToken;
+  const files = source.rangeFiles ?? {
+    file: new File([source.uploadedBytes ?? source.bytes], source.fileName),
+    rul: rules,
+    archiveId: current.archiveId,
+    sheets: source.originals?.slice(1).map((o) => o.file),
+    card: source.card,
+  };
+  if (source.uploadedBytes && !files.rul) throw Error('Missing source grading rules.');
+  const raw = new Map<string, ShirtFixture>();
+  for (const token of current.sizeOptions) {
+    const row = token === active ? current : (await readShirtPatternSource(files, token)).fixture;
+    if (row.projection.sizeToken !== token || row.archiveId !== current.archiveId)
+      throw Error('Wrong source for size ' + token);
+    raw.set(token, row);
+  }
+  const peers = new Map<string, ShirtFixture>();
+  const base = [...raw.values()].find((f) => f.canonicalShirt) ?? raw.values().next().value!;
+  const baseToken = base.projection.sizeToken;
+  const stamps = new Map<string, string | null>();
+  const stored =
+    typeof (globalThis.window?.localStorage ?? globalThis.localStorage)?.getItem === 'function';
+  function get(key: string) {
+    if (!stored) return undefined;
+    const value = wsLocal.getItem(key);
+    stamps.set(key, value);
+    return value === null ? undefined : JSON.parse(value);
+  }
+  // Recover interrupted grade writes before recording any column's old value.
+  if (stored) for (const f of raw.values()) recoverContour(shirtWorkspaceIdentity(f));
+  const tracked = sizeEdits.parse(get(sizeRangeKey(base)) ?? {});
+  for (const size of Object.keys(tracked))
+    if (!raw.has(size)) throw Error('Missing edited size ' + size);
+  const rows: ArchivedSizeRange['rows'] = [];
+  const construction: NonNullable<ArchivedSizeRange['construction']> = [];
+  const seamEdits: NonNullable<ArchivedSizeRange['seamEdits']> = [];
+  for (const [size, f] of raw) {
+    const independent = tracked[size]?.independent ?? false;
+    if (size === active) {
+      // A late contour write in another tab must invalidate the pending upload.
+      get(workspacePatternKey(f));
+      get(shirtPieceStorageKey(f));
+      if (tracked[size]) rows.push({ size, independent });
+      continue;
+    }
+    const keys = sizeKeys(f);
+    const sha256 = f.sha256;
+    const marks = get(keys.marks);
+    const seams = get(keys.seams);
+    const geometry = get(keys.geometry);
+    const edits = get(keys.edits);
+    const poms = get(keys.poms);
+    const darts = get(keys.darts);
+    const elastic = get(keys.elastic);
+    const fasteners = get(keys.fasteners);
+    const skippedSeamIds = get(keys.skippedSeamIds);
+    const doc = stored ? readShirtSizeState(f) : undefined;
+    peers.set(size, doc?.fixture ?? f);
+    if (marks !== undefined && (!Array.isArray(marks) || doc?.marks.length !== marks.length))
+      throw Error('Review outdated drawings in size ' + size);
+    if (edits && Object.keys(edits).some((id) => !Object.hasOwn(doc!.edits, id)))
+      throw Error('Review outdated contour edits in size ' + size);
+    if (tracked[size] && !geometry) throw Error('Missing saved pattern for size ' + size);
+    if (
+      [geometry, edits, poms, darts, elastic, fasteners, skippedSeamIds].some(
+        (v) => v !== undefined,
+      )
+    ) {
+      rows.push({
+        size,
+        independent,
+        cut: {
+          sha256,
+          geometry: geometry ?? doc!.geometry,
+          edits: edits ?? {},
+          poms,
+          darts,
+          elastic,
+          fasteners,
+          skippedSeamIds,
+        },
+      });
+    }
+    // A project gets a fresh identity, so inherited pre-sewing guides must travel too.
+    const drawing = marks ?? doc?.fixture.authoredPatternMarks;
+    if (marks !== undefined || drawing?.length) construction.push({ size, sha256, marks: drawing });
+    if (seams !== undefined) seamEdits.push({ size, sha256, seams });
+  }
+  const archive =
+    rows.length || construction.length || seamEdits.length
+      ? {
+          base: baseToken,
+          rows,
+          construction: construction.length ? construction : undefined,
+          seamEdits: seamEdits.length ? seamEdits : undefined,
+        }
+      : undefined;
+  return {
+    peers,
+    archive,
+    assertCurrent() {
+      for (const [key, value] of stamps)
+        if (wsLocal.getItem(key) !== value)
+          throw Error('Size data changed during export. Review the size range and retry.');
+    },
+  };
+}
+
+type Entry = [string, unknown];
+
+// Validate the whole range before touching local storage. Keys are always derived
+// from the new archive identity, never from strings supplied by a ZIP.
+export async function restoreSizeRange(
+  files: PatternSourceFiles,
+  active: string,
+  range: ArchivedSizeRange,
+  validateMarks: (marks: readonly PatternMark[]) => void,
+) {
+  if (!files.archiveId) throw Error('Missing archive identity.');
+  const base = (await readShirtPatternSource(files, range.base)).fixture;
+  if (!base.sizeOptions.includes(active) || base.projection.sizeToken !== range.base)
+    throw Error('Review the base of the saved size range.');
+  const peers = new Map([[range.base, base]]);
+  const entries: Entry[] = [];
+  async function peer(size: string, digest: string) {
+    if (size === active || !base.sizeOptions.includes(size)) throw Error('Unexpected size ' + size);
+    const f = peers.get(size) ?? (await readShirtPatternSource(files, size)).fixture;
+    if (f.sha256 !== digest || f.projection.sizeToken !== size)
+      throw Error('Source changed for size ' + size);
+    peers.set(size, f);
+    return f;
+  }
+  const tracked = new Map<string, { independent: boolean }>();
+  for (const { size, independent, cut } of range.rows) {
+    if (tracked.has(size) || Boolean(cut) !== (size !== active))
+      throw Error('Invalid size row ' + size);
+    tracked.set(size, { independent });
+    if (!cut) continue;
+    const f = await peer(size, cut.sha256);
+    const keys = sizeKeys(f);
+    const pattern = applyWorkspacePattern(f, cut.geometry);
+    if (Object.keys(cut.edits).some((id) => !pattern.pieces.some((p) => p.pieceId === id)))
+      throw Error('Unknown edited piece in size ' + size);
+    peers.set(size, applyShirtPieceEdits(pattern, cut.edits));
+    for (const name of [
+      'geometry',
+      'edits',
+      'poms',
+      'darts',
+      'elastic',
+      'fasteners',
+      'skippedSeamIds',
+    ] as const)
+      if (cut[name] !== undefined) entries.push([keys[name], cut[name]]);
+  }
+  for (const { size, sha256, marks } of range.construction ?? []) {
+    const f = await peer(size, sha256);
+    if (
+      new Set(marks.map((m) => m.id)).size !== marks.length ||
+      filterPatternMarks(f, marks).length !== marks.length
+    )
+      throw Error('Review the drawing in size ' + size);
+    validateMarks(marks);
+    entries.push([patternMarksKey(f), marks]);
+  }
+  for (const { size, sha256, seams } of range.seamEdits ?? []) {
+    const f = await peer(size, sha256);
+    if (new Set(seams.map((s) => s.id)).size !== seams.length)
+      throw Error('Duplicate seam in size ' + size);
+    applyShirtCustomSeams(f, seams);
+    entries.push([shirtSeamStorageKey(f), seams]);
+  }
+  if (tracked.size)
+    entries.push([
+      sizeRangeKey(base),
+      Object.fromEntries([...tracked].filter(([, row]) => row.independent)),
+    ]);
+  if (new Set(entries.map(([key]) => key)).size !== entries.length || !entries.length)
+    throw Error('Duplicate or empty size range.');
+  return entries;
+}
+
+export function installArchiveEntries(
+  entries: readonly Entry[],
+  store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = wsLocal,
+) {
+  const before = new Map<string, string | null>();
+  try {
+    for (const [key, value] of entries) {
+      if (value === undefined) continue;
+      if (before.has(key)) throw Error('Repeated archive entry.');
+      const previous = store.getItem(key);
+      store.setItem(key, JSON.stringify(value));
+      before.set(key, previous);
+    }
+  } catch (reason) {
+    for (const [key, value] of [...before].reverse()) {
+      if (value === null) store.removeItem(key);
+      else store.setItem(key, value);
+    }
+    throw reason;
+  }
+}
