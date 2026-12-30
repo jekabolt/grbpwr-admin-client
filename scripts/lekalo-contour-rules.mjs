@@ -393,6 +393,14 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   await ctl(/^apply 3 sizes$/i);
   if (refs) {
     await snap('confirm');
+    if (width === 390) {
+      const visible = await screen.getByText(/^seams without planned ease/i).evaluate((el) => {
+        const area = el.closest('[data-warning-list]').getBoundingClientRect();
+        const text = el.getBoundingClientRect();
+        return text.top >= area.top && text.bottom <= area.bottom;
+      });
+      assert.ok(visible, 'The planned ease explanation should fit above the confirmation buttons');
+    }
     if (width === 1440) {
       await ctl(/^review size S$/i);
       await screen.locator('[data-size-preview=S]').waitFor({ timeout: 90000 });

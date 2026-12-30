@@ -1084,7 +1084,9 @@ span[data-ruler-launch] {
 }
 
 /* Leave room for two size rows and the always-visible confirmation controls. */
-[data-contour-focus]:has([data-desk-panel='warnings'] [data-range-review]) {
+[data-contour-focus]:has(
+    [data-desk-panel='warnings'][role='region'] [data-warning-list][data-range-review]
+  ) {
   --reserve-end: clamp(9rem, 36dvh, 17rem);
 }
 @media (max-width: 36rem) {
