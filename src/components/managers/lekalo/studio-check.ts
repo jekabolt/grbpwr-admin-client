@@ -24,6 +24,7 @@ export type Finding = {
   why: string;
   paths?: Point[][];
   seam?: string;
+  noTarget?: boolean;
   peer?: string;
 };
 const issue = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -162,20 +163,32 @@ export function inspectPattern(
         .filter((v) => v.pieceId === id)
         .map((v) => [...v.samples]);
       const excluded = skipped.has(s.id);
+      const noTarget = c.report.source === 'No target';
       out.push({
         id,
         peer,
         seam: s.id,
+        noTarget,
         title: s.name,
         paths,
         level:
-          excluded || c.lengthDeltaMm == null || c.lengthIssue || c.notchIssue ? 'check' : 'ok',
+          excluded ||
+          c.lengthDeltaMm == null ||
+          c.lengthIssue ||
+          c.notchIssue ||
+          (!noTarget && c.report.length === 'NOT CHECKED')
+            ? 'check'
+            : 'ok',
         why: excluded
           ? 'Excluded from seam checks'
           : c.notchIssue ??
             (c.lengthDeltaMm == null
               ? 'Stitch lengths unavailable'
-              : 'Off plan ' + signed(c.lengthDeltaMm) + ' · ' + c.notchCount + ' notch pairs'),
+              : noTarget
+                ? 'Length difference ' + mm(Math.abs(c.lengthDeltaMm)) + ' · no ease target'
+                : c.report.length === 'NOT CHECKED'
+                  ? 'Check seam target'
+                  : 'Off plan ' + signed(c.lengthDeltaMm) + ' · ' + c.notchCount + ' notch pairs'),
       });
     }
   } catch (e) {

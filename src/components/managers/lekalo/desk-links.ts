@@ -1,3 +1,4 @@
+import { seamWithinTolerance } from './contour-seams';
 import { collarLayerPair } from './collar-layers';
 import { resolveLandmark, tasks } from './desk-landmarks';
 import type { ContourPlan, reviewContour } from './contour-review';
@@ -121,6 +122,9 @@ export function linkedFindings(
       const row = seams.get(link.seam);
       const change = affected.get(link.seam);
       if (!direct && !change && row?.level === 'ok') continue;
+      // Grading can have no target at all. The draft must still surface a
+      // new length or notch mismatch, just like the final Apply review.
+      const mismatch = change && !seamWithinTolerance(change, review.tolerance);
       result.push({
         ...row,
         id: row?.id ?? id,
@@ -128,9 +132,9 @@ export function linkedFindings(
         route,
         seam: link.seam,
         title: link.title,
-        level: row?.level ?? 'check',
+        level: mismatch && row?.level === 'ok' ? 'check' : row?.level ?? 'check',
         why: change
-          ? describe(change)
+          ? describe(change) + (row?.noTarget && mismatch ? ' · no ease target' : '')
           : row
             ? (direct ? '' : 'Further along this connection · ') + row.why
             : 'Cannot verify this seam.',

@@ -199,7 +199,9 @@ export function CheckBoard({
             : trial || preview
               ? 'Preview'
               : row.level === 'ok'
-                ? 'Checked'
+                ? row.noTarget
+                  ? 'Measured'
+                  : 'Checked'
                 : 'Review'}{' '}
           · {!row.seam && row.peer && name(id) + ' ↔ ' + name(row.peer) + ' · '}
         </span>
@@ -241,7 +243,7 @@ export function CheckBoard({
                     }
                   }}
                 >
-                  {trial ? 'Cancel preview' : 'Preview fix'}
+                  {trial ? 'Cancel preview' : row.noTarget ? 'Preview match' : 'Preview fix'}
                 </Command>
               )}
             {!trial && row.level === 'check' && (

@@ -297,6 +297,7 @@ describe('Fitting on the shirt stitch line', () => {
     expect(
       rows.some((v) => v.route?.includes(id) && v.title === 'Left side' && v.level === 'check'),
     ).toBe(true);
+    expect(rows.find((v) => v.title === 'Left side')?.why).toContain('no ease target');
     expect(new Set(rows.filter((v) => v.seam).map((v) => v.seam)).size).toBe(
       rows.filter((v) => v.seam).length,
     );
