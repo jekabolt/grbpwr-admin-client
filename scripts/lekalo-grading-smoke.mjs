@@ -6368,7 +6368,10 @@ async function checkProjectArchive(page, press, touch, archive) {
   if (archive) {
     if (archive.savedVersions) {
       // The WebKit worker may import the mannequin after the page is already idle.
-      if (webkit) await waitForMannequin();
+      // On beta a fresh project starts with the model picker. There is
+      // no mannequin worker until a model has actually been selected.
+      if (webkit && !(await page.locator('[data-lekalo-model-tiles]').isVisible()))
+        await waitForMannequin();
       await page.waitForLoadState('networkidle', { timeout: 90000 });
     }
     await fileActions();
