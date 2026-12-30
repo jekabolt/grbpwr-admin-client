@@ -175,6 +175,21 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     assert.equal(parseFloat(await value()), start);
     await main(/^redo$/i);
     assert.equal(parseFloat(await value()), target);
+    // A touch-generated click on the revealed fold must not steal a width
+    // reading, but a fresh tap in exactly the same place should select it.
+    const fold = await page.locator('[data-desk-line]').evaluateAll((lines) => {
+      const [line] = lines.sort((a, b) => b.getTotalLength() - a.getTotalLength());
+      const point = line.getPointAtLength(line.getTotalLength() / 2);
+      const { x, y } = point.matrixTransform(line.getScreenCTM());
+      return { x, y };
+    });
+    await main(/^measure$/i);
+    await main(/^width at level$/i);
+    await tap(fold);
+    assert.match(await tools.locator('[data-live-measure]').innerText(), /width at level/i);
+    assert.equal(await page.locator('[data-internal-editor]').count(), 0);
+    await tap(fold);
+    await page.locator('[data-internal-editor]').waitFor({ timeout: 5000 });
     await page.close();
     return;
   }

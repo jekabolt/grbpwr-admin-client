@@ -474,6 +474,7 @@ function ContourEditor({
   const group = useRef<SVGGElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  const pressedLine = useRef<SVGPolylineElement | null>(null);
   const lastTap = useRef<{ at: number; client: Point; edge: Edge } | undefined>(undefined);
   const arrow = useRef<{ key: string; draft: Draft } | undefined>(undefined);
   const typedDirection = useRef<Point | undefined>(undefined);
@@ -3199,6 +3200,9 @@ function ContourEditor({
             : undefined
         }
         className='touch-none select-none [-webkit-touch-callout:none]'
+        onPointerDownCapture={() => {
+          pressedLine.current = null;
+        }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={finish}
@@ -3251,13 +3255,24 @@ function ContourEditor({
               className='cursor-pointer hover:stroke-highlightColor hover:stroke-opacity-25'
               onPointerDown={(e) => {
                 e.stopPropagation();
-                if (!surface || e.button !== 0 || multi || e.shiftKey) return;
+                if (e.button !== 0 || !e.isPrimary) return;
+                if (!surface || multi || e.shiftKey) {
+                  pressedLine.current = e.currentTarget;
+                  return;
+                }
                 surface.contact.current = e.nativeEvent;
                 openLines(undefined, line.id, deskState.points ? 'direct' : 'select');
               }}
               onPointerUp={(e) => e.stopPropagation()}
+              onPointerCancel={() => {
+                pressedLine.current = null;
+              }}
               onClick={(e) => {
                 e.stopPropagation();
+                // Finishing a measurement removes its hit layer before touch click.
+                // Only open a line when the press actually started on it.
+                if (e.detail && pressedLine.current !== e.currentTarget) return;
+                pressedLine.current = null;
                 openLines(
                   undefined,
                   line.id,
