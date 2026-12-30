@@ -382,3 +382,13 @@
     bottom: calc(var(--contour-footer) + 96px + env(safe-area-inset-bottom));
   }
 }
+
+/* Fit all leaves room for the tool strip on either side of the shared table.
+   Keep the same camera when the strip flips or hides during a drag. The SVG
+   already includes a 34px inset around the fitted bounds. */
+@media (width > 740px) and (height > 590px) {
+  [data-contour-focus]:not(:has([data-tool-rail])) [data-shared-table] {
+    padding-inline: calc(6rem + env(safe-area-inset-left)) calc(6rem + env(safe-area-inset-right));
+    padding-bottom: 1.5rem;
+  }
+}
