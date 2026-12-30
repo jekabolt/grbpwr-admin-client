@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Button, Input, ChevronDownIcon, ArrowRightIcon } from 'ui';
+import { NumberKeypad, typeKeypadKeyV1, type KeypadKey } from 'components/shared/number-keypad';
 import type { ShirtPoint } from './fixture';
 import { coords } from './contour-review';
 import './contour-focus.css';
@@ -80,14 +81,23 @@ export function Command({
   );
 }
 
-const keypadAreas: Record<string, string> = {
-  '⌫': 'erase',
-  '+0.1': 'plus',
-  '−0.1': 'minus',
-  '±': 'sign',
-  '.': 'dot',
-  Next: 'next',
-};
+const KEYPAD_KEYS: readonly KeypadKey[] = [
+  { key: '7' },
+  { key: '8' },
+  { key: '9' },
+  { key: '⌫', area: 'erase', tone: 'side' },
+  { key: '4' },
+  { key: '5' },
+  { key: '6' },
+  { key: '+0.1', area: 'plus', tone: 'side' },
+  { key: '1' },
+  { key: '2' },
+  { key: '3' },
+  { key: '−0.1', area: 'minus', tone: 'side' },
+  { key: '±', area: 'sign' },
+  { key: '0' },
+  { key: '.', area: 'dot' },
+];
 
 export type NumberField = {
   description?: string;
@@ -125,21 +135,13 @@ export function Fields({
   }
   function press(key: string) {
     if (!item || pad === undefined) return;
-    const value = item.value.replace(',', '.');
     if (key === 'Next') {
       if (canAdvance) inputs.current[1 - pad]?.focus({ preventScroll: true });
       else hidePad();
       return;
     }
-    let text = fresh.current ? (value === '-' ? '-' : '') : value;
-    if (key === '±') text = value.startsWith('-') ? value.slice(1) : '-' + value;
-    else if (key === '⌫') text = text.slice(0, -1);
-    else if (key === '+0.1' || key === '−0.1')
-      text = String(Number(((Number(value) || 0) + (key[0] === '+' ? 0.1 : -0.1)).toFixed(3)));
-    else if (key === '.') {
-      if (text.includes('.')) return;
-      text = (text === '-' ? '-0' : text || '0') + '.';
-    } else text += key;
+    const text = typeKeypadKeyV1(item.value, key, fresh.current);
+    if (text === null) return;
     fresh.current = false;
     item.update(text);
   }
@@ -166,44 +168,18 @@ export function Fields({
           <ChevronDownIcon />
         </Command>
       </div>
-      <div className='grid grid-cols-4 gap-1'>
-        {[
-          '7',
-          '8',
-          '9',
-          '⌫',
-          '4',
-          '5',
-          '6',
-          '+0.1',
-          '1',
-          '2',
-          '3',
-          '−0.1',
-          '±',
-          '0',
-          '.',
-          'Next',
-        ].map((key, i) => (
-          <Button
-            type='button'
-            key={key}
-            style={{ '--key': keypadAreas[key] ?? 'd' + key } as CSSProperties}
-            variant='surface'
-            className={
-              'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +
-              (key === 'Next'
-                ? 'bg-highlightColor/10 text-highlightColor'
-                : i % 4 === 3
-                  ? 'bg-pageBg'
-                  : 'hover:bg-pageBg')
-            }
-            onClick={() => press(key)}
-          >
-            {key === 'Next' ? (canAdvance ? items[1 - pad]?.label : 'done') : key}
-          </Button>
-        ))}
-      </div>
+      <NumberKeypad
+        keys={[
+          ...KEYPAD_KEYS,
+          {
+            key: 'Next',
+            area: 'next',
+            tone: 'next',
+            label: canAdvance ? items[1 - pad]?.label : 'done',
+          },
+        ]}
+        onPress={press}
+      />
     </div>
   );
   return (

@@ -1,12 +1,13 @@
 import { notify } from 'lib/stores/store';
 import { measurementSurfaceGuideIsApproximateV1 } from 'components/shared/measurement-surface-guide-precision-v1';
+import { typeKeypadKeyV1 } from 'components/shared/number-keypad';
 import { cn } from 'lib/utility';
 import {
   ChangeEvent,
   FocusEvent,
   KeyboardEvent,
   PointerEvent as ReactPointerEvent,
-  SyntheticEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -34,6 +35,7 @@ import {
 } from './model-measurement-field-audit';
 import { BODY_MEASUREMENT_GROUPS } from './measurements';
 import { MAX_BODY_MM, ModelFormData } from './schema';
+import { PhoneMeasurementPad } from './phone-measurement-pad';
 import { StaticMeasurementGuide } from './static-measurement-guide';
 import {
   measurementLabel,
@@ -45,6 +47,7 @@ import {
   cleanMeasurementInput,
   displayMeasurementRange,
   displayMeasurementValue,
+  type MeasurementUnit,
   measurementValueInMm,
   MeasurementUnitSwitch,
   useMeasurementUnit,
@@ -103,15 +106,27 @@ function useMeasurementRange(name: string): string {
   }, [name, unit, values]);
 }
 
+/** The field in hand as the phone pad sees it: its text and the way to type into it. */
+type MeasurementEntryV1 = {
+  name: string;
+  text: string;
+  /** Untouched since it took focus: the first digit replaces the value. */
+  fresh: boolean;
+  type: (text: string) => void;
+};
+
 function MeasurementInput({
   name,
   findings,
   onAdvance,
+  onEntry,
   prominent = false,
 }: {
   name: string;
   findings: readonly ModelMeasurementFieldFindingV1[];
   onAdvance?: () => void;
+  /** Phone only: our own digit pad types into the field, so the system keyboard stays down. */
+  onEntry?: (entry: MeasurementEntryV1) => void;
   prominent?: boolean;
 }) {
   const { control } = useFormContext<ModelFormData>();
@@ -120,6 +135,7 @@ function MeasurementInput({
   const { unit } = useMeasurementUnit();
   const range = useMeasurementRange(name);
   const [draft, setDraft] = useState<string | null>(null);
+  const [fresh, setFresh] = useState(true);
   const editStart = useRef<{ display: string; valueMm: number | undefined }>({
     display: '',
     valueMm: undefined,
@@ -135,6 +151,41 @@ function MeasurementInput({
     if (nextValue !== field.value) field.onChange(nextValue);
   };
 
+  const typeText = (text: string) => {
+    const clean = cleanMeasurementInput(text);
+    if (clean === null) {
+      notify({
+        sev: 'warn',
+        subject: 'MEASUREMENT',
+        text: 'not changed',
+        bad: 'enter a positive number',
+      });
+      return;
+    }
+    if (!Number.isFinite(Number(clean)) || (measurementValueInMm(clean, unit) ?? 0) > MAX_BODY_MM) {
+      // Never leave a valid-looking prefix (e.g. 999) after typing 9999.
+      setDraft(editStart.current.display);
+      field.onChange(editStart.current.valueMm);
+      notify({
+        sev: 'warn',
+        subject: 'MEASUREMENT',
+        text: 'restored previous value',
+        bad: 'Maximum body measurement is 5000 mm',
+      });
+      return;
+    }
+    setDraft(clean);
+    writeEditedValue(clean);
+    setFresh(false);
+  };
+  const typeTextRef = useRef(typeText);
+  typeTextRef.current = typeText;
+  const type = useCallback((text: string) => typeTextRef.current(text), []);
+
+  useLayoutEffect(() => {
+    if (draft !== null) onEntry?.({ name, text: draft, fresh, type });
+  }, [draft, fresh, name, onEntry, type]);
+
   return (
     <Input
       {...field}
@@ -142,7 +193,7 @@ function MeasurementInput({
       data-model-measurement={name}
       data-mm={field.value ?? ''}
       data-unit={unit}
-      inputMode='decimal'
+      inputMode={onEntry ? 'none' : 'decimal'}
       pattern='[0-9]*[.,]?[0-9]*'
       enterKeyHint='next'
       autoComplete='off'
@@ -160,6 +211,7 @@ function MeasurementInput({
         setFocus(name);
         setFocused(name);
         setDraft(display);
+        setFresh(true);
         event.currentTarget.select();
       }}
       onBlur={() => {
@@ -179,35 +231,7 @@ function MeasurementInput({
         if (/[0-9.,]/.test(event.key)) return;
         event.preventDefault();
       }}
-      onChange={(event: ChangeEvent<HTMLInputElement>) => {
-        const clean = cleanMeasurementInput(event.target.value);
-        if (clean === null) {
-          notify({
-            sev: 'warn',
-            subject: 'MEASUREMENT',
-            text: 'not changed',
-            bad: 'enter a positive number',
-          });
-          return;
-        }
-        if (
-          !Number.isFinite(Number(clean)) ||
-          (measurementValueInMm(clean, unit) ?? 0) > MAX_BODY_MM
-        ) {
-          // Never leave a valid-looking prefix (e.g. 999) after typing 9999.
-          setDraft(editStart.current.display);
-          field.onChange(editStart.current.valueMm);
-          notify({
-            sev: 'warn',
-            subject: 'MEASUREMENT',
-            text: 'restored previous value',
-            bad: 'Maximum body measurement is 5000 mm',
-          });
-          return;
-        }
-        setDraft(clean);
-        writeEditedValue(clean);
-      }}
+      onChange={(event: ChangeEvent<HTMLInputElement>) => typeText(event.target.value)}
       className={cn(
         prominent
           ? 'h-12 w-full py-0 text-right text-statBig tabular-nums'
@@ -506,103 +530,34 @@ export function firstMeasurementWithErrorV1(
   return first ? { groupIndex: measurementGroupIndex(first.name), name: first.name } : null;
 }
 
-/** The field the phone bar's ‹ / › moves to, across group boundaries; null past either end. */
-export function measurementStepV1(
-  name: string,
-  direction: -1 | 1,
-): { groupIndex: number; name: string } | null {
-  const index = MODEL_MEASUREMENTS.findIndex((measurement) => measurement.name === name);
-  if (index < 0) return null;
-  const next = MODEL_MEASUREMENTS[index + direction];
-  return next ? { groupIndex: measurementGroupIndex(next.name), name: next.name } : null;
-}
-
-/** `torso · 1/6`: the group as the group switch names it, and the field's place in that group. */
-export function measurementDockGroupLabelV1(name: string): string {
-  const group = BODY_MEASUREMENT_GROUPS[measurementGroupIndex(name)];
-  if (!group) return '';
-  const position = group.measurements.findIndex((measurement) => measurement.name === name) + 1;
-  return `${groupSwitchLabel(group.title)} · ${position}/${group.measurements.length}`;
-}
-
-// A press anywhere on the bar keeps focus (and the keyboard) on the typed field: pointerdown for
-// Chrome, mousedown for a WebKit tap whose compatibility mouse events still come.
-const keepKeyboardOpen = (event: SyntheticEvent) => event.preventDefault();
-
-// ‹ and › answer over the bar's full height and out to the screen edge / the gap: a thumb that
-// lands a few px off the 44 px button still steps instead of falling on the bar.
-const DOCK_STEP_HIT_AREA =
-  "relative after:absolute after:-inset-x-2 after:-inset-y-2.5 after:content-['']";
-
 /**
- * Phone bar right above the keyboard while a field is typed: ‹ · group / label · value · ›. The
- * focused input itself is placed into the value slot (sheet-model-form.css), so the caret, the
- * selection and the digit pad stay the real field's. The iPhone digit pad has no Return key: ›
- * is the way forward and is never disabled; on the very last field it closes the keyboard. ‹ on
- * the first field is `aria-disabled`, not `disabled`: a disabled button drops the press to the
- * page, and the field with it.
+ * Red while in hand: an entered value outside the range the field takes. Digits short of the
+ * range's own length are a number still being typed (`7` of `735`), not a wrong one.
  */
-function PhoneMeasurementDock({
-  name,
-  onStep,
-}: {
-  name: string;
-  onStep: (direction: -1 | 1) => void;
-}) {
-  return (
-    <div
-      data-mq-phone-dock=''
-      data-testid='model-measurement-phone-dock'
-      className='fixed inset-x-0 z-[calc(var(--z-nav)+2)] grid grid-cols-[3rem_minmax(0,1fr)_6.875rem_3rem] items-center gap-2 border-t border-textColor bg-bgColor px-2'
-      onPointerDown={keepKeyboardOpen}
-      onMouseDown={keepKeyboardOpen}
-    >
-      <Button
-        type='button'
-        variant='secondary'
-        className={cn(
-          'h-11 aria-disabled:cursor-not-allowed aria-disabled:text-borderColor aria-disabled:hover:bg-bgColor aria-disabled:hover:text-borderColor',
-          DOCK_STEP_HIT_AREA,
-        )}
-        aria-label='previous field'
-        aria-disabled={measurementStepV1(name, -1) ? undefined : true}
-        onClick={() => onStep(-1)}
-      >
-        ‹
-      </Button>
-      <div className='min-w-0'>
-        <Text component='p' size='micro' variant='label' className='uppercase tabular-nums'>
-          {measurementDockGroupLabelV1(name)}
-        </Text>
-        <div className='flex min-w-0 items-baseline gap-1.5'>
-          <Text component='p' className='truncate text-textColor'>
-            {measurementLabel(name)}
-          </Text>
-          <ApproxMark name={name} />
-        </div>
-      </div>
-      <span aria-hidden='true' />
-      <Button
-        type='button'
-        variant='secondary'
-        className={cn('h-11', DOCK_STEP_HIT_AREA)}
-        aria-label='next field'
-        onClick={() => onStep(1)}
-      >
-        ›
-      </Button>
-    </div>
-  );
+export function measurementEntryIsOutV1(
+  text: string,
+  fresh: boolean,
+  range: readonly [number, number] | null,
+  unit: MeasurementUnit,
+): boolean {
+  const valueMm = measurementValueInMm(text, unit);
+  if (!range || valueMm === undefined) return false;
+  if (valueMm > range[1]) return true;
+  if (valueMm >= range[0]) return false;
+  const digits = (value: string) => value.split('.')[0]!.length;
+  return fresh || digits(text) >= digits(displayMeasurementValue(range[0], unit));
 }
 
 function GroupedMeasurementRow({
   name,
   findings,
   onAdvance,
+  onEntry,
 }: {
   name: string;
   findings: readonly ModelMeasurementFieldFindingV1[];
   onAdvance: () => void;
+  onEntry?: (entry: MeasurementEntryV1) => void;
 }) {
   const { setHover } = useSheetMeasurementFocus();
   const measurements = useMeasurements();
@@ -624,13 +579,75 @@ function GroupedMeasurementRow({
         </label>
         <ApproxMark name={name} />
       </div>
-      <MeasurementInput name={name} findings={findings} onAdvance={onAdvance} />
+      <MeasurementInput name={name} findings={findings} onAdvance={onAdvance} onEntry={onEntry} />
       {findings.length > 0 ? (
         <div className='col-span-2'>
           <MeasurementFindingList name={name} findings={findings} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The phone pad over the form's own values: which card is red, what a key does to the field. */
+function PhoneMeasurementEntry({
+  name,
+  entry,
+  values,
+  hasError,
+  onPick,
+}: {
+  name: string;
+  entry: MeasurementEntryV1 | null;
+  values: MeasurementValues;
+  hasError: (name: string) => boolean;
+  onPick: (name: string) => void;
+}) {
+  const { unit } = useMeasurementUnit();
+  const text = entry?.text ?? displayMeasurementValue(values[name], unit);
+  const fresh = entry?.fresh ?? true;
+  const range = useMemo(() => modelMeasurementRangeMmV1(name, values), [name, values]);
+  const error =
+    measurementEntryIsOutV1(text, fresh, range, unit) || (fresh && text !== '' && hasError(name));
+  const isRed = (item: string) => (item === name ? error : hasError(item));
+
+  return (
+    <PhoneMeasurementPad
+      unit={unit}
+      groups={BODY_MEASUREMENT_GROUPS.map((group) => ({
+        title: group.title,
+        label: groupSwitchLabel(group.title),
+        error: group.measurements.some((measurement) => isRed(measurement.name)),
+      }))}
+      cards={BODY_MEASUREMENT_GROUPS.flatMap((group) =>
+        group.measurements.map((measurement) => ({
+          name: measurement.name as string,
+          label: measurement.label,
+          group: group.title,
+          value: displayMeasurementValue(values[measurement.name], unit),
+          error: isRed(measurement.name),
+        })),
+      )}
+      active={{
+        name,
+        text,
+        fresh,
+        range: range ? displayMeasurementRange(range, unit) : '',
+        approx: measurementSurfaceGuideIsApproximateV1(name),
+        error,
+      }}
+      onType={(key) => {
+        // A step needs a number to start from, and a body size never goes below zero.
+        if (text === '' && /^[+−]/.test(key)) return;
+        const next = typeKeypadKeyV1(text, key, fresh);
+        if (next === null || next.startsWith('-')) return;
+        // One digit too many is left out here: the field's own notice would cover the keys.
+        if ((measurementValueInMm(next, unit) ?? 0) > MAX_BODY_MM) return;
+        entry?.type(next);
+      }}
+      onPick={onPick}
+      onClose={() => document.getElementById(measurementInputId(name))?.blur()}
+    />
   );
 }
 
@@ -646,7 +663,7 @@ export function MeasurementsGroupedTable({
   phoneTypingName,
 }: {
   showAudit?: boolean;
-  /** Phone layout only: the field being typed (null when none); shows the bar above the keyboard. */
+  /** Phone layout only: the field being typed (null when none); shows the pad under the mannequin. */
   phoneTypingName?: string | null;
 }) {
   const values = useMeasurements();
@@ -656,14 +673,10 @@ export function MeasurementsGroupedTable({
   const { errors, submitCount } = useFormState({ control, name: 'measurements' });
   const [groupIndex, setGroupIndex] = useState(() => Math.max(0, measurementGroupIndex(selected)));
   const [focusRequest, setFocusRequest] = useState<{ name: string; tick: number } | null>(null);
-  // Group of the field the bar is leaving, kept shown until the next field holds focus.
+  // Group of the field the pad is leaving, kept shown until the next field holds focus.
   const [leavingGroupIndex, setLeavingGroupIndex] = useState<number | null>(null);
-  // The field the bar steps from: the last step's target right away, before React renders it, so
-  // taps that arrive back to back on a busy main thread each move one field.
-  const typingRef = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    typingRef.current = phoneTypingName ?? null;
-  }, [phoneTypingName]);
+  // What the pad types into. Null only before the first field reports itself.
+  const [entry, setEntry] = useState<MeasurementEntryV1 | null>(null);
   const fieldErrors = errors.measurements as Record<string, unknown> | undefined;
   const hasError = (name: string) =>
     (audit.byMeasurementName[name]?.length ?? 0) > 0 || !!fieldErrors?.[name];
@@ -703,25 +716,17 @@ export function MeasurementsGroupedTable({
     if (next) open(measurementGroupIndex(next.name), next.name);
   };
 
-  // The bar's ‹ / ›: the next field is focused inside the tap, so the open keyboard stays open
-  // (iOS keeps it only for a focus made in the gesture); its group is rendered visible first. The
-  // group being left stays shown until then: a focused input turned `hidden` drops focus to the
-  // page, and the keyboard with it.
-  const step = (direction: -1 | 1) => {
-    const current = typingRef.current;
-    if (!current) return;
-    const target = measurementStepV1(current, direction);
-    if (!target) {
-      if (direction === 1) document.getElementById(measurementInputId(current))?.blur();
-      return;
-    }
-    typingRef.current = target.name;
-    const leaving = measurementGroupIndex(current);
+  // A card, a group or ‹ / next of the pad: the field is focused inside the tap; its group is
+  // rendered visible first. The group being left stays shown until then: a focused input turned
+  // `hidden` drops focus to the page, and the pad closes with it.
+  const pick = (name: string) => {
+    const target = measurementGroupIndex(name);
+    const leaving = measurementGroupIndex(phoneTypingName);
     flushSync(() => {
-      setGroupIndex(target.groupIndex);
-      setLeavingGroupIndex(leaving === target.groupIndex ? null : leaving);
+      setGroupIndex(target);
+      setLeavingGroupIndex(leaving === target ? null : leaving);
     });
-    document.getElementById(measurementInputId(target.name))?.focus({ preventScroll: true });
+    document.getElementById(measurementInputId(name))?.focus({ preventScroll: true });
     setLeavingGroupIndex(null);
   };
 
@@ -772,12 +777,21 @@ export function MeasurementsGroupedTable({
                 name={measurement.name}
                 findings={audit.byMeasurementName[measurement.name] ?? []}
                 onAdvance={() => advanceFrom(measurement.name)}
+                onEntry={phoneTypingName === undefined ? undefined : setEntry}
               />
             ))}
           </div>
         ))}
       </div>
-      {phoneTypingName ? <PhoneMeasurementDock name={phoneTypingName} onStep={step} /> : null}
+      {phoneTypingName ? (
+        <PhoneMeasurementEntry
+          name={phoneTypingName}
+          entry={entry?.name === phoneTypingName ? entry : null}
+          values={values}
+          hasError={hasError}
+          onPick={pick}
+        />
+      ) : null}
     </div>
   );
 }

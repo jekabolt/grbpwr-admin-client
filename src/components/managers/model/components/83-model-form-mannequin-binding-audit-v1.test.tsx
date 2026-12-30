@@ -333,10 +333,9 @@ describe('receipt 83 model-form mannequin binding audit v1', () => {
     expect(formSource).toContain(
       "<Section title='body preview'>{renderBodyPreview(false)}</Section>",
     );
-    // The phone hint strip became the bar above the keyboard (variant C): it names the field typed.
+    // The phone bar above the system keyboard became our own pad: groups, a card per field, keys.
     expect(formSource).toContain('phoneTypingName={phoneTypingName}');
-    expect(fieldsSource).toContain('{measurementLabel(name)}');
-    expect(fieldsSource).toContain("data-testid='model-measurement-phone-dock'");
+    expect(fieldsSource).toContain('<PhoneMeasurementPad');
   });
 
   it('keeps create defaults empty and therefore unable to inherit a prior mannequin', () => {

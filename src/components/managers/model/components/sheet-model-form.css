@@ -47,16 +47,35 @@
 }
 
 /* Keyboard down: the mannequin over the group switch, 330 px as drawn in the approved mockup. */
-[data-mq-phone] [data-mq-phone-stage] [role='img']:has(> canvas[data-testid='measurement-watertight-surface-v1-canvas']) {
+[data-mq-phone]
+  [data-mq-phone-stage]
+  [role='img']:has(> canvas[data-testid='measurement-watertight-surface-v1-canvas']) {
   height: 330px;
   min-height: 0;
   max-height: none;
   aspect-ratio: auto;
 }
 
-/* Keyboard up: the mannequin fills the visible viewport above the 64 px bar; the bar sits right on
-   the keyboard; the focused field moves into the bar's value slot. --mq-vv-* is the visual
-   viewport, written by useVisualViewportPin. */
+/* A field is typed: the mannequin fills the visible viewport above our own pad (groups, strip of
+   measurements, keys). The system keyboard stays down, but the browser's bars still move the
+   visible viewport: --mq-vv-* is written by useVisualViewportPin. */
+[data-mq-phone-typing] {
+  --mq-strip: 104px;
+  --mq-key: 50px;
+  --mq-safe: env(safe-area-inset-bottom, 0px);
+  /* line + groups + strip + four keys with gaps + bottom inset */
+  --mq-pad: calc(
+    1px + 44px + var(--mq-strip) + 8px + 4 * var(--mq-key) + 12px + 10px + var(--mq-safe)
+  );
+}
+
+@media (max-height: 640px) {
+  [data-mq-phone-typing] {
+    --mq-strip: 88px;
+    --mq-key: 44px;
+  }
+}
+
 [data-mq-phone-typing]
   [data-mq-phone-stage]
   [role='img']:has(> canvas[data-testid='measurement-watertight-surface-v1-canvas']) {
@@ -66,7 +85,7 @@
   left: 0;
   z-index: calc(var(--z-nav) + 1);
   width: auto;
-  height: calc(var(--mq-vv-height, 100dvh) - 64px);
+  height: calc(var(--mq-vv-height, 100dvh) - var(--mq-pad));
   min-height: 0;
   max-height: none;
   aspect-ratio: auto;
@@ -77,22 +96,87 @@
   visibility: hidden;
 }
 
-/* `manipulation`: iOS ignores user-scalable=no, so without it a quick second tap on ‹ / › is read
-   as a double-tap zoom and never clicks. No text selection: a long press on the label would open
-   the selection callout and take focus off the field. */
+/* The page under the pad must not scroll from a drag on the keys, and a quick second tap must not
+   zoom. No text selection: a long press would open the callout and take focus off the field. */
 [data-mq-phone-dock] {
-  top: calc(var(--mq-vv-top, 0px) + var(--mq-vv-height, 100dvh) - 64px);
-  height: 64px;
-  touch-action: manipulation;
+  top: calc(var(--mq-vv-top, 0px) + var(--mq-vv-height, 100dvh) - var(--mq-pad));
+  right: 0;
+  left: 0;
+  height: var(--mq-pad);
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
+[data-mq-pad-tabs],
+[data-mq-pad-strip] {
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+}
+
+/* Both neighbours of the typed card stand whole on a 390 px phone. Two attributes outweigh the
+   shared 44 px touch minimum. */
+[data-mq-phone-dock] [data-mq-pad-card] {
+  min-width: 97px;
+  height: var(--mq-strip);
+}
+
+[data-mq-phone-dock] [data-mq-pad-card][aria-pressed='true'] {
+  min-width: 168px;
+}
+
+[data-mq-pad-keys] button {
+  height: var(--mq-key);
+  min-height: 0;
+}
+
+[data-mq-pad-caret] {
+  animation: mq-pad-caret 1s steps(1) infinite;
+}
+
+@keyframes mq-pad-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mq-pad-caret] {
+    animation: none;
+  }
+}
+
+/* A phone on its side: the mannequin on the left, the pad on the right. */
+@media (max-height: 26rem) and (min-width: 30rem) {
+  [data-mq-phone-typing] {
+    --mq-strip: 76px;
+    /* the pad takes the whole height */
+    --mq-key: calc((var(--mq-vv-height, 100dvh) - 75px - var(--mq-strip) - var(--mq-safe)) / 4);
+  }
+
+  [data-mq-phone-typing]
+    [data-mq-phone-stage]
+    [role='img']:has(> canvas[data-testid='measurement-watertight-surface-v1-canvas']) {
+    right: 50%;
+    height: var(--mq-vv-height, 100dvh);
+  }
+
+  [data-mq-phone-dock] {
+    left: 50%;
+    border-left: 1px solid var(--color-textColor);
+  }
+}
+
+/* The typed field keeps focus behind its card: the card shows its text. 16 px keeps iOS from
+   zooming in. */
 [data-mq-phone-typing] input[data-model-measurement]:focus {
   position: fixed;
-  top: calc(var(--mq-vv-top, 0px) + var(--mq-vv-height, 100dvh) - 54px);
-  right: 64px;
-  z-index: calc(var(--z-nav) + 3);
-  width: 110px;
+  top: calc(var(--mq-vv-top, 0px) + var(--mq-vv-height, 100dvh) - var(--mq-pad) + 60px);
+  right: 40%;
+  z-index: calc(var(--z-nav) + 1);
+  width: 80px;
   height: 44px;
+  font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
 }

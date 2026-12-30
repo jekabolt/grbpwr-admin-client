@@ -1515,6 +1515,8 @@ const PHONE_LINES: readonly GuideLineCheck[] = [
 const POSED_WRIST_MIN_BLUE = 165;
 const PHONE_REST_STAGE = [318, 328] as const;
 const PHONE_TYPING_STAGE = [390, 410] as const;
+// Our own pad (379 px) is up instead of the system keyboard: this window leaves that stage above it.
+const PHONE_TYPING_VIEWPORT = { width: 390, height: 789 };
 
 test.describe('guide lines at DPR 2', () => {
   test.use({ deviceScaleFactor: 2 });
@@ -1637,8 +1639,7 @@ test.describe('guide lines at DPR 2', () => {
       await page.setViewportSize(rest);
       const input = measurementField(page, line.label);
       await revealMeasurement(page, input);
-      // Keyboard up, emulated as in the quiz spec: about 474 px stay visible above it.
-      await page.setViewportSize({ width: 390, height: 474 });
+      await page.setViewportSize(PHONE_TYPING_VIEWPORT);
       await input.focus();
       await expect(canvas).toHaveAttribute('data-active-measurement-guide', line.name);
       await expect(canvas).toHaveAttribute('data-measurement-guide-status', line.status);
@@ -1660,7 +1661,7 @@ test.describe('guide lines at DPR 2', () => {
     await page.setViewportSize(rest);
     const chestDepth = measurementField(page, 'chest depth');
     await revealMeasurement(page, chestDepth);
-    await page.setViewportSize({ width: 390, height: 474 });
+    await page.setViewportSize(PHONE_TYPING_VIEWPORT);
     await chestDepth.focus();
     await expect(canvas).toHaveAttribute('data-measurement-guide-camera', 'turned-side');
     await expect(canvas).toHaveAttribute('data-measurement-guide-camera-motion', 'still');
@@ -1672,7 +1673,7 @@ test.describe('guide lines at DPR 2', () => {
     await page.setViewportSize(rest);
     const shoulderLength = measurementField(page, 'shoulder length');
     await revealMeasurement(page, shoulderLength);
-    await page.setViewportSize({ width: 390, height: 474 });
+    await page.setViewportSize(PHONE_TYPING_VIEWPORT);
     await shoulderLength.focus();
     await expect(canvas).toHaveAttribute(
       'data-active-measurement-guide',
@@ -1682,7 +1683,7 @@ test.describe('guide lines at DPR 2', () => {
     await expect(canvas).toHaveAttribute('data-camera-facing', 'front');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-    // Typing: the stage spans the width above the keyboard bar (the unit test's typing stage).
+    // Typing: the stage spans the width above the pad (the unit test's typing stage).
     expect(typingStage![0]).toBe(PHONE_TYPING_STAGE[0]);
     expect(Math.abs(typingStage![1] - PHONE_TYPING_STAGE[1])).toBeLessThanOrEqual(2);
     console.info(
@@ -1790,7 +1791,7 @@ test.describe('guide lines at DPR 2', () => {
     }
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-    // Phone: the field is typed with the keyboard up, as in the phone portrait test.
+    // Phone: the field is typed with the pad up, as in the phone portrait test.
     const rest = { width: 390, height: 844 };
     await page.setViewportSize(rest);
     await openModel12();
@@ -1798,7 +1799,7 @@ test.describe('guide lines at DPR 2', () => {
       await page.setViewportSize(rest);
       const input = measurementField(page, line.label);
       await revealMeasurement(page, input);
-      await page.setViewportSize({ width: 390, height: 474 });
+      await page.setViewportSize(PHONE_TYPING_VIEWPORT);
       await input.focus();
       blue.phone[line.label] = await lineBlue(line);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1839,8 +1840,6 @@ test('approximate measurement rows say approx., precise rows do not', async ({ p
 
     const chest = measurementField(page, 'chest');
     await revealMeasurement(page, chest);
-    // Phone: keyboard up, emulated as in the phone guide test, so the bar above it shows.
-    if (viewport.name === 'phone') await page.setViewportSize({ width: 390, height: 474 });
     await chest.focus();
     await expect(canvas).toHaveAttribute('data-measurement-guide-status', 'visible');
     await expect(rowOf(chest).getByTestId('measurement-approx')).toHaveCount(0);
@@ -1853,10 +1852,8 @@ test('approximate measurement rows say approx., precise rows do not', async ({ p
     const across = measurementField(page, 'across shoulder');
     if (viewport.name === 'phone') {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await page.setViewportSize(viewport.size);
     }
     await revealMeasurement(page, across);
-    if (viewport.name === 'phone') await page.setViewportSize({ width: 390, height: 474 });
     await across.focus();
     await expect(canvas).toHaveAttribute(
       'data-active-measurement-guide',

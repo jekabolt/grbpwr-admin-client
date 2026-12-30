@@ -177,7 +177,7 @@ test.describe('tablet guided entry', () => {
 test.describe('phone layout (variant C)', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('phone keeps the mannequin over one group; the keyboard bar walks fields across groups', async ({
+  test('phone keeps the mannequin over one group; the pad types and walks fields across groups', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -205,21 +205,21 @@ test.describe('phone layout (variant C)', () => {
     await expect(cancel).toBeVisible();
     await expect(dock).toHaveCount(0);
 
-    // Keyboard up, emulated: the window shrinks to the ~474 px left visible above a keyboard.
-    await page.setViewportSize({ width: 390, height: 474 });
-    await page.getByRole('textbox', { name: 'chest', exact: true }).tap();
+    // Our own pad instead of the system keyboard: the mannequin and the pad share the screen.
+    const chest = page.getByRole('textbox', { name: 'chest', exact: true });
+    await expect(chest).toHaveAttribute('inputmode', 'none');
+    await chest.tap();
     await expect(dock).toBeVisible();
     await expect(dock).toContainText('chest');
     const dockBox = (await dock.boundingBox())!;
-    expect(Math.round(dockBox.y + dockBox.height)).toBe(474);
-    const chestBox = (await page
-      .getByRole('textbox', { name: 'chest', exact: true })
-      .boundingBox())!;
+    expect(Math.round(dockBox.y + dockBox.height)).toBe(844);
+    const chestBox = (await chest.boundingBox())!;
     expect(chestBox.y).toBeGreaterThanOrEqual(dockBox.y);
     expect(chestBox.y + chestBox.height).toBeLessThanOrEqual(dockBox.y + dockBox.height + 0.5);
     const stageBox = (await canvas.boundingBox())!;
     expect(Math.round(stageBox.width)).toBe(390);
-    expect(Math.abs(stageBox.height - (474 - 64))).toBeLessThanOrEqual(2);
+    expect(Math.abs(stageBox.y + stageBox.height - dockBox.y)).toBeLessThanOrEqual(2);
+    expect(stageBox.height).toBeGreaterThan(844 / 2);
     await expect(editPose).toBeHidden();
     await expect(cancel).toBeHidden();
     const next = page.getByRole('button', { name: 'next field', exact: true });
@@ -236,7 +236,7 @@ test.describe('phone layout (variant C)', () => {
       }),
     ).toBe(true);
 
-    // › to the end of torso, › into arms, ‹ back: focus never leaves the measurement fields.
+    // next to the end of torso, next into arms, ‹ back: focus never leaves the measurement fields.
     const torso = form.locator('[data-measurement-group="torso"]');
     const arms = form.locator('[data-measurement-group="arms"]');
     const torsoFields = await torso.locator('[data-model-measurement]').count();
@@ -246,16 +246,22 @@ test.describe('phone layout (variant C)', () => {
     await expect(arms).toBeVisible();
     await expect(torso).toBeHidden();
     await expect(arms.locator('[data-model-measurement]').first()).toBeFocused();
-    await expect(dock).toContainText(/arms · 1\/\d/iu);
-    await page.keyboard.type('615');
+    await expect(dock.locator('[data-mq-pad-tabs] [aria-current=true]')).toHaveText('arms');
+    for (const digit of ['6', '1', '5'])
+      await dock.getByRole('button', { name: digit, exact: true }).tap();
     await previous.tap();
     await expect(torso).toBeVisible();
     await expect(torso.locator('[data-model-measurement]').last()).toBeFocused();
     await expect(arms.locator('[data-model-measurement]').first()).toHaveValue('615');
 
-    // Keyboard down again: the bar goes, the save bar and the in-flow mannequin come back.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Any group and any card is one tap away.
+    await dock.getByRole('button', { name: 'legs', exact: true }).tap();
+    await expect(
+      form.locator('[data-measurement-group="legs"] [data-model-measurement]').first(),
+    ).toBeFocused();
+
+    // The pad goes, the save bar and the in-flow mannequin come back.
+    await dock.getByRole('button', { name: 'hide keypad', exact: true }).tap();
     await expect(dock).toHaveCount(0);
     await expect(cancel).toBeVisible();
     await expect(editPose).toBeVisible();
@@ -264,10 +270,10 @@ test.describe('phone layout (variant C)', () => {
 
   // Live beta 17.11, model 12 on a phone: › / ‹ sometimes did nothing and sometimes the typing
   // layout dropped away. Taps come back to back (each lands while the posed guide of the last step
-  // is still being built), off the 44 px buttons, on the bar's label, on the first field's ‹ and
+  // is still being built), on the keys' corners, on the typed card, on the first field's ‹ and
   // while the camera turns; the walk must visit every field once per tap, in order, and never
-  // leave the typing layout except when the keyboard is put down on purpose.
-  test('the keyboard bar walks every field there and back twice under fast, stray and early taps', async ({
+  // leave the typing layout except when the pad is put down on purpose.
+  test('the pad walks every field there and back twice under fast, stray and early taps', async ({
     page,
   }) => {
     test.setTimeout(900_000);
@@ -338,45 +344,36 @@ test.describe('phone layout (variant C)', () => {
     });
     const barLog = () => page.evaluate(() => (window as unknown as { __bar: BarLog }).__bar);
 
-    // Keyboard up, emulated: about 474 px stay visible above it.
-    await page.setViewportSize({ width: 390, height: 474 });
     await fields.first().tap();
     await expect(dock).toBeVisible();
-    await expect(dock).toHaveCSS('touch-action', 'manipulation');
+    await expect(dock).toHaveCSS('touch-action', 'none');
     // The posed model's own guide is drawn, so every step below builds a posed guide.
     await expect(canvas).toHaveAttribute('data-active-measurement-guide', names[0]!, {
       timeout: 180_000,
     });
     const expected = [names[0]!];
 
-    const dockBox = (await dock.boundingBox())!;
     const nextBox = (await page
       .getByRole('button', { name: 'next field', exact: true })
       .boundingBox())!;
     const previousBox = (await page
       .getByRole('button', { name: 'previous field', exact: true })
       .boundingBox())!;
-    const middleY = dockBox.y + dockBox.height / 2;
-    // Thumb spots per arrow: the button's middle, 4 px under the bar's top edge (above the 44 px
-    // button), the screen edge beside it, the bar's bottom corner on the inner side.
-    const nextSpots = [
-      { x: nextBox.x + nextBox.width / 2, y: middleY },
-      { x: nextBox.x + nextBox.width / 2, y: dockBox.y + 4 },
-      { x: dockBox.x + dockBox.width - 3, y: middleY },
-      { x: nextBox.x + 3, y: dockBox.y + dockBox.height - 4 },
+    // Thumb spots per key: its middle and just inside three of its corners.
+    const spotsOf = (box: { x: number; y: number; width: number; height: number }) => [
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+      { x: box.x + 3, y: box.y + 3 },
+      { x: box.x + box.width - 3, y: box.y + 3 },
+      { x: box.x + box.width - 3, y: box.y + box.height - 3 },
     ];
-    const previousSpots = [
-      { x: previousBox.x + previousBox.width / 2, y: middleY },
-      { x: previousBox.x + previousBox.width / 2, y: dockBox.y + 4 },
-      { x: dockBox.x + 3, y: middleY },
-      { x: previousBox.x + previousBox.width - 3, y: dockBox.y + dockBox.height - 4 },
-    ];
-    const labelSpot = { x: previousBox.x + previousBox.width + 40, y: middleY };
+    const nextSpots = spotsOf(nextBox);
+    const previousSpots = spotsOf(previousBox);
+    const cardSpot = spotsOf((await dock.locator('[aria-pressed=true]').boundingBox())!)[0]!;
 
-    // ‹ on the first field and a tap on the label: nothing moves, nothing closes.
+    // ‹ on the first field and a tap on the typed card: nothing moves, nothing closes.
     await page.touchscreen.tap(previousSpots[0]!.x, previousSpots[0]!.y);
-    await page.touchscreen.tap(labelSpot.x, labelSpot.y);
-    await page.touchscreen.tap(labelSpot.x, labelSpot.y);
+    await page.touchscreen.tap(cardSpot.x, cardSpot.y);
+    await page.touchscreen.tap(cardSpot.x, cardSpot.y);
     await expect(fields.first()).toBeFocused();
     await expect(dock).toBeVisible();
 
@@ -407,11 +404,9 @@ test.describe('phone layout (variant C)', () => {
     await walk(1);
     await walk(-1);
 
-    // Keyboard down on purpose and up again: the only leave the walk allows.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.setViewportSize({ width: 390, height: 844 });
+    // The pad put down on purpose and up again: the only leave the walk allows.
+    await dock.getByRole('button', { name: 'hide keypad', exact: true }).tap();
     await expect(dock).toHaveCount(0);
-    await page.setViewportSize({ width: 390, height: 474 });
     await fields.first().tap();
     expected.push(names[0]!);
     await expect(dock).toBeVisible();
@@ -430,8 +425,8 @@ test.describe('phone layout (variant C)', () => {
       })}`,
     );
     expect(log.focus, 'one field per tap, in order, none skipped or repeated').toEqual(expected);
-    expect(log.leaves, 'typing layout left only when the keyboard went down').toBe(1);
-    expect(log.dockRemovals, 'bar unmounted only when the keyboard went down').toBe(1);
+    expect(log.leaves, 'typing layout left only when the pad was put down').toBe(1);
+    expect(log.dockRemovals, 'pad unmounted only when it was put down').toBe(1);
     expect(log.clicksWhileTurning, 'taps landed while the camera turned').toBeGreaterThan(0);
     expect(pageErrors).toEqual([]);
   });

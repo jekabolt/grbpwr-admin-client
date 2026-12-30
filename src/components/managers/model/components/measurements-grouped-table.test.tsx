@@ -4,11 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { Form } from 'ui';
 import {
   firstMeasurementWithErrorV1,
+  measurementEntryIsOutV1,
   measurementGroupCountV1,
-  measurementDockGroupLabelV1,
   measurementGroupTabTargetV1,
   MeasurementsGroupedTable,
-  measurementStepV1,
 } from './measurements-fields';
 import { BODY_MEASUREMENT_GROUPS } from './measurements';
 import { modelDefaultData, type ModelFormData } from './schema';
@@ -120,56 +119,69 @@ describe('desktop measurement group switch', () => {
   });
 });
 
-describe('phone bar above the keyboard (variant C)', () => {
-  it('shows only while a field is typed: ‹ · group / label · ›', () => {
+describe('phone pad under the mannequin', () => {
+  const pad = (measurements: ModelFormData['measurements'], name: string) =>
+    renderToStaticMarkup(<Harness measurements={measurements} phoneTypingName={name} />).match(
+      /<div[^>]*data-testid="model-measurement-phone-dock"[\s\S]*$/,
+    )?.[0] ?? '';
+  const card = (html: string, name: string) =>
+    html.match(new RegExp(`<button[^>]*data-mq-pad-card="${name}"[\\s\\S]*?</button>`))?.[0] ?? '';
+  const all = BODY_MEASUREMENT_GROUPS.flatMap((_, index) => names(index));
+
+  it('shows only while a field is typed, and only the phone form gives up the system keyboard', () => {
     const closed = renderToStaticMarkup(<Harness measurements={{}} phoneTypingName={null} />);
     expect(closed).not.toContain('model-measurement-phone-dock');
+    expect(closed.match(/inputMode="none"/gi)).toHaveLength(all.length);
     const desktop = renderToStaticMarkup(<Harness measurements={{}} />);
     expect(desktop).not.toContain('model-measurement-phone-dock');
-
-    const open = renderToStaticMarkup(
-      <Harness measurements={{}} phoneTypingName='BODY_MEASUREMENT_NAME_CHEST' />,
-    );
-    const dock = open.match(/<div[^>]*data-testid="model-measurement-phone-dock"[\s\S]*$/)?.[0];
-    expect(dock).toBeDefined();
-    expect(dock).toContain('data-mq-phone-dock=""');
-    expect(dock).toContain(`torso · 1/${names(0).length}`);
-    expect(dock).toContain('>chest<');
-    expect(dock).toMatch(/aria-label="previous field"[^>]*>/);
-    // › is never disabled: the iPhone digit pad has no Return key.
-    expect(dock?.match(/<button[^>]*aria-label="next field"[^>]*>/)?.[0]).not.toMatch(
-      / disabled=""/,
-    );
-    // The first field of the form has nowhere to go back to. `aria-disabled`, not `disabled`: a
-    // press on a disabled button falls to the page and takes focus off the typed field.
-    const previous = dock?.match(/<button[^>]*aria-label="previous field"[^>]*>/)?.[0];
-    expect(previous).toMatch(/ aria-disabled="true"/);
-    expect(previous).not.toMatch(/ disabled=""/);
-    // Not on the first field: ‹ is live.
-    const second = renderToStaticMarkup(
-      <Harness measurements={{}} phoneTypingName={names(0)[1]!} />,
-    ).match(/<button[^>]*aria-label="previous field"[^>]*>/)?.[0];
-    expect(second).not.toMatch(/ aria-disabled="/);
+    expect(desktop).not.toMatch(/inputMode="none"/i);
   });
 
-  it('‹ / › walk every field and cross group boundaries both ways', () => {
-    const torso = names(0);
-    const arms = names(1);
-    expect(measurementStepV1(torso[0]!, 1)).toEqual({ groupIndex: 0, name: torso[1] });
-    expect(measurementStepV1(torso[torso.length - 1]!, 1)).toEqual({
-      groupIndex: 1,
-      name: arms[0],
-    });
-    expect(measurementStepV1(arms[0]!, -1)).toEqual({
-      groupIndex: 0,
-      name: torso[torso.length - 1],
-    });
-    expect(measurementStepV1(torso[0]!, -1)).toBeNull();
-    const lastIndex = BODY_MEASUREMENT_GROUPS.length - 1;
-    const last = names(lastIndex);
-    expect(measurementStepV1(last[last.length - 1]!, 1)).toBeNull();
-    expect(measurementStepV1('not-a-measurement', 1)).toBeNull();
-    expect(measurementDockGroupLabelV1(arms[0]!)).toBe(`arms · 1/${arms.length}`);
-    expect(measurementDockGroupLabelV1('not-a-measurement')).toBe('');
+  it('has a card for every measurement, a tab for every group and the typed one pressed', () => {
+    const html = pad({ BODY_MEASUREMENT_NAME_CHEST: 920 }, 'BODY_MEASUREMENT_NAME_WAIST');
+    expect(html.match(/data-mq-pad-card="/g)).toHaveLength(all.length);
+    for (const name of all) expect(card(html, name)).not.toBe('');
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(card(html, 'BODY_MEASUREMENT_NAME_WAIST')).toContain('aria-pressed="true"');
+    expect(card(html, 'BODY_MEASUREMENT_NAME_WAIST')).toMatch(/\d+–\d+/);
+    expect(card(html, 'BODY_MEASUREMENT_NAME_CHEST')).toContain('>920<');
+    expect(card(html, 'BODY_MEASUREMENT_NAME_KNEE')).toContain('>—<');
+    expect(html.match(/<button[^>]*aria-current="true"[^>]*>[\s\S]*?<\/button>/)?.[0]).toContain(
+      'torso',
+    );
+  });
+
+  it('‹ is off on the first measurement only, next turns into done on the last', () => {
+    const previous = (html: string) =>
+      html.match(/<button[^>]*aria-label="previous field"[^>]*>/)?.[0];
+    // `aria-disabled`, not `disabled`: a press on a disabled button falls to the page and takes
+    // focus off the typed field.
+    expect(previous(pad({}, all[0]!))).toMatch(/ aria-disabled="true"/);
+    expect(previous(pad({}, all[0]!))).not.toMatch(/ disabled=""/);
+    expect(previous(pad({}, all[1]!))).not.toMatch(/ aria-disabled="/);
+    expect(pad({}, all[0]!)).toContain('>next<');
+    expect(pad({}, all[all.length - 1]!)).toContain('>done<');
+  });
+
+  it('marks the card and its group when a value stands outside its range', () => {
+    const html = pad({ BODY_MEASUREMENT_NAME_CHEST: 94 }, 'BODY_MEASUREMENT_NAME_KNEE');
+    expect(card(html, 'BODY_MEASUREMENT_NAME_CHEST')).toContain('text-error');
+    expect(card(html, 'BODY_MEASUREMENT_NAME_KNEE')).not.toContain('text-error');
+    const inHand = pad({ BODY_MEASUREMENT_NAME_CHEST: 94 }, 'BODY_MEASUREMENT_NAME_CHEST');
+    expect(card(inHand, 'BODY_MEASUREMENT_NAME_CHEST')).toMatch(/! \d+–\d+|!\s*<!-- -->/);
+  });
+
+  it('a number still being typed is not an error, a finished one is', () => {
+    const range = [613, 1470] as const;
+    expect(measurementEntryIsOutV1('9', false, range, 'mm')).toBe(false);
+    expect(measurementEntryIsOutV1('94', false, range, 'mm')).toBe(false);
+    expect(measurementEntryIsOutV1('94', true, range, 'mm')).toBe(true);
+    expect(measurementEntryIsOutV1('600', false, range, 'mm')).toBe(true);
+    expect(measurementEntryIsOutV1('936', false, range, 'mm')).toBe(false);
+    expect(measurementEntryIsOutV1('1471', false, range, 'mm')).toBe(true);
+    expect(measurementEntryIsOutV1('', true, range, 'mm')).toBe(false);
+    expect(measurementEntryIsOutV1('9', false, range, 'in')).toBe(false);
+    expect(measurementEntryIsOutV1('20.', false, range, 'in')).toBe(true);
+    expect(measurementEntryIsOutV1('5', false, null, 'mm')).toBe(false);
   });
 });
