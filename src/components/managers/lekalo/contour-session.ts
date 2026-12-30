@@ -10,6 +10,7 @@ import type { ContourPlan, PairStep, Proposal } from './contour-review';
 import type { ShirtFixture } from './fixture';
 
 export type ContourOperation =
+  | {kind:'dart'; seed:string; dartId:string; at:import('./fixture').ShirtPoint; fraction:number; fixed:'before'|'after'}
   | import('./hand-geometry').ShapeEdit
   | { kind: 'split'; start: string; ratio: number; sewing: boolean; seed: string }
   | { kind: 'smooth'; start: string; sewing: boolean; seed: string }
@@ -186,6 +187,7 @@ const allowance = z.object({
 });
 const operation = z.discriminatedUnion('kind', [
   reshape,
+  z.object({kind:z.literal('dart'),seed:z.string().uuid(),dartId:key,at:point,fraction:z.number().gt(0).lte(1),fixed:z.enum(['before','after'])}),
   split,
   z.object({ kind: z.literal('smooth'), ...station }),
   z.object({ kind: z.literal('delete'), key }),

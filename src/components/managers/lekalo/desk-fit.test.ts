@@ -1,3 +1,5 @@
+import {checkDxf,inspectPattern} from './studio-check';
+import {cascade} from './studio-solve';
 import { readFile } from 'node:fs/promises';
 import { it, describe, beforeAll, expect } from 'vitest';
 import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
@@ -77,6 +79,22 @@ describe('Fitting on the shirt stitch line', () => {
     return state;
   }
   const start = () => beginDesk(raw, plan());
+  it('writes and reads all cut outlines after a real armhole move',async()=>{
+   const action=construct(start(),'BP_1','armhole',8,landmarks(raw,'BP_1','armhole')[0]);
+   const report=inspectPattern(action.next.plan,new Set(),{unit:'mm',limit:3});
+   expect(report.some(v=>v.level==='check'&&v.seam)).toBe(true);
+   const count=checkDxf(action.next.plan.candidate,{bytes:Uint8Array.from(await readFile(path)).buffer,fileName:'shirt.dxf'});
+   expect(count).toBe(raw.pieces.length);
+  },60000);
+  it('replays linked fixes together with the initiating edit',()=>{
+    const initial=start(),id='FP_L';
+    const action=construct(initial,id,'armhole',8,landmarks(raw,id,'armhole')[0]);
+    const skipped=new Set(raw.seams.filter(s=>s.name!=='Left side').map(s=>s.id));
+    const fixed=cascade(initial,action.next,id,skipped,{unit:'mm',limit:3});
+    expect(fixed.changes).toContain('Left side');
+    expect(fixed.next.past.length).toBe(1);
+    replay(fixed.next);
+  },60000);
   function replay(next: ReturnType<typeof start>) {
     const result = draftResult(next.plan);
     const saved = JSON.stringify({

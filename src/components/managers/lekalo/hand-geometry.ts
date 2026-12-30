@@ -375,3 +375,35 @@ export function holdLength(points: readonly Point[], original: Path, grip: numbe
   }
   throw new Error('Cannot keep this length. Reduce the bend or release length.');
 }
+
+export function handlePair(q:Knot,part:string,v:Point,mode:'linked'|'free'|'aligned'):Knot{
+ const out=q.tangent??{x:0,y:0},incoming=q.incoming??out;
+ if(mode==='linked')return {...q,tangent:v,incoming:undefined};
+ const other=part==='in'?out:incoming;
+ const mate=mode==='free'||Math.hypot(v.x,v.y)<1e-6?other:scale(direction(v),Math.hypot(other.x,other.y));
+ return {...q,tangent:part==='in'?mate:v,incoming:part==='in'?v:mate};
+}
+export function divisionSnap(s:number,total:number,unit:number,last?:string){
+ const picks=[['Midpoint',.5],['1/3',1/3],['2/3',2/3],['1/4',.25],['3/4',.75]] as const;
+ return picks.flatMap(([label,k])=>{
+ const d=k*total,held=last===label;
+ if((k!==.5&&total/unit<120)|| Math.abs(s-d)>unit*(held?14:7))return [];
+ return [{label,d,score:Math.abs(s-d)-(held?unit*6:0)}];
+ }).sort((a,b)=>a.score-b.score)[0];
+}
+export function continueStroke(arc:Path,knots:Knot[],smooth:boolean,join:boolean,border:Path){
+ const start=arc.pts[0]!,end=arc.pts.at(-1)!;
+ if(!join||!knots.length)return penPath([start,...knots,end],smooth);
+ const behind=pointAt(border,(project(border,start).s+border.total-.5)%border.total);
+ const ahead=pointAt(border,(project(border,end).s+.5)%border.total);
+ return penPath([{...start,tangent:scale(direction(minus(start,behind)),dist(start,knots[0]!)/3)},...knots,{...end,incoming:scale(direction(minus(ahead,end)),dist(knots.at(-1)!,end)/3)}],smooth);
+}
+export function guideExtensions(p:Point,lines:readonly Point[][]){
+ return lines.flatMap((points,i)=>{
+ const start=points[0],end=points.at(-1);
+ if(!start||!end||dist(start,end)<.01)return [];
+ const axis=direction(minus(end,start));
+ const at=plus(start,scale(axis,dot(minus(p,start),axis)));
+ return [{at,origin:start,key:'ruler'+i,label:'Guide extension'}];
+ })
+}

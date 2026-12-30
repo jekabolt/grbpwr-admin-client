@@ -1252,3 +1252,16 @@
     grid-area: var(--key);
   }
 }
+[data-hand-tools] > header {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+[data-layout-bar] > button,
+[data-hand-tools] > header button {
+  flex-shrink: 0;
+}
+@media (any-pointer: coarse) {
+ [data-contour-focus] [data-layout-bar] :is(button,select) {
+  min-height: 44px;
+ }
+}

@@ -363,6 +363,7 @@ details[open] > .draft-check > span:last-child svg {
 @media (any-pointer: coarse) {
   [data-pair-table] {
     --hit: 44px;
+    --menu-row: var(--hit);
   }
   [data-pair-table] button {
     min-height: var(--hit);

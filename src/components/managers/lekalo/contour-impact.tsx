@@ -16,7 +16,7 @@ function action(step: DeskCommand) {
       : 'Curves shaped together';
   if ('operation' in step)
     return {
-      reshape: 'Edge reshaped',
+      dart:'Dart transferred',reshape: 'Edge reshaped',
       split: 'Point added',
       smooth: 'Curve smoothed',
       delete: 'Point removed',

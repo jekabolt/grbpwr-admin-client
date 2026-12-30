@@ -161,6 +161,7 @@ type Draft = {
   grips?: { grip: CurveGrip; to: Point }[];
 };
 type Props = {
+  dxfSource?:import('./export-project').ShirtDxfSource;
   poms: readonly import('./points-of-measure').ShirtPom[];
   grades?: import('./hand-grades').GradeReader;
   projectName: string;
@@ -215,6 +216,7 @@ export function ShirtPieceHandles(props: Props) {
   if (!props.canvas) return null;
   return (
     <ContourDesk
+      dxfSource={props.dxfSource}
       grades={props.grades}
       poms={props.poms}
       first={props.displayed.pieceId}
@@ -2271,6 +2273,9 @@ function ContourEditor({
             <div className='border-b border-borderColor p-2 text-labelColor'>
               {pieces.find((p) => p.id === id)?.label ?? id} · {selection.ids.length} selected
             </div>
+            {scope?.fitting&&<Command disabled={dirty} onClick={()=>{open();scope.fitting?.('Construct')}}>Construct</Command>}
+            {scope?.fitting&&<Command disabled={dirty} onClick={()=>{open();scope.fitting?.('Check')}}>Check pattern</Command>}
+            {scope?.table && <Command disabled={dirty} onClick={()=>{open();scope.table?.()}}>Shared table</Command>}
             {scope?.fitting && (
               <Command
                 disabled={dirty}

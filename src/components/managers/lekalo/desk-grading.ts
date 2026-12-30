@@ -1,3 +1,7 @@
+import {rebuildTopology,gradedNotches} from './studio-grade';
+import {syncSymmetryEdits} from './symmetry';
+import {readConstructionMarks} from './shirt-construction-edits';
+import type {RangeChange} from './contour-storage';
 import { dist, pathOf } from 'lib/grade-map/geom';
 import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtPoint as Point } from './fixture';
 import {
@@ -44,6 +48,7 @@ export type GradeRow = {
 };
 export function displacement(s: Shape) {
   if (!s.after) return;
+  if(s.before.length!==s.after.length)return;
   let index = -1,
     value = 0;
   s.after.forEach((v, i) => {
@@ -192,22 +197,9 @@ export async function inspectGrade(
       throw Error(reason || 'No verified grade assembly. View only.');
     if (!review.changedIds.size) throw Error('Keep a contour change in the draft to transfer it.');
     if (row.shapes.length !== ids.length) throw Error('A changed piece has no matching grade.');
-    if (
-      !geometry ||
-      review.marked.size ||
-      state.past
-        .flatMap<import('./contour-session').DeskCommand>((v) => ('fitting' in v ? v.steps : [v]))
-        .some(
-          (step) =>
-            !('rules' in step) &&
-            ('proposal' in step
-              ? !!step.proposal.repair
-              : 'operation' in step
-                ? !(step.operation.kind === 'reshape' && step.operation.nativeBend)
-                : !('move' in step)),
-        )
-    )
-      throw Error('Transfer moves separately from notches, redraws and allowance edits.');
+    if(!geometry)throw Error('Missing pattern geometry.');
+    if(state.past.some(step=>'operation' in step&&step.operation.kind==='dart'))throw Error('Dart transfer needs a graded dart reference.');
+    if(embedded&&(review.marked.size||ids.some(id=>JSON.stringify(source.allowanceProfiles?.get(id))!==JSON.stringify(plan.candidate.allowanceProfiles?.get(id)))))throw Error('This size stores cut outlines only. Notches and allowances require a full size document.');
     // The tolerant reader can skip obsolete vertex references. Never overwrite those edits.
     if (grade?.before != null) {
       const raw: unknown = JSON.parse(grade.before);
@@ -221,37 +213,43 @@ export async function inspectGrade(
       )
         throw Error('This size has unresolved edits. Review it separately.');
     }
-    const edits = { ...doc?.edits };
-    const base = doc && applyWorkspacePattern(doc.raw, doc.geometry);
+    let edits = { ...doc?.edits };
+    let structure=doc?.geometry;
+    let base = doc && applyWorkspacePattern(doc.raw, doc.geometry);
+    const columns:NonNullable<RangeChange['columns']>=[];
+    const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
     for (const s of row.shapes) {
       const { id, sewing } = s;
-      const a = ringAt(source, id, sewing)!,
-        b = ringAt(plan.candidate, id, sewing)!;
-      if (
-        !matches(a, b) ||
-        !!ringAt(source, id, true) !== sewing ||
-        !!ringAt(plan.candidate, id, true) !== sewing ||
-        !!(target && ringAt(target, id, true)) !== sewing
-      )
-        throw Error(s.name + ' · stitch line or anchors differ.');
-      if (source.unverifiedStitchContours.has(id) || target?.unverifiedStitchContours.has(id))
-        throw Error(s.name + ' · verify stitch line first.');
-      if (
-        [geometry, doc?.geometry].some((g) =>
-          g?.symmetryLinks?.some((v) => v.a === id || v.b === id),
-        )
-      )
-        throw Error('Review linked symmetry in this size before transferring.');
-      if (!a.some((p, i) => dist(p.pointMm, b[i]!.pointMm) > 1e-6))
-        throw Error(s.name + ' · no transferable move.');
+      let a=ringAt(source,id,sewing)!;
+      const b=ringAt(plan.candidate,id,sewing)!;
+      if(!a||!b||!!ringAt(source,id,true)!==sewing||!!ringAt(plan.candidate,id,true)!==sewing||!!(target&&ringAt(target,id,true))!==sewing)throw Error(s.name+' · stitch line or anchors differ.');
+      if(source.unverifiedStitchContours.has(id)||target?.unverifiedStitchContours.has(id))throw Error(s.name+' · verify stitch line first.');
+      const links=(g?:WorkspacePatternGeometry)=>g?.symmetryLinks?.filter(v=>v.a===id||v.b===id)??[];
+      if(!same(links(geometry),links(doc?.geometry))||links(geometry).some(l=>!ids.includes(l.a)||!ids.includes(l.b)))throw Error('Keep both matching mirrored pieces in the transfer.');
+      if(target&&!matches(a,ringAt(target,id,sewing)!))throw Error(s.name+' · material anchors differ.');
+      const topology=!matches(a,b);
+      let working=target;
+      if(topology){
+        if(!doc||!structure||!target||!base||links(geometry).length)throw Error(s.name+' · unmatched construction. Check the grade separately.');
+        const removed=a.filter(v=>!b.some(u=>u.vertexId===v.vertexId));
+        const refs=JSON.stringify([doc.seams,doc.marks,doc.fasteners,doc.elastic,doc.poms,doc.darts,structure.contourRules]);
+        if(removed.some(v=>refs.includes(JSON.stringify(v.vertexId))))throw Error('A seam, lock or mark depends on a removed station.');
+        const update=rebuildTopology(state,doc.raw,structure,edits,id,sewing);
+        a=update.baseline;
+        structure=update.geometry;
+        base=applyWorkspacePattern(doc.raw,structure);
+        working=doc.rebuild(base,edits);
+        if(!matches(a,ringAt(working,id,sewing)!))throw Error(s.name+' · station mapping changed.');
+        row.notes.push(s.name+' · points '+s.before.length+' → '+a.length);
+      }
       if (
         embedded &&
         (!entries.find((p) => p?.id === id)?.grades?.[size] || source.allowanceProfiles?.has(id))
       )
         throw Error('No corresponding construction in this grade.');
-      const next = transfer(points(a), points(b), s.before, proportional, embedded);
-      if (doc && base && target) {
-        const other = ringAt(target, id, sewing)!;
+      const next = transfer(points(a), points(b), working?points(ringAt(working,id,sewing)!):s.before, proportional, embedded);
+      if (doc && base && working) {
+        const other = ringAt(working, id, sewing)!;
         if (!matches(a, other)) throw Error(s.name + ' · material anchors differ.');
         const original = base.pieces.find((v) => v.pieceId === id)!;
         const edit = edits[id] ?? { name: s.name, ...shirtPieceDimensions(original), moves: [] };
@@ -260,9 +258,14 @@ export async function inspectGrade(
             ? [{ vertexId: v.vertexId, dx: next[i]!.x - v.pointMm.x, dy: next[i]!.y - v.pointMm.y }]
             : [],
         );
-        if (!offsets.length) throw Error('No movement in this grade.');
-        edits[id] = appendContourMove(edit, materialMotion(target, id, contourMove(offsets)));
-        if (!isShirtPieceEdit(edits[id])) throw Error('This grade cannot store the change.');
+        if(offsets.length)edits[id]=appendContourMove(edit,materialMotion(working,id,contourMove(offsets)));
+        const profile=plan.candidate.allowanceProfiles?.get(id);
+        if(!same(profile,source.allowanceProfiles?.get(id))){
+          if(!same(source.allowanceProfiles?.get(id),working.allowanceProfiles?.get(id)))throw Error('Independent allowance in this size.');
+          edits[id]={...(edits[id]??edit),allowanceProfile:profile};
+          row.notes.push(s.name+' · allowance '+(profile?mm(profile.defaultMm):'restored'));
+        }
+        if (edits[id]&&!isShirtPieceEdit(edits[id])) throw Error('This grade cannot store the change.');
       }
       s.after = next;
       const prior = perimeter(points(a)) - perimeter(s.before),
@@ -271,7 +274,19 @@ export async function inspectGrade(
         row.warnings.push(s.name + ' · size order changed');
     }
     if (doc && target && base && grade?.check && grade.before !== undefined) {
-      const next = doc.rebuild(base, edits);
+      if(structure!==doc.geometry){
+        if(grade.geometryBefore===undefined||grade.geometryBefore!==null&&!same(JSON.parse(grade.geometryBefore),doc.geometry))throw Error('Unresolved grade geometry. Review separately.');
+        columns.push({index:2,before:grade.geometryBefore,after:JSON.stringify(structure)});
+      }
+      edits=syncSymmetryEdits(base,structure?.symmetryLinks??[],doc.edits,edits);
+      let next=doc.rebuild(base,edits);
+      if(review.marked.size){
+        if(grade.marksBefore===undefined||grade.marksBefore!==null&&!same(JSON.parse(grade.marksBefore),doc.marks))throw Error('Unresolved construction marks.');
+        const marks=gradedNotches(source.authoredPatternMarks??[],plan.candidate.authoredPatternMarks??[],next,readConstructionMarks(next,{original:doc.raw}));
+        columns.push({index:1,before:grade.marksBefore,after:JSON.stringify(marks)});
+        next=doc.rebuild(base,edits,marks);
+        row.notes.push('Notches mapped to matching edges');
+      }
       for (const s of row.shapes) {
         const ring = ringAt(next, s.id, s.sewing);
         if (
@@ -282,7 +297,7 @@ export async function inspectGrade(
           throw Error(s.name + ' · grade conflicts with existing edits.');
         assertPatternOutline(
           points(ringAt(next, s.id, false)!),
-          points(ringAt(target, s.id, false)!),
+          points(ringAt(structure===doc.geometry?target:base, s.id, false)!),
         );
       }
       for (const s of row.shapes) {
@@ -364,7 +379,7 @@ export async function inspectGrade(
       addMeasures(row, pins, target, next, doc.poms);
       row.change = {
         identity: shirtWorkspaceIdentity(target),
-        check: grade.check,
+        columns,check:()=>grade.check!(columns.map(c=>c.index)),
         before: grade.before,
         after: JSON.stringify(edits),
       };

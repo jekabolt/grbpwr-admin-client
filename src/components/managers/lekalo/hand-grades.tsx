@@ -13,7 +13,7 @@ export type GradeReader = (size: string) => Promise<{
   independent: boolean;
   document?: ReturnType<typeof import('./size-range').readShirtSizeState>;
   before?: string | null;
-  check?: () => void;
+  geometryBefore?:string|null;marksBefore?:string|null;check?: (columns?:number[]) => void;
 }>;
 function perimeter(f: ShirtFixture, id: string) {
   const p = f.pieces.find((v) => v.pieceId === id);
