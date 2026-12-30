@@ -51,6 +51,19 @@ export async function studio({ editor, center, useWebKit, width }) {
   await page.mouse.down();
   await page.mouse.move(p.x + 17, p.y - 10, { steps: 5 });
   await page.mouse.up();
+  const afterDrag = await first.getAttribute('transform');
+  assert.notEqual(afterDrag, before);
+  const inactive = panels.first();
+  const original = await inactive.getAttribute('transform');
+  const start = await center(inactive.locator(':scope > polygon'));
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 14, start.y + 5, { steps: 4 });
+  assert.notEqual(await inactive.getAttribute('transform'), original);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.equal(await inactive.getAttribute('transform'), original);
+  assert.equal(await first.getAttribute('transform'), afterDrag);
   await ctl(/^arrange pieces$/i);
   assert.notEqual(await first.getAttribute('transform'), before);
   const id = await panels.first().getAttribute('data-layout-piece');
@@ -59,6 +72,29 @@ export async function studio({ editor, center, useWebKit, width }) {
   await desk.getByLabel('Add piece to table').selectOption({ index: 1 });
   assert.ok((await panels.count()) >= 3);
   await snap('three');
+  const visible = async () => {
+    const rail = await page.locator('[data-desk-tools="outline"]').boundingBox();
+    const shapes = await panels
+      .locator(':scope > g:first-child > path:first-child')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    assert.ok(shapes.length >= 3 && rail);
+    for (const shape of shapes) {
+      assert.ok(
+        shape.right <= rail.x ||
+          shape.left >= rail.x + rail.width ||
+          shape.bottom <= rail.y ||
+          shape.top >= rail.y + rail.height,
+        'Fit all must keep every piece clear of the tool strip',
+      );
+    }
+    return shapes;
+  };
+  const fitted = await visible();
+  if (width > 740) {
+    await main(/^switch toolbar side$/i);
+    assert.deepEqual(await visible(), fitted, 'Flipping tools must keep the camera fixed');
+    await main(/^switch toolbar side$/i);
+  }
   await ctl(/^hide active piece from table$/i);
   assert.equal(await panels.count(), 2);
   assert.ok(await page.getByRole('button', { name: /apply all/i }).isDisabled());
@@ -102,7 +138,7 @@ export async function constructTest({ editor, width, useWebKit }) {
     assert.equal(await page.getByRole('dialog').count(), 0);
   };
   await main(/^selection options$/i);
-  await main(/^construct$/i);
+  await main(/^reshape piece$/i);
   await board.waitFor({ timeout: 5000 });
   const hit = async (x, y) => {
     const p = await board.locator('[data-desk-piece] path').first().boundingBox();

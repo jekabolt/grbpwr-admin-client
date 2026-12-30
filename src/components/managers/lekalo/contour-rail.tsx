@@ -25,7 +25,7 @@ export function useRail() {
   const [right, flip] = useState(false),
     [comb, show] = useState(false),
     [snapping, snap] = useState(true);
-  return { right, flip, comb, show, snapping, snap: (on:boolean)=>snap(on) };
+  return { right, flip, comb, show, snapping, snap: (on: boolean) => snap(on) };
 }
 export type RailState = ReturnType<typeof useRail>;
 export function ToolRail({
@@ -36,7 +36,7 @@ export function ToolRail({
   measure,
   measuring,
 }: {
-  settings: RailState;
+  settings: RailState & { snapping: boolean; snap: (on: boolean) => void };
   tool: EditTool;
   select: (tool: EditTool) => void;
   busy: boolean;

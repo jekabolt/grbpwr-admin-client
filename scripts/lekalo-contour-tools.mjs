@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function deskTools({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
-  const { page, tools, button, edge, outline, enter } = await editor(touch, false, {
+  const { page, settle, tools, button, edge, outline, enter } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -175,6 +175,21 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     assert.equal(parseFloat(await value()), start);
     await main(/^redo$/i);
     assert.equal(parseFloat(await value()), target);
+    // A touch-generated click on the revealed fold must not steal a width
+    // reading, but a fresh tap in exactly the same place should select it.
+    const fold = await page.locator('[data-desk-line]').evaluateAll((lines) => {
+      const [line] = lines.sort((a, b) => b.getTotalLength() - a.getTotalLength());
+      const point = line.getPointAtLength(line.getTotalLength() / 2);
+      const { x, y } = point.matrixTransform(line.getScreenCTM());
+      return { x, y };
+    });
+    await main(/^measure$/i);
+    await main(/^width at level$/i);
+    await tap(fold);
+    assert.match(await tools.locator('[data-live-measure]').innerText(), /width at level/i);
+    assert.equal(await page.locator('[data-internal-editor]').count(), 0);
+    await tap(fold);
+    await page.locator('[data-internal-editor]').waitFor({ timeout: 5000 });
     await page.close();
     return;
   }
@@ -259,7 +274,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     assert.match(await dim(), /2 spans/i);
     await snap('sum');
     const total = await value();
-    if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+    await settle();
     await page.reload({ waitUntil: 'commit' });
     await enter(true);
     await ctl(/^resume$/i);

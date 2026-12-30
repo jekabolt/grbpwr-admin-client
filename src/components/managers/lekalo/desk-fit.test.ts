@@ -96,6 +96,9 @@ describe('Fitting on the shirt stitch line', () => {
     const skipped = new Set(raw.seams.filter((s) => s.name !== 'Left side').map((s) => s.id));
     const fixed = cascade(initial, action.next, id, skipped, { unit: 'mm', limit: 3 });
     expect(fixed.changes).toContain('Left side');
+    expect(material(fixed.next.plan.candidate, id).ring).toEqual(
+      material(action.next.plan.candidate, id).ring,
+    );
     expect(fixed.next.past.length).toBe(1);
     replay(fixed.next);
   }, 60000);

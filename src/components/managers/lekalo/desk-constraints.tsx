@@ -49,9 +49,7 @@ export function Constraints({
     return (
       <Command
         label={title}
-        onClick={() =>
-          update([...rules, { id: uuidv4(), pieceId: id, spec, values, label }])
-        }
+        onClick={() => update([...rules, { id: uuidv4(), pieceId: id, spec, values, label }])}
       >
         Keep {label}
       </Command>

@@ -13,7 +13,9 @@ export type GradeReader = (size: string) => Promise<{
   independent: boolean;
   document?: ReturnType<typeof import('./size-range').readShirtSizeState>;
   before?: string | null;
-  geometryBefore?:string|null;marksBefore?:string|null;check?: (columns?:number[]) => void;
+  geometryBefore?: string | null;
+  marksBefore?: string | null;
+  check?: (columns?: number[]) => void;
 }>;
 function perimeter(f: ShirtFixture, id: string) {
   const p = f.pieces.find((v) => v.pieceId === id);
@@ -184,9 +186,7 @@ export function GradeChecks({
         <div className='text-labelColor'>{[...review.otherSizes].join(', ')} · before transfer</div>
       ) : (
         <>
-          <div className='py-1 text-labelColor'>
-            Saved sizes before transfer
-          </div>
+          <div className='py-1 text-labelColor'>Saved sizes before transfer</div>
           {rows.map((r) => (
             <details key={r.size} data-grade-row={r.size} className='border-t border-borderColor'>
               <summary className='cursor-pointer py-3'>

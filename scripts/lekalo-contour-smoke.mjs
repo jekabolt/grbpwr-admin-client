@@ -4,6 +4,7 @@ import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
 const server = await createServer({
+  ...(process.env.LEKALO_STUDIO_NIGHT ? { cacheDir: 'test-results/vite-studio-night' } : {}),
   server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   plugins: [
     {
@@ -81,6 +82,15 @@ try {
         : { viewport: { width: 1440, height: 900 } },
     );
     activePage = page;
+    if (useWebKit)
+      page.on('requestfailed', (request) => {
+        if (request.resourceType() === 'script')
+          console.error(
+            'Script request failed',
+            new URL(request.url()).pathname,
+            request.failure(),
+          );
+      });
     page.on('pageerror', (e) => {
       console.error(e.message);
       errors.push(e.message);
@@ -179,7 +189,19 @@ try {
       try {
         await page.waitForLoadState('networkidle', { timeout: 90000 });
         const limit = Date.now() + 30000;
-        while (Date.now() - last < 1800 && Date.now() < limit) await page.waitForTimeout(300);
+        // A one-shot torso worker can be CPU-bound while the network is idle.
+        // Its completion starts the limb worker and another graph of module imports.
+        // The display quality worker is persistent and must not block navigation.
+        const computing = () =>
+          page.workers().some((worker) => {
+            const path = new URL(worker.url(), url).pathname;
+            return path.includes('/cloth/body/') && !path.includes('display-quality');
+          });
+        while (Date.now() < limit) {
+          if (computing()) tick();
+          if (Date.now() - last >= 1800) break;
+          await page.waitForTimeout(300);
+        }
       } finally {
         page.off('worker', tick);
         page.off('requestfinished', tick);
@@ -793,7 +815,7 @@ try {
     assert.equal(await outline(), shape);
     await page.setViewportSize(touch ? { width: 1180, height: 820 } : { width: 1440, height: 900 });
     await press(/^Fit piece$/i);
-    await press(/^Select$/i);
+    await press(/^Selection options$/i);
     await press(/^Show all points$/i);
     const nav = page.locator('[data-contour-nav]');
     assert.ok((await nav.count()) > 300);
@@ -805,7 +827,7 @@ try {
       await page.keyboard.press('PageUp');
       assert.ok(await point.evaluate((n) => n === document.activeElement));
     }
-    await press(/^Select$/i);
+    await press(/^Selection options$/i);
     await press(/^Show all points$/i);
     if (!touch) {
       await page.keyboard.press('Escape');
@@ -1397,12 +1419,12 @@ try {
       });
   } else if (process.argv.includes('--construct')) {
     const { constructTest } = await import('./lekalo-contour-studio.mjs');
-    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440,390,1180])
-      await constructTest({editor,useWebKit,width});
+    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440, 390, 1180])
+      await constructTest({ editor, useWebKit, width });
   } else if (process.argv.includes('--studio')) {
     const { studio } = await import('./lekalo-contour-studio.mjs');
-    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440,390,1180])
-      await studio({editor,center,useWebKit,width});
+    for (const width of process.argv.includes('--desktop-only') ? [1440] : [1440, 390, 1180])
+      await studio({ editor, center, useWebKit, width });
   } else if (process.argv.includes('--hand-pair')) {
     const { together } = await import('./lekalo-contour-hand.mjs');
     for (const width of process.argv.includes('--desktop-only')

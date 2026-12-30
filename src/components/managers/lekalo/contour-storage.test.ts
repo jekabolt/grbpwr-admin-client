@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readDeskPreview } from './contour-session';
-import { reverseGrade,contourWriter, recoverContour, contourBackup } from './contour-storage';
+import { reverseGrade, contourWriter, recoverContour, contourBackup } from './contour-storage';
 
 function storage() {
   const data = new Map<string, string>();
@@ -116,19 +116,31 @@ it('only reads bounded thumbnail geometry, without trusting replay commands or r
   expect(readDeskPreview('{bad')).toBeUndefined();
   expect(readDeskPreview(null)).toBeUndefined();
 });
-it('protects draft darts, grade marks and topology on quota failure and stale undo',()=>{
- const store=storage(), write=contourWriter('M',store);
- const grade={identity:'L',before:null,after:'{}',columns:[{index:2 as const,before:null,after:'{}'},{index:1 as const,before:null,after:'[]'}],check:()=>{}};
- store.block('pattern-marks:1:L');
- expect(()=>write({},undefined,undefined,undefined,[grade],['dart'])).toThrow('restored');
- expect(store.data.size).toBe(0);
- store.block('');
- write({},undefined,undefined,undefined,[grade],['dart']);
- expect(store.getItem('lekalo:shirt-darts:1:M')).toBe('["dart"]');
- store.setItem('lekalo:shirt-workspace-pieces:1:L','{"other":true}');
- expect(()=>write({},undefined,undefined,undefined,[reverseGrade(grade)],[])).toThrow('changed');
- expect(store.getItem('lekalo:shirt-pattern-marks:1:L')).toBe('[]');
-})
+it('protects draft darts, grade marks and topology on quota failure and stale undo', () => {
+  const store = storage(),
+    write = contourWriter('M', store);
+  const grade = {
+    identity: 'L',
+    before: null,
+    after: '{}',
+    columns: [
+      { index: 2 as const, before: null, after: '{}' },
+      { index: 1 as const, before: null, after: '[]' },
+    ],
+    check: () => {},
+  };
+  store.block('pattern-marks:1:L');
+  expect(() => write({}, undefined, undefined, undefined, [grade], ['dart'])).toThrow('restored');
+  expect(store.data.size).toBe(0);
+  store.block('');
+  write({}, undefined, undefined, undefined, [grade], ['dart']);
+  expect(store.getItem('lekalo:shirt-darts:1:M')).toBe('["dart"]');
+  store.setItem('lekalo:shirt-workspace-pieces:1:L', '{"other":true}');
+  expect(() => write({}, undefined, undefined, undefined, [reverseGrade(grade)], [])).toThrow(
+    'changed',
+  );
+  expect(store.getItem('lekalo:shirt-pattern-marks:1:L')).toBe('[]');
+});
 
 it('restores a mixed transaction if the last write (darts) fails and reads pre-dart journals', () => {
   const store = storage();

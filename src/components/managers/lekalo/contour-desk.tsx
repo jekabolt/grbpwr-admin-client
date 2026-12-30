@@ -1,3 +1,4 @@
+import { checkChangedPieces } from './studio-check';
 import { CheckBoard } from './studio-check-view';
 import { StudioBoard } from './studio-board';
 import { useLayoutTable, LayoutBar, TableInk } from './desk-layout';
@@ -904,6 +905,7 @@ export function ContourDesk({
       setPanel('sizes');
     });
   }
+  const [cutWarnings, setCutWarnings] = useState<string[]>([]);
   function applyDesk(confirm = false, launch?: import('./contour-review').ConstructionRequest) {
     guard(() => {
       const next = withInput();
@@ -921,7 +923,10 @@ export function ContourDesk({
         next === state
           ? review
           : reviewContour(source, next.plan.candidate, first, skipped, tolerance);
+      const cuts = checkChangedPieces(source, next.plan.candidate, report.changedIds);
+      setCutWarnings(cuts);
       const risk =
+        cuts.length > 0 ||
         !!range?.rows.length ||
         report.seams.some((s) => !seamWithinTolerance(s, tolerance)) ||
         report.notices.some((n) => n.status === 'Not measured' || n.status === 'Removed');
@@ -961,7 +966,9 @@ export function ContourDesk({
         }}
         apply={() => {
           backup.check();
-          if (attention || range?.rows.length) {
+          const cuts = checkChangedPieces(source, state.plan.candidate, review.changedIds);
+          setCutWarnings(cuts);
+          if (attention || range?.rows.length || cuts.length) {
             setInternal(false);
             setPanel('warnings');
             return;
@@ -1376,6 +1383,9 @@ export function ContourDesk({
       {panel && !board && (
         <div
           data-desk-panel={panel}
+          data-drawing-summary={
+            panel === 'changes' && state.past.every((step) => 'internal' in step) ? '' : undefined
+          }
           ref={reviewRegion}
           tabIndex={-1}
           role='region'
@@ -1504,6 +1514,11 @@ export function ContourDesk({
                       </div>
                     ))}
                   </div>
+                )}
+                {!!cutWarnings.length && (
+                  <Command onClick={() => openFit('Check')}>
+                    {cutWarnings[0]} · Check pattern →
+                  </Command>
                 )}
                 {issues.length
                   ? issues.length +

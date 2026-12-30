@@ -2,7 +2,7 @@ import { wsLocal } from 'lib/workspace/storage';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const keys = (identity: string) =>
-  ['pieces', 'pattern-marks', 'workspace-pieces', 'seams','darts'].map(
+  ['pieces', 'pattern-marks', 'workspace-pieces', 'seams', 'darts'].map(
     (part) => 'lekalo:shirt-' + part + ':1:' + identity,
   );
 const pending = (identity: string) => 'lekalo:contour-pending:1:' + identity;
@@ -11,16 +11,25 @@ export type RangeChange = {
   identity: string;
   before: string | null;
   after: string | null;
-  columns?:{index:1|2;before:string|null;after:string|null}[];
+  columns?: { index: 1 | 2; before: string | null; after: string | null }[];
   check: () => void;
 };
-export function reverseGrade(g:RangeChange):RangeChange{
- return {...g,before:g.after,after:g.before,columns:g.columns?.map(c=>({...c,before:c.after,after:c.before}))};
+export function reverseGrade(g: RangeChange): RangeChange {
+  return {
+    ...g,
+    before: g.after,
+    after: g.before,
+    columns: g.columns?.map((c) => ({ ...c, before: c.after, after: c.before })),
+  };
 }
-function valuesForGrade(g:RangeChange){
- const cols=[{index:0,before:g.before,after:g.after},...(g.columns??[])];
- if(new Set(cols.map(c=>c.index)).size!==cols.length||cols.some(c=>![0,1,2].includes(c.index)))throw Error('Invalid grade columns.');
- return cols.map(c=>({...c,key:keys(g.identity)[c.index]!}));
+function valuesForGrade(g: RangeChange) {
+  const cols = [{ index: 0, before: g.before, after: g.after }, ...(g.columns ?? [])];
+  if (
+    new Set(cols.map((c) => c.index)).size !== cols.length ||
+    cols.some((c) => ![0, 1, 2].includes(c.index))
+  )
+    throw Error('Invalid grade columns.');
+  return cols.map((c) => ({ ...c, key: keys(g.identity)[c.index]! }));
 }
 const rangePending = (family: string) => 'lekalo:contour-range-pending:1:' + family;
 function put(store: Store, key: string, value: string | null) {
@@ -38,13 +47,13 @@ export function recoverRange(family: string, store: Store = wsLocal) {
   if (
     !data ||
     !Array.isArray(data.base) ||
-    ![4,5].includes(data.base.length) ||
+    ![4, 5].includes(data.base.length) ||
     !data.base.every(valid) ||
     !Array.isArray(data.grades) ||
     !data.grades.every(
       (row: unknown) =>
         Array.isArray(row) &&
-        (row.length===2||row.length===3&&[1,2].includes(row[2])) &&
+        (row.length === 2 || (row.length === 3 && [1, 2].includes(row[2]))) &&
         typeof row[0] === 'string' &&
         row[0].length &&
         row[0] !== family &&
@@ -52,8 +61,10 @@ export function recoverRange(family: string, store: Store = wsLocal) {
     )
   )
     throw Error('Cannot recover the size range. Invalid backup.');
-  for (const [id, value,index=0] of data.grades) put(store, keys(id)[index]!, value);
-  keys(family).slice(0,data.base.length).forEach((k, i) => put(store, k, data.base[i]));
+  for (const [id, value, index = 0] of data.grades) put(store, keys(id)[index]!, value);
+  keys(family)
+    .slice(0, data.base.length)
+    .forEach((k, i) => put(store, k, data.base[i]));
   store.removeItem(key);
 }
 // A journal contains values only. Never accept arbitrary storage keys from disk.
@@ -71,7 +82,7 @@ export function recoverContour(identity: string, store: Store = wsLocal) {
   const before: unknown = JSON.parse(raw);
   if (
     !Array.isArray(before) ||
-    ![2, 4,5].includes(before.length) ||
+    ![2, 4, 5].includes(before.length) ||
     !before.every((v) => v === null || typeof v === 'string')
   )
     throw new Error('Cannot recover the contour draft. The local backup is invalid.');
@@ -106,14 +117,14 @@ export function contourWriter(
   const sources = dependencies.map((key) => store.getItem(key));
   let initial = true;
   // The dart column used to be a dependency. Keep the v1 draft fingerprint.
-  const stamp = contourStamp([version.slice(0,4), sources]);
+  const stamp = contourStamp([version.slice(0, 4), sources]);
   function write(
     edits: unknown,
     marks?: unknown,
     geometry?: unknown,
     seams?: unknown,
     range: RangeChange[] = [],
-    darts?:unknown,
+    darts?: unknown,
   ) {
     const seen = new Set([identity]);
     for (const change of range) {
@@ -121,13 +132,13 @@ export function contourWriter(
       if (
         seen.has(change.identity) ||
         store.getItem(pending(change.identity)) !== null ||
-        valuesForGrade(change).some(c=>store.getItem(c.key)!==c.before)
+        valuesForGrade(change).some((c) => store.getItem(c.key) !== c.before)
       )
         throw Error('A selected size changed. Review sizes again.');
       seen.add(change.identity);
     }
     const before = read();
-    const values = [edits, marks, geometry, seams,darts];
+    const values = [edits, marks, geometry, seams, darts];
     if (
       (initial && dependencies.some((key, i) => store.getItem(key) !== sources[i])) ||
       store.getItem(journal) !== null ||
@@ -143,11 +154,18 @@ export function contourWriter(
       const backup = rangePending(identity);
       store.setItem(
         backup,
-        JSON.stringify({ base: before, grades: range.flatMap(g=>valuesForGrade(g).map(c=>c.index?[g.identity,c.before,c.index]:[g.identity,c.before])) }),
+        JSON.stringify({
+          base: before,
+          grades: range.flatMap((g) =>
+            valuesForGrade(g).map((c) =>
+              c.index ? [g.identity, c.before, c.index] : [g.identity, c.before],
+            ),
+          ),
+        }),
       );
       try {
         for (const { key, value } of changes) store.setItem(key, value);
-        for (const g of range)for(const c of valuesForGrade(g))put(store,c.key,c.after);
+        for (const g of range) for (const c of valuesForGrade(g)) put(store, c.key, c.after);
         store.removeItem(backup);
       } catch {
         try {
