@@ -147,7 +147,8 @@ try {
     const tools = page.locator('[data-contour-tools]');
     const button = (name) => tools.getByRole('button', { name });
     const enter = async (resume = false) => {
-      if (viewport.width <= 608 && !paired) {
+      // A new draft without a selected mannequin can also open in the 3D view.
+      if (viewport.width <= 608) {
         await page.getByRole('button', { name: 'View and size' }).tap({ timeout: 180000 });
         await page
           .getByRole('group', { name: 'Workspace view' })
