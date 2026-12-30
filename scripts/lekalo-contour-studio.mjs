@@ -7,7 +7,7 @@ export async function studio({editor,center,useWebKit,width}){
  const main=name=>press(button(name));
  const ctl=name=>press(desk.getByRole('button',{name}));
  const snap=async label=>{await page.waitForTimeout(170);await page.screenshot({path:'test-results/studio/'+(useWebKit?'wk':'cr')+width+'-'+label+'.png'});assert.equal(await page.getByRole('dialog').count(),0)};
- await main(/^select$/i);
+ await main(/^selection options$/i);
  await main(/^shared table$/i);
  const table=desk.locator('[data-shared-table]');
  await table.waitFor({timeout:6000});
@@ -50,9 +50,9 @@ export async function studio({editor,center,useWebKit,width}){
  await snap('three');
  await ctl(/^hide active piece from table$/i);
  assert.equal(await panels.count(),2);
- assert.ok(await desk.getByRole('button',{name:/apply all/i}).isDisabled());
+ assert.ok(await page.getByRole('button',{name:/apply all/i}).isDisabled());
  await ctl(/^exit shared table$/i);
- await main(/^select$/i);await main(/^check pattern$/i);
+ await main(/^selection options$/i);await main(/^check pattern$/i);
  const check=page.locator('[data-fit-board="Check"]');await check.waitFor({timeout:8000});
  await ctl(/^next finding$/i);await ctl(/^previous finding$/i);
  await ctl(/^check dxf readback$/i);
@@ -78,7 +78,7 @@ export async function constructTest({editor,width,useWebKit}){
  const ctl=name=>press(board.getByRole('button',{name}));
  const mode=board.getByLabel('Construction tool');
  const snap=async label=>{await page.waitForTimeout(140);await page.screenshot({path:'test-results/studio/'+(useWebKit?'wk':'cr')+width+'-'+label+'.png'});assert.equal(await page.getByRole('dialog').count(),0)};
- await main(/^select$/i);await main(/^construct$/i);
+ await main(/^selection options$/i);await main(/^construct$/i);
  await board.waitFor({timeout:5000});
  const hit=async(x,y)=>{
  const p=await board.locator('[data-desk-piece] path').first().boundingBox();

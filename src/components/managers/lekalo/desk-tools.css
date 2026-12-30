@@ -1,0 +1,309 @@
+[data-desk-tools] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  left: calc(env(safe-area-inset-left) + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  background: var(--color-bgColor);
+}
+[data-desk-tools][data-right] {
+  left: auto;
+  right: calc(env(safe-area-inset-right) + 8px);
+}
+[data-desk-tools] button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  text-transform: lowercase;
+}
+[data-desk-tools] button + button {
+  margin-top: -1px;
+}
+[data-pattern-navigation] button[aria-label='Switch toolbar side'] {
+  justify-content: center;
+}
+@media (any-pointer: coarse) {
+  [data-desk-tools] button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 740px), (max-height: 590px) {
+  [data-desk-tools] {
+    flex-direction: row;
+    transform: none;
+    inset: auto 0 calc(var(--contour-footer) + env(safe-area-inset-bottom)) 0;
+  }
+  [data-desk-tools][data-right] {
+    left: 0;
+    right: 0;
+  }
+  [data-desk-tools='lines'] {
+    position: static;
+    flex-shrink: 0;
+  }
+  [data-desk-tools] button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 2px;
+    justify-content: center;
+  }
+  [data-desk-tools] button + button {
+    margin: 0 0 0 -1px;
+  }
+  [data-pattern-navigation] button[aria-label='Switch toolbar side'] {
+    display: none;
+  }
+}
+@media (max-height: 460px) {
+  [data-desk-tools] button svg {
+    display: none;
+  }
+}
+
+@media (max-width: 740px), (max-height: 590px) {
+  /* Keep the same viewport throughout a drag, even when the tool strip hides.
+     Resizing the sheet resets the contacts used by two-finger zoom. */
+  [data-contour-focus]:has([data-contour-tools][data-tool-space]) {
+    --reserve-end: 44px;
+  }
+}
+
+@media (any-pointer: coarse), (max-width: 740px) {
+  [data-contour-focus] [data-desk-tools] button,
+  [data-contour-focus] [data-internal-editor] :is(button, input, select) {
+    min-height: 44px !important;
+  }
+}
+
+[data-contour-focus] [data-pattern-header] {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--contour-bar);
+  padding-inline: 10px;
+  border-bottom: 1px solid var(--color-borderColor);
+  background: var(--color-bgColor);
+  pointer-events: auto;
+}
+[data-pattern-header] [data-piece-picker] {
+  display: flex;
+  min-width: 0;
+  max-width: 18rem;
+  border-left: 1px solid var(--color-borderColor);
+  padding-left: 6px;
+}
+[data-pattern-header] [data-piece-picker] :is(button, select) {
+  max-width: 100%;
+  min-width: 0;
+  background-color: transparent;
+  border: 0;
+  text-transform: none;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+[data-pattern-header] [data-piece-picker] select {
+  width: 10rem;
+}
+[data-internal-editor]:not([data-studio]) {
+  pointer-events: none;
+  background: transparent;
+}
+[data-internal-editor][data-studio] {
+  background: var(--color-bgColor);
+}
+[data-internal-editor] :is(button, select, input, footer, aside, .internal-hand, [role='alert']) {
+  pointer-events: auto;
+}
+[data-internal-editor] .internal-grid {
+  background-image: none !important;
+}
+[data-contour-focus]:has([data-internal-editor]) [data-contour-desk='linked'] {
+  bottom: var(--drawing-bottom, var(--contour-footer));
+}
+[data-internal-editor] footer {
+  min-height: var(--contour-footer);
+}
+[data-internal-editor] .internal-commands {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+[data-internal-editor] .internal-commands > * {
+  flex-shrink: 0;
+}
+[data-internal-editor] .internal-commands > .internal-inline {
+  flex-shrink: 1;
+}
+[data-internal-editor][data-drawing-mode='idle'] footer {
+  display: flex;
+  align-items: center;
+}
+[data-internal-editor][data-drawing-mode='idle'] footer > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+[data-internal-editor][data-drawing-mode='idle'] footer > div:first-child > span:last-child {
+  display: none;
+}
+[data-internal-editor][data-drawing-mode='idle'] .internal-commands {
+  padding-bottom: 0;
+  max-width: 85%;
+}
+[data-pattern-navigation] {
+  position: absolute;
+  pointer-events: none;
+  inset: auto calc(8px + env(safe-area-inset-right))
+    calc(var(--contour-footer) + 8px + env(safe-area-inset-bottom))
+    calc(8px + env(safe-area-inset-left));
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  z-index: 2;
+}
+[data-pattern-navigation] > * {
+  pointer-events: auto;
+  border: 1px solid var(--color-borderColor);
+  background-color: var(--color-bgColor);
+}
+[data-internal-editor] .internal-grid [data-pattern-navigation] {
+  inset: auto 8px 8px;
+}
+[data-contour-focus] [data-desk-tools] button {
+  text-transform: none;
+  min-width: 0;
+}
+[data-contour-focus] [data-desk-tools] {
+  max-height: calc(100% - var(--contour-footer) - var(--contour-bar) - 6rem);
+  overflow: auto;
+}
+[data-contour-focus] [data-desk-tools] button {
+  flex-shrink: 0;
+}
+@media (any-pointer: coarse) {
+  [data-pattern-navigation] button,
+  [data-contour-focus] [data-pattern-header] button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 767px) {
+  [data-contour-focus] [data-pattern-header] {
+    gap: 0;
+    padding-inline: 4px;
+  }
+  [data-contour-focus] [data-pattern-header] button {
+    padding-inline: 5px;
+    max-width: fit-content;
+  }
+  [data-contour-focus] [data-pattern-header] button:last-child {
+    width: auto;
+  }
+  [data-contour-focus] [data-pattern-header] [data-piece-picker] {
+    padding: 0;
+    flex: 1;
+  }
+  [data-pattern-header] [data-piece-picker] select {
+    width: 100%;
+    padding-inline: 5px 16px;
+  }
+  [data-internal-editor][data-drawing-mode='idle'] footer {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+  }
+  [data-internal-editor][data-drawing-mode='idle'] footer > div:first-child {
+    flex: none;
+  }
+  [data-internal-editor][data-drawing-mode='idle'] .internal-commands {
+    max-width: 100%;
+  }
+}
+@media (max-width: 740px), (max-height: 590px) {
+  [data-contour-focus] [data-desk-tools] {
+    max-height: none;
+    overflow: visible;
+  }
+  [data-contour-focus] [data-desk-tools] button {
+    min-width: 0;
+    flex: 1;
+  }
+  [data-contour-focus] [data-pattern-navigation] {
+    bottom: calc(var(--contour-footer) + 52px + env(safe-area-inset-bottom));
+  }
+  [data-pattern-navigation] button {
+    min-height: 44px;
+    min-width: 40px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 550px) {
+  [data-desk-tools] button span {
+    display: none;
+  }
+  [data-desk-tools] button svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+  }
+  [data-contour-focus] [data-desk-tools] button {
+    padding: 0;
+  }
+}
+@media (max-height: 460px) {
+  [data-pattern-navigation] button {
+    min-height: 32px;
+  }
+}
+@media (max-width: 740px), (max-height: 590px) {
+  [data-contour-focus] [data-desk-panes]:not([data-aligned]) {
+    padding-bottom: 32px;
+  }
+  [data-contour-focus] [data-pattern-navigation] > div {
+    background: var(--color-bgColor);
+  }
+  [data-contour-focus] [data-pattern-navigation] button {
+    min-width: 44px;
+  }
+  [data-contour-focus] [data-pattern-navigation] {
+    gap: 4px;
+  }
+}
+
+[data-internal-editor] .internal-commands button {
+  text-transform: none;
+}
+[data-internal-editor]:is([data-drawing-mode='parallel'], [data-drawing-mode='draw']) footer {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+[data-contour-focus] [data-pattern-header] [data-piece-picker] button {
+  justify-content: space-between;
+  width: 10rem;
+}
+[data-contour-focus] [data-pattern-header] [data-piece-picker] button span {
+  max-width: none;
+}
+
+[data-contour-tools]:has(> [data-pick-measure]) > footer {
+  display: none;
+}
+[data-contour-tools] > [data-ruler-ui][data-pick-measure] {
+  inset: auto 0 0;
+  min-height: calc(var(--contour-footer) + env(safe-area-inset-bottom));
+  padding: 0 var(--inset-right) env(safe-area-inset-bottom) var(--inset-left);
+  justify-content: space-between;
+  max-width: none;
+  border-width: 1px 0 0;
+  font-variant-numeric: tabular-nums;
+}

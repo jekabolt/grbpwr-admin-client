@@ -1,3 +1,4 @@
+import { markPath } from './pattern-marks';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { chestPomId } from './chest-adjustment';
 import { Command } from './contour-controls';
@@ -9,6 +10,12 @@ import type { ShirtFixture } from './fixture';
 
 function action(step: DeskCommand) {
   if ('fitting' in step) return step.fitting;
+  if ('internal' in step) {
+    const patch = step.internal;
+    if (patch.darts) return 'Dart changed';
+    if (patch.remove.length && !patch.put.length) return 'Drawing removed';
+    return '';
+  }
   if ('rules' in step) return 'Constraints changed';
   if ('pair' in step)
     return step.pair[0].operation.kind === 'notch'
@@ -35,6 +42,7 @@ export function DraftImpact({
   ids,
   name,
   onPiece,
+  onDrawing,
   highlight,
   seamCount,
   children,
@@ -45,6 +53,7 @@ export function DraftImpact({
   ids: string[];
   name: (id: string) => string;
   onPiece: (id: string) => void;
+  onDrawing: (id: string, key: string) => void;
   highlight: (value?: Consequence['measurement']) => void;
   seamCount: number;
   children: ReactNode;
@@ -62,8 +71,8 @@ export function DraftImpact({
     ['Measures', measures.length],
     ['Edits', ids.length],
   ] as const;
-  const current =
-    tabs.find(([key, count]) => key === tab && count)?.[0] ?? tabs.find(([, count]) => count)?.[0];
+  const visibleTabs = tabs.filter(([, count]) => count > 0);
+  const current = visibleTabs.find(([key]) => key === tab)?.[0] ?? visibleTabs[0]?.[0];
   const measure = measures.find((m) => m.id === selected) ?? measures[0];
   useLayoutEffect(() => {
     highlight(current === 'Measures' ? measure : undefined);
@@ -96,20 +105,19 @@ export function DraftImpact({
     );
   return (
     <>
-      <div
-        ref={tabsRef}
-        data-impact-tabs=''
-        className='grid grid-flow-col auto-cols-fr border-y border-borderColor'
-      >
-        {tabs.map(
-          ([key, count]) =>
-            count > 0 && (
-              <Command key={key} pressed={key === current} onClick={() => setTab(key)}>
-                {key === 'Edits' ? 'By piece' : key + ' ' + count}
-              </Command>
-            ),
-        )}
-      </div>
+      {visibleTabs.length > 1 && (
+        <div
+          ref={tabsRef}
+          data-impact-tabs=''
+          className='grid grid-flow-col auto-cols-fr border-y border-borderColor'
+        >
+          {visibleTabs.map(([key, count]) => (
+            <Command key={key} pressed={key === current} onClick={() => setTab(key)}>
+              {key === 'Edits' ? 'By piece' : key + ' ' + count}
+            </Command>
+          ))}
+        </div>
+      )}
       {current === 'Seams' && (
         <>
           <div data-impact-paper=''>{ids.map((id) => piece(id))}</div>

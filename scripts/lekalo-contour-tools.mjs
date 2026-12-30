@@ -73,13 +73,14 @@ export async function deskTools({ editor, center, useWebKit, width }) {
       await page.mouse.up();
     }
   };
-  const ctl = (name) => press(screen.getByRole('button', { name }));
+  const ctl = (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const value = () => tools.locator('[data-measure-value]').innerText({ timeout: 4000 });
   if (process.argv.includes('--aligned-hand')) {
-    await main(/^live measurements$/i);
+    await main(/^measure$/i);
     await main(/^half chest/i);
     const chest = await value();
-    await main(/^select$/i);
+    await main(/^selection options$/i);
     await main(/^linked seams$/i);
     await main(/^left side/i);
     await ctl(/^align seam$/i);
@@ -119,8 +120,8 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     await ctl(/^apply all$/i);
     if (await screen.locator('[data-desk-panel=warnings]').isVisible())
       await ctl(/^apply anyway$/i);
-    await screen.waitFor({ state: 'hidden', timeout: 12000 });
-    await main(/^live measurements$/i);
+    await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 12000 });
+    await main(/^measure$/i);
     await main(/^half chest/i);
     assert.ok(after.includes(await value()));
     await main(/^undo$/i);
@@ -135,7 +136,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     const right = page.locator('[data-contour-point="BP_1:sewing:0"]');
     const x = await center(left),
       y = await center(right);
-    await main(/^live measurements$/i);
+    await main(/^measure$/i);
     await main(/^horizontal$/i);
     if (cdp) {
       await send('touchStart', x);
@@ -165,7 +166,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     await page.waitForTimeout(300);
     await main(/^pinned measurement$/i);
     await main(/^unpin$/i);
-    await main(/^live measurements$/i);
+    await main(/^measure$/i);
     await main(/^horizontal$/i);
     await tap(await center(left));
     await tap(await center(right));
@@ -182,13 +183,13 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     const x = await center(page.locator('[data-contour-point="BP_1:sewing:425"]'));
     const y = await center(page.locator('[data-contour-point="BP_1:sewing:0"]'));
     console.log('anchors', width, x, y);
-    await main(/^live measurements$/i);
+    await main(/^measure$/i);
     await main(/^distance$/i);
     await tap(x);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-ruler-pick]').count(), 0);
     for (const mode of ['Distance', 'Along edge', 'Depth', 'Width at level']) {
-      await main(/^live measurements$/i);
+      await main(/^measure$/i);
       await main(new RegExp('^' + mode + '$', 'i'));
       if (mode === 'Width at level') await tap({ x: (x.x + y.x) / 2, y: (x.y + y.y) / 2 - 60 });
       else {
@@ -207,7 +208,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     await main(/^half chest/i);
     const chest = await value();
     await snap('chest');
-    await main(/^select$/i);
+    await main(/^selection options$/i);
     await main(/^linked seams$/i);
     await main(/^left side/i);
     const active = screen.locator('[data-desk-piece][data-active]');
@@ -264,7 +265,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     await ctl(/^resume$/i);
     assert.equal(await value(), total);
     await snap('resumed');
-    await main(/^select$/i);
+    await main(/^selection options$/i);
     await main(/^linked seams$/i);
     await main(/^left armhole 3/i);
     await ctl(/^edit left sleeve$/i);
@@ -287,7 +288,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     return;
   }
   await tap(await center(edge));
-  await main(/^live measurements$/i);
+  await main(/^measure$/i);
   await snap('menu');
   await main(/^pin selected edge$/i);
   const orig = await value();
@@ -316,7 +317,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
   await main(/^undo$/i);
   await main(/^pinned measurement$/i);
   await main(/^unpin$/i);
-  await main(/^select$/i);
+  await main(/^selection options$/i);
   await main(/^linked seams$/i);
   await main(/^left side/i);
   await screen.waitFor();
@@ -352,6 +353,11 @@ export async function deskTools({ editor, center, useWebKit, width }) {
   await peer.waitFor({ timeout: 3000 });
   await snap('other');
   assert.equal(await peer.getAttribute('data-aligned-peer'), 'BP_1');
-  assert.ok(await screen.getByRole('button', { name: /apply all/i }).isDisabled());
+  assert.ok(
+    await page
+      .locator('[data-pattern-header]')
+      .getByRole('button', { name: /apply all/i })
+      .isDisabled(),
+  );
   await page.close();
 }

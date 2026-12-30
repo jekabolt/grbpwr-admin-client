@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { chestPomId } from './chest-adjustment';
 import { Input } from 'ui';
+import { snapAt, type SnapScene } from './internal-snap';
 import { dist } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import type { ShirtPom } from './points-of-measure';
@@ -136,6 +137,8 @@ export function MeasureInk({
 }
 
 type Params = {
+  scene?: SnapScene;
+  snapping?: boolean;
   id: string;
   sewing: boolean;
   vertices: readonly Station[];
@@ -153,6 +156,8 @@ type Params = {
 };
 type Pick = { mode: MeasurePart['mode']; add: boolean; first?: MeasureAnchor };
 export function useDeskRuler({
+  scene,
+  snapping,
   id,
   sewing,
   vertices,
@@ -178,7 +183,8 @@ export function useDeskRuler({
     [goal, input] = useState('');
   const contact = useRef<{ id: number } | undefined>(undefined);
   const [hover, show] = useState<Point>();
-  const active = !!(menu || pick);
+  const [gap, setGap] = useState<Point[]>();
+  const active = !!(menu || pick || gap);
   const base = useMemo(() => pin && readWatch(source, pin, poms), [pin, source, poms]);
   const actual =
     pin &&
@@ -194,6 +200,7 @@ export function useDeskRuler({
     (pin?.pom || !moving || pin?.parts.some((p) => p.pieceId === id && p.sewing !== sewing));
   const exit = () => {
     open(false);
+    setGap(undefined);
     start(undefined);
     fail('');
     contact.current = undefined;
@@ -250,6 +257,10 @@ export function useDeskRuler({
     else keep({ id: uuidv4(), parts: [part] });
   }
   function take(p: Point) {
+    if (gap) {
+      setGap(gap.length === 2 ? [p] : [...gap, p]);
+      return;
+    }
     if (!pick) return;
     fail('');
     if (pick.mode === 'width') {
@@ -275,12 +286,23 @@ export function useDeskRuler({
     }
     add(part, pick.add);
   }
-  const first = pick?.first && anchorPoint(vertices, pick.first);
+  const first = gap?.[0] ?? (pick?.first && anchorPoint(vertices, pick.first));
+  const end = gap?.[1] ?? hover;
   function local(e: PointerEvent<SVGRectElement>) {
     const m = e.currentTarget.getScreenCTM();
     if (!m) return;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-    return { x: p.x, y: -p.y };
+    const q = { x: p.x, y: -p.y };
+    if (gap && snapping && scene && !e.altKey)
+      return (
+        snapAt(
+          scene,
+          q,
+          (e.pointerType === 'touch' ? 12 : 6) * unit,
+          gap.length === 1 ? first : undefined,
+        )?.at ?? q
+      );
+    return q;
   }
   const selectMode = (mode: Pick['mode'], add = false) => {
     fail('');
@@ -475,6 +497,16 @@ export function useDeskRuler({
           </Command>
         )}
         <div className='flex flex-wrap gap-1 border-b border-borderColor py-1'>
+          {scene && (
+            <Command
+              onClick={() => {
+                open(false);
+                setGap([]);
+              }}
+            >
+              Between lines
+            </Command>
+          )}
           {Object.entries(titles).map(([k, title]) => (
             <Command key={k} onClick={() => selectMode(k as Pick['mode'])}>
               {title}
@@ -505,6 +537,21 @@ export function useDeskRuler({
             </span>
           </Command>
         ))}
+      </div>
+    ) : gap ? (
+      <div data-ruler-ui={top} data-pick-measure='' className='flex items-center gap-1 px-2'>
+        <span data-gap-reading=''>
+          {first && end
+            ? mm(dist(first, end)) +
+              ' · ΔX ' +
+              signed(end.x - first.x) +
+              ' · ΔY ' +
+              signed(end.y - first.y)
+            : first
+              ? 'Tap the second point'
+              : 'Tap the first point'}
+        </span>
+        <Command onClick={exit}>{gap.length === 2 ? 'Done' : 'Cancel'}</Command>
       </div>
     ) : pick ? (
       <div data-ruler-ui={top} data-pick-measure='' className='flex items-center gap-1 px-2'>
@@ -548,9 +595,9 @@ export function useDeskRuler({
     <MeasureInk reading={scope.inspection} id={id} unit={unit} />
   ) : scope.hide || hidden ? null : (
     <>
-      {!pick && <MeasureInk reading={pending ? undefined : actual} id={id} unit={unit} />}
-      {pick && (
-        <g data-ruler-pick={pick.mode}>
+      {!pick && !gap && <MeasureInk reading={pending ? undefined : actual} id={id} unit={unit} />}
+      {(pick || gap) && (
+        <g data-ruler-pick={pick?.mode ?? 'gap'}>
           <polygon
             points={coords(vertices.map((v) => v.pointMm))}
             stroke={ink}
@@ -561,22 +608,36 @@ export function useDeskRuler({
           {sketch && (
             <MeasureInk reading={{ segments: [sketch], mm: sketch.mm }} id={id} unit={unit} />
           )}
-          {first && hover && (
+          {first && end && (
             <line
               x1={first.x}
               y1={-first.y}
-              x2={hover.x}
-              y2={-hover.y}
+              x2={end.x}
+              y2={-end.y}
               stroke={ink}
               strokeWidth={unit}
               strokeDasharray={unit * 3}
             />
           )}
           {first && <circle cx={first.x} cy={-first.y} r={6 * unit} fill={ink} />}
-          {hover && (
+          {gap && first && end && (
+            <text
+              x={(first.x + end.x) / 2}
+              y={-(first.y + end.y) / 2 - unit * 12}
+              textAnchor='middle'
+              fill={ink}
+              stroke={paper}
+              strokeWidth={4 * unit}
+              paintOrder='stroke'
+              fontSize={12 * unit}
+            >
+              {mm(dist(first, end))}
+            </text>
+          )}
+          {end && (
             <circle
-              cx={hover.x}
-              cy={-hover.y}
+              cx={end.x}
+              cy={-end.y}
               r={4 * unit}
               fill={paper}
               stroke={ink}
@@ -601,7 +662,11 @@ export function useDeskRuler({
             }}
             onPointerMove={(e) => {
               e.stopPropagation();
-              if (contact.current?.id === e.pointerId) show(local(e));
+              if (
+                contact.current?.id === e.pointerId ||
+                (gap && gap.length < 2 && e.pointerType === 'mouse')
+              )
+                show(local(e));
             }}
             onPointerUp={(e) => {
               e.stopPropagation();
@@ -658,5 +723,5 @@ export function useDeskRuler({
     }
     return delta;
   }
-  return { button, bar, inkLayer, exit, active, display, magnet };
+  return { button, bar, inkLayer, exit, active, picking: !!(pick || gap), display, magnet };
 }

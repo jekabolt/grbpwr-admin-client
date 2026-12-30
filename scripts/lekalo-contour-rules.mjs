@@ -8,7 +8,8 @@ export async function rules({ editor, center, width, useWebKit }) {
   const screen = page.locator('[data-contour-desk]');
   const press = async (el) => (touch ? el.tap({ timeout: 8000 }) : el.click({ timeout: 8000 }));
   const main = (name) => press(button(name));
-  const ctl = (name) => press(screen.getByRole('button', { name }));
+  const ctl = (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const snap = (label) =>
     page.screenshot({
       path:
@@ -25,7 +26,7 @@ export async function rules({ editor, center, width, useWebKit }) {
     return touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y);
   };
   const controls = async () => {
-    await main(/^select$/i);
+    await main(/^selection options$/i);
     await main(/^constraints/i);
   };
   const field = tools.locator('footer input').first();
@@ -136,7 +137,7 @@ export async function rules({ editor, center, width, useWebKit }) {
   assert.deepEqual(await saved(), original);
   await ctl(/^apply 2 sizes$/i);
   await ctl(/^confirm sizes$/i);
-  await screen.waitFor({ state: 'hidden', timeout: 8000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
   const changed = await saved();
   assert.notDeepEqual(changed.pieces[1].grades.L, original.pieces[1].grades.L);
   assert.deepEqual(changed.pieces[1].grades.XL, original.pieces[1].grades.XL);
@@ -159,7 +160,8 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   const screen = page.locator('[data-contour-desk]');
   const press = async (el) => (touch ? el.tap({ timeout: 15000 }) : el.click({ timeout: 15000 }));
   const main = (name) => press(button(name));
-  const ctl = (name) => press(screen.getByRole('button', { name }));
+  const ctl = (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const snap = (label) =>
     page.screenshot({
       path:
@@ -238,7 +240,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   }
   await ctl(/^apply 3 sizes$/i);
   await ctl(/^confirm sizes$/i);
-  await screen.waitFor({ state: 'hidden', timeout: 8000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
   const saved = await moved();
   assert.equal(saved.length, 3);
   assert.ok(saved.includes('S') && saved.includes('L'));
@@ -259,7 +261,8 @@ export async function locks({ editor, center, width, useWebKit }) {
   const screen = page.locator('[data-contour-desk]');
   const press = async (el) => (touch ? el.tap({ timeout: 10000 }) : el.click({ timeout: 10000 }));
   const main = (name) => press(button(name));
-  const ctl = (name) => press(screen.getByRole('button', { name }));
+  const ctl = (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const snap = (label) =>
     page.screenshot({
       path:
@@ -277,7 +280,7 @@ export async function locks({ editor, center, width, useWebKit }) {
     else await page.mouse.click(p.x, p.y);
   };
   const controls = async () => {
-    await main(/^select$/i);
+    await main(/^selection options$/i);
     await main(/^constraints/i);
   };
   const count = () =>
@@ -292,7 +295,7 @@ export async function locks({ editor, center, width, useWebKit }) {
   await controls();
   await main(/^point fixed$/i);
   await ctl(/^apply all$/i);
-  await screen.waitFor({ state: 'hidden', timeout: 6000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 6000 });
   assert.equal(await count(), 1);
   await main(/^undo$/i);
   assert.equal(await count(), 0);
@@ -316,11 +319,11 @@ export async function locks({ editor, center, width, useWebKit }) {
   assert.equal(await outline(), before);
   await main(/^undo$/i);
   assert.equal(await page.locator('[data-rule-marker]').count(), 1);
-  await main(/^live measurements$/i);
+  await main(/^measure$/i);
   await main(/^half chest/i);
   await controls();
   await main(/^pinned measurement$/i);
-  await main(/^select$/i);
+  await main(/^selection options$/i);
   await main(/^linked seams$/i);
   await main(/^left side/i);
   await controls();
@@ -333,7 +336,7 @@ export async function locks({ editor, center, width, useWebKit }) {
   await ctl(/^close draft$/i);
   await ctl(/^apply all$/i);
   if (await screen.locator('[data-desk-panel=warnings]').isVisible()) await ctl(/^apply anyway$/i);
-  await screen.waitFor({ state: 'hidden', timeout: 8000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
   assert.equal(await count(), 3);
   await page.close();
   console.log('Persistent point, live measure, ease, alignment and release', width);

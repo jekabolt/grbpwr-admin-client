@@ -1,3 +1,5 @@
+import { recipeSchema } from './internal-recipe';
+import { pairSchema, syncStations } from './internal-pairs';
 import { v4 as uuidv4 } from 'uuid';
 import { skippedSeamIdsSchema } from './fitting-operations';
 import { allowancePressSchema, sectionEaseSchema } from './seam-pressing';
@@ -49,7 +51,12 @@ import { shirtDartsSchema, type ShirtDart } from './darts';
 import { draftSheetsSchema, type DraftSheet } from './draft-sheets';
 import type { ShirtPlacement } from './simulation';
 import type { ShirtPrintPlacement } from './print-placement';
-import { canLinkPatternMark, notchDistanceSchema, type PatternMark } from './pattern-marks';
+import {
+  patternReferences,
+  canLinkPatternMark,
+  notchDistanceSchema,
+  type PatternMark,
+} from './pattern-marks';
 import type { ShirtTablePlacement } from './table-layout-storage';
 import { shirtColorwaysSchema, type ShirtColorways } from './colorways';
 import {
@@ -419,6 +426,9 @@ const projectSchema = z.strictObject({
         guideline: z.boolean().optional(),
         beginsOnEdge: z.boolean().optional(),
         pointBindings: pointLineBindingsSchema.optional(),
+        internalSource: z.string().min(1).optional(),
+        stationPair: pairSchema.optional(),
+        internalRecipe: recipeSchema.optional(),
         offsetMm: z.number().min(0.5).max(130).optional(),
       }),
     )
@@ -497,14 +507,53 @@ export type ShirtProjectDocument = Omit<z.infer<typeof projectSchema>, 'mannequi
 
 /** Validate a decoded project.json, including references back to its native cut contours. */
 function assertProjectPointBindings(marks: readonly PatternMark[]) {
-  if (!marks.some(({ pointBindings }) => pointBindings?.length)) return;
+  syncStations([], marks);
+  for (const m of marks) {
+    const r = m.internalRecipe;
+    if (r?.kind === 'topstitch') {
+      const ref = r.reference;
+      if (
+        !m.stitchMm ||
+        m.mode !== 'line' ||
+        (ref.kind === 'mark' &&
+          !marks.some(
+            (o) =>
+              o.id === ref.markId &&
+              o.pieceId === m.pieceId &&
+              o.internalRecipe?.kind !== 'topstitch',
+          ))
+      )
+        throw Error('Missing topstitch reference.');
+    }
+  }
+  const overrides = new Set<string>();
+  for (const mark of marks) {
+    if (!mark.internalSource) continue;
+    const key = JSON.stringify([mark.pieceId, mark.internalSource]);
+    const drill = mark.mode === 'drill';
+    if (
+      overrides.has(key) ||
+      !canLinkPatternMark(mark) ||
+      mark.guideline ||
+      !mark.internalSource.startsWith(drill ? 'drill/' : 'internal/') ||
+      (drill
+        ? mark.points.length !== 1
+        : !['line', 'polygon', 'curve'].includes(mark.mode) ||
+          mark.points.length < (mark.mode === 'polygon' ? 3 : 2))
+    )
+      throw new Error('Invalid or duplicate internal line source.');
+    overrides.add(key);
+  }
+  if (!marks.some((m) => patternReferences(m).length)) return;
   const dependencies = new Map(marks.map(({ id }) => [id, 0]));
   const dependants = new Map<string, string[]>();
 
   for (const mark of marks) {
-    for (const { index, reference } of mark.pointBindings ?? []) {
+    for (const { index } of mark.pointBindings ?? []) {
       if (!canLinkPatternMark(mark) || index >= mark.points.length)
         throw new Error('A point binding refers to an unknown control point.');
+    }
+    for (const reference of patternReferences(mark)) {
       if (reference.kind !== 'mark' || !dependencies.has(reference.markId)) continue;
       const linked = dependants.get(reference.markId) ?? [];
       linked.push(mark.id);

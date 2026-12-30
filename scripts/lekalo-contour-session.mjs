@@ -8,7 +8,8 @@ export async function session({ editor, center, useWebKit, width }) {
   const screen = page.locator('[data-contour-desk]');
   const press = (el) => (touch ? el.tap({ timeout: 9000 }) : el.click({ timeout: 9000 }));
   const main = (name) => press(button(name));
-  const ctl = (name) => press(screen.getByRole('button', { name }));
+  const ctl = (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const snap = (label) =>
     page.screenshot({
       path:
@@ -196,7 +197,7 @@ export async function session({ editor, center, useWebKit, width }) {
   assert.deepEqual(await values(), initial);
   assert.ok(await saved());
   await submit();
-  await screen.waitFor({ state: 'hidden', timeout: 5000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 5000 });
   assert.equal(await saved(), null);
   const applied = await values();
   assert.notDeepEqual(applied, initial);
@@ -227,17 +228,17 @@ export async function session({ editor, center, useWebKit, width }) {
   await main(/^keep in draft$/i);
   const local = await saved();
   assert.ok(local.past.length);
-  await main(/^leave draft$/i);
+  await main(/^back to pattern$/i);
   await snap('leave');
   await ctl(/^keep & exit$/i);
-  await screen.waitFor({ state: 'hidden', timeout: 5000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 5000 });
   assert.deepEqual(await saved(), local);
   assert.deepEqual(await values(), applied);
   await settle();
   await page.reload({ waitUntil: 'commit' });
   await enter(true);
   await ctl(/^resume$/i);
-  await screen.locator('[data-session-bar]').waitFor();
+  await page.locator('[data-desk-session]').waitFor();
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find((k) => k.includes('shirt-workspace-pieces'));
     localStorage[key] += ' ';

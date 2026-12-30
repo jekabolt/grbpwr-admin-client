@@ -3,7 +3,8 @@ import type { ShirtPoint as Point } from './fixture';
 import type { Station } from './contour-geometry';
 import { edgeLengthSpan } from './edge-length';
 
-export type Knot = Point & { tangent?: Point; incoming?: Point };
+import { node, sampleNodes, type Knot, type PathNode } from './desk-path';
+export type { Knot } from './desk-path';
 export type Guide = { at: Point; label: string; key: string; origin?: Point };
 export const minus = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
 export const plus = (a: Point, b: Point) => ({ x: a.x + b.x, y: a.y + b.y });
@@ -76,7 +77,8 @@ export function midpointSnap(s: number, total: number, unit: number, held: boole
 
 export function throughKnots(knots: readonly Knot[], closed = false): Knot[] {
   return knots.map((p, i) => {
-    if (p.tangent || (!closed && (i === 0 || i === knots.length - 1))) return p;
+    if (p.tangent || p.incoming || p.outgoing || (!closed && (i === 0 || i === knots.length - 1)))
+      return p;
     const a = knots[(i + knots.length - 1) % knots.length]!,
       b = knots[(i + 1) % knots.length]!;
     return { ...p, tangent: scale(direction(minus(b, a)), Math.min(dist(a, p), dist(p, b)) / 3) };
@@ -84,29 +86,7 @@ export function throughKnots(knots: readonly Knot[], closed = false): Knot[] {
 }
 export function penPath(knots: readonly Knot[], smooth: boolean) {
   const nodes = smooth ? throughKnots(knots) : knots;
-  const out: Point[] = [nodes[0]!];
-  for (let i = 1; i < nodes.length; i++) {
-    const a = nodes[i - 1]!,
-      b = nodes[i]!;
-    const incoming = b.incoming ?? b.tangent;
-    if (a.tangent || incoming) {
-      const c = a.tangent ? plus(a, a.tangent) : a,
-        d = incoming ? minus(b, incoming) : b;
-      const count = Math.max(
-        8,
-        Math.min(96, Math.ceil((dist(a, c) + dist(c, d) + dist(d, b)) / 3)),
-      );
-      for (let j = 1; j < count; j++) {
-        const t = j / count;
-        const x = lerp(a, c, t),
-          y = lerp(c, d, t),
-          z = lerp(d, b, t);
-        out.push(lerp(lerp(x, y, t), lerp(y, z, t), t));
-      }
-    }
-    out.push({ x: b.x, y: b.y });
-  }
-  return out;
+  return sampleNodes(nodes.map(node));
 }
 
 // A cubic falloff pins both ends, including the derivative. The grabbed
@@ -205,6 +185,7 @@ export type ShapeEdit = {
   nativeBend?: boolean;
   // Calculated blends keep an explicit correspondence with the unmodified edge.
   sourceMm?: number[];
+  nodes?: PathNode[];
 };
 // Pull an authored cubic by translating its two controls with least
 // squared displacement. Its parameter samples, IDs and end anchors stay put.
@@ -392,11 +373,15 @@ export function divisionSnap(s:number,total:number,unit:number,last?:string){
  }).sort((a,b)=>a.score-b.score)[0];
 }
 export function continueStroke(arc:Path,knots:Knot[],smooth:boolean,join:boolean,border:Path){
+ return sampleNodes(continueNodes(arc,knots,smooth,join,border))
+}
+export function continueNodes(arc:Path,knots:Knot[],smooth:boolean,join:boolean,border:Path){
+ const convert=(nodes:Knot[])=>(smooth?throughKnots(nodes):nodes).map(node);
  const start=arc.pts[0]!,end=arc.pts.at(-1)!;
- if(!join||!knots.length)return penPath([start,...knots,end],smooth);
+ if(!join||!knots.length)return convert([start,...knots,end]);
  const behind=pointAt(border,(project(border,start).s+border.total-.5)%border.total);
  const ahead=pointAt(border,(project(border,end).s+.5)%border.total);
- return penPath([{...start,tangent:scale(direction(minus(start,behind)),dist(start,knots[0]!)/3)},...knots,{...end,incoming:scale(direction(minus(ahead,end)),dist(knots.at(-1)!,end)/3)}],smooth);
+ return convert([{...start,tangent:scale(direction(minus(start,behind)),dist(start,knots[0]!)/3)},...knots,{...end,incoming:scale(direction(minus(ahead,end)),dist(knots.at(-1)!,end)/3)}]);
 }
 export function guideExtensions(p:Point,lines:readonly Point[][]){
  return lines.flatMap((points,i)=>{

@@ -1,3 +1,5 @@
+import { reverseNodes, sampleNodes, splitNodes, recoverPath } from './desk-path';
+import { workspacePatternSchema } from './workspace-pieces';
 import { describe, it, expect } from 'vitest';
 import { dist, pointAt, project } from 'lib/grade-map/geom';
 import { lineCrossings } from './drawing-snap';
@@ -210,6 +212,61 @@ async function sample(sew = true) {
   return { source, base, piece, state, fixture };
 }
 describe('hand edits on material', () => {
+  it('keeps independent handles when reversing and subdividing', () => {
+    const nodes = [
+      { ...a, outgoing: { x: 12, y: 15 } },
+      { ...b, incoming: { x: 26, y: -32 } },
+    ];
+    const path = linePath(sampleNodes(nodes));
+    const reverse = linePath(sampleNodes(reverseNodes(nodes)));
+    const split = linePath(sampleNodes(splitNodes(nodes, 0, 0.42)));
+    expect(split.total).toBeCloseTo(path.total, 1);
+    expect(reverse.total).toBeCloseTo(path.total, 6);
+    for (const q of path.pts) expect(project(split, q).d).toBeLessThan(0.09);
+  });
+  it('reopens editable stitch pins after JSON and refuses stale or forged controls', async () => {
+    const { source, base, piece, state } = await sample();
+    const stitch = stitchPiece(base, piece)!;
+    const ring = stitch.contours[0].vertices;
+    const path = linePath(ring.slice(1, 3).map((v) => v.pointMm));
+    const mid = pointAt(path, 90);
+    const nodes = [
+      pointAt(path, 15),
+      { ...mid, x: mid.x + 5, incoming: { x: 0, y: 20 }, outgoing: { x: 0, y: 31 } },
+      pointAt(path, 160),
+    ];
+    const op = {
+      ...operation(),
+      start: ring[1]!.vertexId,
+      end: ring[2]!.vertexId,
+      lo: 15,
+      hi: 160,
+      nodes,
+      points: sampleNodes(nodes),
+    };
+    const edit = { name: 'a', ...shirtPieceDimensions(piece), moves: [] };
+    const result = insertContourStations(source, base, state, stitch, edit, 1, op, true, op.seed);
+    const saved = workspacePatternSchema.parse(JSON.parse(JSON.stringify(result.nextState)));
+    const next = applyShirtPieceEdits(applyWorkspacePattern(source, saved), { a: result.edit });
+    const shown = stitchPiece(next, next.pieces[0]!)!.contours[0].vertices;
+    const restored = recoverPath(saved.editablePaths![0]!, shown);
+    expect(restored?.nodes[1]).toEqual(nodes[1]);
+    expect(restored?.lo).toBeCloseTo(15, 2);
+    expect(recoverPath(saved.editablePaths![0]!, ring)).toBeUndefined();
+    expect(() =>
+      insertContourStations(
+        source,
+        base,
+        state,
+        stitch,
+        edit,
+        1,
+        { ...op, nodes: [nodes[0]!, nodes[2]!] },
+        true,
+        op.seed,
+      ),
+    ).toThrow(/controls/);
+  });
   it('adds allowance supports on sparse stitch edges without writing other sizes', async () => {
     const { source, base, piece, state } = await sample();
     const stitch = stitchPiece(base, piece)!;

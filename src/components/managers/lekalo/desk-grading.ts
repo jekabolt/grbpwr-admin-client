@@ -197,6 +197,7 @@ export async function inspectGrade(
       throw Error(reason || 'No verified grade assembly. View only.');
     if (!review.changedIds.size) throw Error('Keep a contour change in the draft to transfer it.');
     if (row.shapes.length !== ids.length) throw Error('A changed piece has no matching grade.');
+    if(state.past.some(s=>'internal' in s))throw Error('Grade internal paths separately to preserve their bindings.');
     if(!geometry)throw Error('Missing pattern geometry.');
     if(state.past.some(step=>'operation' in step&&step.operation.kind==='dart'))throw Error('Dart transfer needs a graded dart reference.');
     if(embedded&&(review.marked.size||ids.some(id=>JSON.stringify(source.allowanceProfiles?.get(id))!==JSON.stringify(plan.candidate.allowanceProfiles?.get(id)))))throw Error('This size stores cut outlines only. Notches and allowances require a full size document.');

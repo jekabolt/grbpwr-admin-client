@@ -47,7 +47,7 @@ export async function fitting({ editor, center, useWebKit, width }) {
       ),
     );
   const mount = async () => {
-    await main(/^select$/i);
+    await main(/^selection options$/i);
     await main(/^fit pattern$/i);
     await board.waitFor({ timeout: 5000 });
   };

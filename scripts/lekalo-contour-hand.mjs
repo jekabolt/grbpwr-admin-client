@@ -73,6 +73,49 @@ export async function hand({ editor, center, useWebKit, width }) {
       await page.mouse.up();
     }
   };
+  if (process.argv.includes('--reopen-path')) {
+    await tap(await center(edge));
+    await main(/^pen$/i);
+    await span.waitFor();
+    const knot = await pos(0.43);
+    await drag({ ...knot, x: knot.x + 6 }, { x: knot.x + 6, y: knot.y - 21 });
+    await ready('pen-grips');
+    await main(/^keep$/i);
+    await screen.waitFor();
+    const changed = await outline();
+    assert.notEqual(changed, shape);
+    await page.waitForLoadState('networkidle', { timeout: 120000 });
+    await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
+    await enter(true);
+    await press(page.getByRole('button', { name: /^resume$/i }));
+    await screen.waitFor();
+    assert.equal(await outline(), changed);
+    await tap(await center(edge));
+    await main(/^pen$/i);
+    const grip = page.locator('[data-path-grip=outgoing]').first();
+    await grip.waitFor({ timeout: 8000 });
+    const p = await center(grip);
+    await drag({ ...p, id: 1 }, { x: p.x + 9, y: p.y + 2 });
+    const controls = await page
+      .locator('[data-path-grip]')
+      .evaluateAll((nodes) =>
+        Object.fromEntries(nodes.map((el) => [el.dataset.pathGrip, Number(el.getAttribute('cx'))])),
+      );
+    assert.ok(Math.abs(controls.outgoing - controls.anchor) > 1, 'The outgoing handle moved');
+    assert.ok(
+      Math.abs(controls.incoming - controls.anchor) < 0.1,
+      'The incoming handle stayed in place',
+    );
+    await ready('reopened-handles');
+    await main(/^keep$/i);
+    await screen.waitFor();
+    assert.notEqual(await outline(), changed);
+    await main(/^undo$/i);
+    assert.equal(await outline(), changed);
+    console.log('Reopened saved pen handles and undid independent handle change', width);
+    await page.close();
+    return;
+  }
   if (process.argv.includes('--hand-chain')) {
     // Exercise independent replacements in the same session. Undo must
     // restore both the path and its station IDs, including the first armhole.
@@ -159,10 +202,10 @@ export async function hand({ editor, center, useWebKit, width }) {
     await live.waitFor({ state: 'hidden', timeout: 4000 });
     await closeEnough(saved);
     await command('multi');
-    assert.equal(await rail.locator('[data-rail-tool=multi]').getAttribute('aria-pressed'), 'true');
-    await command('nodes');
+    assert.equal(await button(/^multi$/i).getAttribute('aria-pressed'), 'true');
+    await main(/^points$/i);
     await snap('rail-nodes');
-    await command('notch');
+    await main(/^draw notch$/i);
     assert.equal(await page.locator('[data-hand-tool=notch]').count(), 1);
     await command('nodes');
     if (touch) {
@@ -310,7 +353,8 @@ export async function together({ editor, center, useWebKit, width }) {
   const hit = async (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   const main = async (name) => press(button(name));
   const screen = page.locator('[data-contour-desk]');
-  const ctl = async (name) => press(screen.getByRole('button', { name }));
+  const ctl = async (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const snap = async (label) =>
     page.screenshot({
       path:
@@ -371,7 +415,7 @@ export async function together({ editor, center, useWebKit, width }) {
   await ctl(/^apply all$/i);
   const warning = screen.locator('[data-desk-panel=warnings]');
   if (await warning.isVisible()) await ctl(/^apply anyway$/i);
-  await screen.waitFor({ state: 'hidden', timeout: 12000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 12000 });
   await main(/^undo$/i);
   await main(/^redo$/i);
   console.log('Hand paired notch, linked bend and commit passed', width);
@@ -385,7 +429,8 @@ export async function gradeTest({ editor, center, useWebKit, width }) {
   });
   const press = async (n) => (touch ? n.tap({ timeout: 8000 }) : n.click({ timeout: 8000 }));
   const screen = page.locator('[data-contour-desk]');
-  const ctl = async (name) => press(screen.getByRole('button', { name }));
+  const ctl = async (name) =>
+    press(page.locator('[data-pattern-header], [data-contour-desk]').getByRole('button', { name }));
   const p = await center(point);
   if (touch) await page.touchscreen.tap(p.x, p.y);
   else await page.mouse.click(p.x, p.y);

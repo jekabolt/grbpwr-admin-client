@@ -1,8 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
 import { ToolRail, CurveComb, type RailState, type EditTool, type HandTool } from './contour-rail';
+import { node, recoverPath, sampleNodes, splitNodes, type PathNode } from './desk-path';
 import { ConstructionInk } from './desk-constraints';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { readWatch, previewRing } from './desk-measures';
+import {DeskState} from './desk-surface';
 import { lineCrossings } from './drawing-snap';
 import { DraftShape } from './contour-draft';
 import {
@@ -40,9 +42,10 @@ import {
   bendCubic,
   linePath,
   freehand,
-
+  throughKnots,
+  penPath,
   sectionOf,
-  handlePair, divisionSnap, continueStroke, guideExtensions,
+  continueNodes,handlePair, divisionSnap, continueStroke, guideExtensions,
   holdLength,
   type ShapeEdit,
   type Knot,
@@ -56,6 +59,8 @@ type Trial = {
   line?: Point[];
   at?: number;
   knots?: Knot[];
+  edited?: PathNode[];
+  tolerance?: number;
   deviation?: number;
   offset?: number;
   grip?: number;
@@ -75,6 +80,7 @@ type Gesture = {
   raw: Point[];
   knot?: Point;
   edit?: { index: number; part: string };
+  grip?: { index: number; side: 'incoming' | 'outgoing' | 'anchor'; nodes: PathNode[] };
   guide?: Guide;
   reverse?: boolean;
   moved?: boolean;
@@ -112,6 +118,7 @@ type Props = {
   canvas: HTMLDivElement;
   desk?: DeskBinding;
   initial?: Ends;
+
   authored?: readonly Ends[];
   runs: ReadonlyMap<number, Ends>;
   stage: DeskBinding['stage'];
@@ -162,15 +169,39 @@ export function HandEditor({
     if (!stations) return;
     return basis(linePath(stations.map((v) => v.pointMm)), ends);
   }
+  const stored = useMemo(
+    () =>
+      (plan.geometry?.editablePaths ?? [])
+        .filter((p) => p.pieceId === id && p.sewing === sewing)
+        .flatMap((p) => recoverPath(p, vertices) ?? []),
+    [plan.geometry, id, sewing, vertices],
+  );
+  function reopen(ends: Ends) {
+    const exact = stored.find(
+      (s) => s.ends.startId === ends.startId && s.ends.endId === ends.endId,
+    );
+    if (exact) return exact;
+    const slice = span(ends);
+    if (!slice) return;
+    const at = pointAt(slice.path, slice.path.total / 2);
+    return (
+      stored.find((p) => {
+        const hit = project(p.path, at);
+        return hit.d < 0.1 && hit.s >= p.lo - 0.1 && hit.s <= p.hi + 0.1;
+      }) ?? slice
+    );
+  }
   const [state, set] = useState<State | undefined>(() =>
     initial
-      ? span(initial)
+      ? firstTool === 'pen'
+        ? reopen(initial)
+        : span(initial)
       : link && link.a.sewing === sewing
         ? span({ startId: link.a.start, endId: link.a.end })
         : undefined,
   );
   const [tool, choose] = useState<Tool>(firstTool);
-  const { snapping } = rail;
+  const {snapping,snap}=useContext(DeskState)!;
   const [strength, setStrength] = useState(1);
   const [smooth, setSmooth] = useState(false),
     [reverse, flip] = useState(false),
@@ -208,6 +239,25 @@ export function HandEditor({
   }
   const trial = state?.trial,
     arc = state && limits(state);
+  const [picked, pick] = useState<number>();
+  const restored =
+    state && tool === 'pen' && !trial
+      ? stored.find(
+          (p) =>
+            p.ends.startId === state.ends.startId &&
+            p.ends.endId === state.ends.endId &&
+            Math.abs(state.lo - p.lo) < 0.001 &&
+            Math.abs(state.hi - p.hi) < 0.001,
+        )
+      : undefined;
+  const nodes =
+    trial?.edited ??
+    (trial?.knots && arc
+      ? trial.raw?throughKnots(trial.knots).map(node):continueNodes(arc,trial.knots,smooth,continueEnds,border)
+      : restored?.nodes);
+  function editNodes(base: State, next: PathNode[]) {
+    set({ ...base, trial: { edited: next, line: sampleNodes(next) } });
+  }
   const canPair = !!(
     link &&
     state &&
@@ -448,6 +498,7 @@ export function HandEditor({
               lo: state.lo,
               hi: state.hi,
               points: trial.line,
+              nodes,
               sewing,
               seed: uuidv4(),
               keepLength: lock && tool === 'bend',
@@ -487,7 +538,7 @@ export function HandEditor({
             review,
             cut: sewing ? shownPrecisionCut(next.candidate, piece) : undefined,
             note:
-              trial.line && !trial.nativeBend && nativeRun(state)
+              trial.line && !nodes && !trial.nativeBend && nativeRun(state)
                 ? 'Replace Bézier with sampled line'
                 : warnings.length
                   ? warnings.length + ' seam check' + (warnings.length === 1 ? '' : 's')
@@ -517,7 +568,59 @@ export function HandEditor({
       set({ ...state, lo, hi, trial: { line } });
       return;
     }
-    const side = (e.target as SVGElement).dataset.handPin;
+    const data = (e.target as SVGElement).dataset;
+    const side = data.handPin;
+    if (data.pathGrip && nodes && state) {
+      const index = Number(data.node);
+      const side = data.pathGrip as 'anchor' | 'incoming' | 'outgoing';
+      pick(index);
+      gesture.current = {
+        id: e.pointerId,
+        from: p,
+        base: state,
+        arc: limits(state),
+        matrix,
+        prior: state,
+        tool,
+        center: 0,
+        raw: [],
+        grip: { index, side, nodes },
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pressed(true);
+      return;
+    }
+    if (tool === 'pen' && !trial && !side && !restored) {
+      const found = stored.find((s) => {
+        const hit = project(s.path, p);
+        return hit.d < unit * (touch ? 16 : 8) && hit.s >= s.lo && hit.s <= s.hi;
+      });
+      if (found) {
+        set(found);
+        pick(undefined);
+        return;
+      }
+    }
+    if (nodes && (restored || trial?.edited) && state && !side) {
+      let nearest: { index: number; t: number; d: number } | undefined;
+      for (let i = 1; i < nodes.length; i++) {
+        const samples = sampleNodes([nodes[i - 1]!, nodes[i]!]);
+        const path = linePath(samples),
+          hit = project(path, p);
+        const j = path.cum.findIndex((s) => s >= hit.s);
+        if (j > 0 && hit.d < unit * (touch ? 15 : 9) && (!nearest || nearest.d > hit.d)) {
+          const t =
+            (j - 1 + (hit.s - path.cum[j - 1]!) / (path.cum[j]! - path.cum[j - 1]!)) /
+            (samples.length - 1);
+          if (t > 0.005 && t < 0.995) nearest = { index: i - 1, t, d: hit.d };
+        }
+      }
+      if (nearest) {
+        editNodes(state, splitNodes(nodes, nearest.index, nearest.t));
+        pick(nearest.index + 1);
+      } else fail('Drag a node or tap the curve to insert one.');
+      return;
+    }
     let base = state;
     const edgeDist = base && project(base.path, p).d;
     if (
@@ -633,7 +736,35 @@ export function HandEditor({
     if (dist(p, g.from) > unit * (e.pointerType === 'touch' ? 4 : 2)) g.moved = true;
     try {
       fail('');
-      if (g.tool === 'lo' || g.tool === 'hi') {
+      if (g.grip) {
+        if (!g.moved) return;
+        const { index, side, nodes } = g.grip;
+        const next = nodes.slice(),
+          q = nodes[index]!;
+        const delta = minus(p, g.from);
+        if (side === 'anchor') {
+          const at = plus(q, delta);
+          g.guide =
+            snapping && !e.altKey
+              ? guideAt(
+                  at,
+                  unit,
+                  g.guide?.key,
+                  [...anchors, ...nodes.filter((n) => n !== q)],
+                  undefined,
+                  undefined,
+                  targets,
+                )
+              : undefined;
+          next[index] = { ...q, ...(g.guide?.at ?? at) };
+        } else
+          next[index] = {
+            ...q,
+            [side]: plus(q[side]!, scale(delta, side === 'incoming' ? -1 : 1)),
+          };
+        editNodes(base, next);
+        show(p);
+      } else if (g.tool === 'lo' || g.tool === 'hi') {
         if (!g.moved) return;
         const handle = pointAt(base.path, base[g.tool]);
         const s = project(base.path, plus(handle, minus(p, g.from))).s;
@@ -707,9 +838,8 @@ export function HandEditor({
         const raw = [...g.raw];
         if (finish) raw[raw.length - 1] = end;
         if (g.reverse) raw.reverse();
-        const trial = finish
-          ? { ...freehand(raw, precision??Math.max(0.15, Math.min(1.25, unit * 1.25)) * strength), raw }
-          : { line: raw };
+        const tolerance=precision??Math.max(.15,Math.min(1.25,unit*1.25))*strength;
+        const trial = finish ? { ...freehand(raw, tolerance), raw, tolerance } : { line: raw };
         set({ ...base, trial });
         show(p);
       }
@@ -774,17 +904,20 @@ export function HandEditor({
   const original = state?.path.total;
   const change = trace && arc ? pathOfLength(trace) - arc.total : undefined;
   const result = problem || preview?.error;
-  const status = !state
-    ? 'Select an edge'
-    : tool === 'pen'
-      ? useLine
-        ? 'Draw or tap a dashed internal line'
-        : 'Tap for a corner · drag for a curve'
-      : tool === 'trace'
-        ? 'Draw from one pin to the other'
-        : tool === 'notch'
-          ? 'Slide along the edge'
-          : 'Pull the line · drag pins to limit';
+  const status =
+    restored || trial?.edited
+      ? 'Drag nodes or handles · tap curve to insert'
+      : !state
+        ? 'Select an edge'
+        : tool === 'pen'
+          ? useLine
+            ? 'Draw or tap a dashed internal line'
+            : 'Tap for a corner · drag for a curve'
+          : tool === 'trace'
+            ? 'Draw from one pin to the other'
+            : tool === 'notch'
+              ? 'Slide along the edge'
+              : 'Pull the line · drag pins to limit';
   const readout =
     distance !== undefined
       ? 'From ' + (reverse ? 'end ' : 'start ') + mm(distance)
@@ -934,17 +1067,6 @@ export function HandEditor({
                   </text>
                 </g>
               )}
-              {trial?.knots?.map((q, i) => (
-                <circle
-                  key={i}
-                  cx={q.x}
-                  cy={-q.y}
-                  r={unit * 4}
-                  stroke={hl}
-                  fill={paper}
-                  strokeWidth={unit * 1.5}
-                />
-              ))}
               <HandGuide guide={guide} knot={tool === 'pen' ? trialPoint : undefined} unit={unit} />
               {tool === 'pen' && (
                 <g fill='transparent' pointerEvents='all' className='cursor-grab'>
@@ -1006,6 +1128,57 @@ export function HandEditor({
             </g>
           ))}
         {rail.comb && <CurveComb points={trace ?? arc?.pts ?? ring} unit={unit} closed={!arc} />}
+        {(!trial?.knots||trial.raw)&&nodes?.map((q, i) =>
+          i === 0 || i === nodes.length - 1 ? null : (
+            <g key={i}>
+              {(nodes.length <= 9 || picked === i || (!picked && i === nodes.length - 2)) &&
+                (['incoming', 'outgoing'] as const).map((side) => {
+                  const v = q[side];
+                  if (!v) return null;
+                  const h = plus(q, scale(v, side === 'incoming' ? -1 : 1));
+                  return (
+                    <g key={side}>
+                      <line x1={q.x} y1={-q.y} x2={h.x} y2={-h.y} stroke={hl} strokeWidth={unit} />
+                      <circle
+                        cx={h.x}
+                        cy={-h.y}
+                        r={unit * 3.5}
+                        fill={paper}
+                        stroke={hl}
+                        strokeWidth={unit * 1.5}
+                      />
+                      <circle
+                        data-path-grip={side}
+                        data-node={i}
+                        cx={h.x}
+                        cy={-h.y}
+                        r={unit * (touch ? 12 : 6)}
+                        fill='transparent'
+                        className='cursor-move'
+                      />
+                    </g>
+                  );
+                })}
+              <circle
+                cx={q.x}
+                cy={-q.y}
+                r={unit * 4}
+                stroke={hl}
+                fill={picked === i ? hl : paper}
+                strokeWidth={unit * 1.5}
+              />
+              <circle
+                data-path-grip='anchor'
+                data-node={i}
+                cx={q.x}
+                cy={-q.y}
+                r={unit * (touch ? 10 : 5)}
+                fill='transparent'
+                className='cursor-move'
+              />
+            </g>
+          ),
+        )}
         <ConstructionInk id={id} unit={unit} fixture={fixture} />
         {ruler.inkLayer}
       </g>
@@ -1019,7 +1192,7 @@ export function HandEditor({
           onKeyDown={(e) => e.stopPropagation()}
         >
           <ToolRail
-            settings={rail}
+            settings={{...rail,snap,snapping}}
             tool={tool}
             measuring={ruler.active}
             measure={ruler.display}
@@ -1101,27 +1274,43 @@ export function HandEditor({
               if(trial?.knots&&arc&&state)set({...state,trial:{...trial,line:continueStroke(arc,trial.knots,smooth,!continueEnds,border)}})
             }}>Continue</Command>}
             {tool==='trace'&&<Command label='Simplify stroke in millimetres' disabled={down} onClick={()=>{
-              const next=precision===undefined?.25:precision===.25?.5:precision===.5?1:undefined;
+              const next=precision===undefined?.25:precision===.25?.5:precision===.5?1:precision===1?2:precision===2?3:undefined;
               try{if(trial?.raw&&state)set({...state,trial:{...freehand(trial.raw,next??Math.max(.15,Math.min(1.25,unit*1.25))*strength),raw:trial.raw}});limit(next);fail('')}catch(e){fail(label(e))}
             }}>{precision?precision+' mm':'Auto'}</Command>}
-            {tool === 'pen' && (
+            {state && nodes && picked !== undefined && picked > 0 && picked < nodes.length - 1 ? (
               <Command
-                disabled={!!trial && !trial.knots}
-                pressed={smooth}
                 onClick={() => {
-                  setSmooth(!smooth);
-                  if (trial?.knots && arc && state)
-                    set({
-                      ...state,
-                      trial: {
-                        ...trial,
-                        line: continueStroke(arc,trial.knots,!smooth,continueEnds,border),
-                      },
-                    });
+                  const next = nodes.slice(),
+                    q = next[picked]!;
+                  next[picked] =
+                    q.incoming || q.outgoing
+                      ? { x: q.x, y: q.y }
+                      : node(throughKnots(nodes)[picked]!);
+                  editNodes(state, next);
                 }}
               >
-                smooth
+                {nodes[picked]!.incoming || nodes[picked]!.outgoing ? 'Corner' : 'Smooth'}
               </Command>
+            ) : (
+              tool === 'pen' && (
+                <Command
+                  disabled={!!trial && !trial.knots}
+                  pressed={smooth}
+                  onClick={() => {
+                    setSmooth(!smooth);
+                    if (trial?.knots && arc && state)
+                      set({
+                        ...state,
+                        trial: {
+                          ...trial,
+                          line: continueStroke(arc,trial.knots,!smooth,continueEnds,border),
+                        },
+                      });
+                  }}
+                >
+                  smooth
+                </Command>
+              )
             )}
             {tool === 'notch' && (
               <Command

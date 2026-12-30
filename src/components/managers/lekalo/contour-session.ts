@@ -1,3 +1,6 @@
+import { pathNodes } from './desk-path';
+import { shirtDartsSchema } from './darts';
+import { internalPatchSchema, type InternalPatch } from './internal-desk';
 import { assertRules } from './desk-rules';
 import { ruleSchema, type Rule } from './desk-rule-schema';
 import { watchSchema } from './desk-measures';
@@ -42,6 +45,7 @@ export type FitStep =
 export type FitCommand = { pieceId: string; fitting: string; steps: FitStep[] };
 export type DeskCommand =
   | FitCommand
+  | { pieceId: string; internal: InternalPatch }
   | { pieceId: string; rules: Rule[] }
   | HandPair
   | { pieceId: string; proposal: Proposal }
@@ -80,6 +84,10 @@ function runGeometry(
   parent: ContourPlan,
   step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand>,
 ) {
+  if ('internal' in step) {
+    if (!parent.internal) throw Error('Internal geometry unavailable.');
+    return parent.internal.update(step.internal);
+  }
   if ('pair' in step) {
     if (!parent.operate) throw new Error('Unsupported contour action.');
     const [a, b] = step.pair;
@@ -177,6 +185,7 @@ const reshape = z.object({
   keepLength: z.boolean().optional(),
   nativeBend: z.boolean().optional(),
   sourceMm: z.array(z.number().finite().nonnegative()).min(2).max(32768).optional(),
+  nodes: pathNodes.optional(),
 });
 const newNotch = z.object({ kind: z.literal('notch'), at: point, id: z.string().uuid() });
 const side = z.object({ pieceId: key, operation: z.union([reshape, newNotch]) });
@@ -210,6 +219,7 @@ const command = z.union([
   z
     .object({ pieceId: key, fitting: key.max(160), steps: z.array(fitStep).min(1).max(16) })
     .strict(),
+  z.object({ pieceId: key, internal: internalPatchSchema }).strict(),
   z.object({ pieceId: key, rules: z.array(ruleSchema) }).strict(),
   z.object({ pieceId: key, seamId: key, pair: z.tuple([side, side]) }).strict(),
   z.object({ pieceId: key, operation }).strict(),
@@ -225,6 +235,8 @@ const command = z.union([
 const draftSchema = z.object({
   version: key,
   active: key,
+  internal: z.boolean().optional(),
+  markId: key.optional(),
   watches: z.array(watchSchema).optional(),
   seam: key.optional(),
   past: z.array(command),
@@ -250,6 +262,8 @@ export function draftResult(plan: ContourPlan) {
     plan.geometry,
     plan.edits,
     plan.candidate.authoredPatternMarks,
+    // Match replay's field order even for a dart built directly by the tool.
+    ...(plan.internal?.darts.length ? [shirtDartsSchema.parse(plan.internal.darts)] : []),
     ...(plan.rules?.length ? [plan.rules] : []),
   ]);
 }
@@ -268,6 +282,8 @@ export function restoreDesk(raw: string, source: ShirtFixture, root: ContourPlan
   return {
     state: { ...next, future: saved.future },
     active: saved.active,
+    internal: saved.internal,
+    markId: saved.markId,
     seam: saved.seam,
     watches: saved.watches,
   };

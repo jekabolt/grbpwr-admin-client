@@ -1,4 +1,5 @@
 import { parameters, splitCubic, joinCubic } from './contour-cubic';
+import { savedPath, type SavedPath } from './desk-path';
 import { ruleSchema, type Rule } from './desk-rule-schema';
 import { recoverContour, recoverRange } from './contour-storage';
 import { v4 as uuidv4 } from 'uuid';
@@ -74,6 +75,7 @@ export type WorkspacePatternGeometry = Readonly<{
   pieces: readonly WorkspacePatternPiece[];
   layerGuides?: readonly ShirtLayerGuide[];
   contourRules?: Rule[];
+  editablePaths?: SavedPath[];
   symmetryLinks?: readonly SymmetryLink[];
 }>;
 
@@ -84,6 +86,7 @@ export const workspacePatternSchema = z.object({
   outlineInsertions: z.array(outlineInsertion).max(1024).optional(),
   layerGuides: z.array(shirtLayerGuideSchema).optional(),
   contourRules: z.array(ruleSchema).optional(),
+  editablePaths: z.array(savedPath).optional(),
   symmetryLinks: z
     .array(z.object({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
     .max(128)

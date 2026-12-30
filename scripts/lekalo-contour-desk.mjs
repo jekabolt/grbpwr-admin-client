@@ -5,7 +5,8 @@ export async function desk({ editor, center, useWebKit, width }) {
     width,
     height: width === 390 ? 844 : 820,
   });
-  const screen = page.locator('[data-contour-desk]');
+  const screen = page.locator('[data-desk-session]');
+  const controls = page.locator('[data-pattern-header], [data-contour-desk]');
   const snap = async (label) =>
     page.screenshot({
       path:
@@ -19,7 +20,7 @@ export async function desk({ editor, center, useWebKit, width }) {
     });
   const press = async (el) => (touch ? el.tap({ timeout: 8000 }) : el.click({ timeout: 8000 }));
   const main = (name) => press(button(name));
-  const ctl = (name) => press(screen.getByRole('button', { name }));
+  const ctl = (name) => press(controls.getByRole('button', { name }));
   const submit = async () => {
     await ctl(/^apply all$/i);
     const warning = screen.locator('[data-desk-panel="warnings"]');
@@ -47,7 +48,7 @@ export async function desk({ editor, center, useWebKit, width }) {
   const field = tools.locator('footer input').first();
   // Check a seam before making any change. Opening the desk alone must never
   // create a saved draft, even if a different tab is selected.
-  await main(/^select$/i);
+  await main(/^selection options$/i);
   await main(/^linked seams$/i);
   await main(/^left side/i);
   await screen.waitFor();
@@ -56,25 +57,27 @@ export async function desk({ editor, center, useWebKit, width }) {
     await screen.locator('[data-desk-piece][data-active]').getAttribute('data-desk-piece'),
     'FP_L',
   );
-  assert.ok(await screen.getByRole('button', { name: /apply all/i }).isDisabled());
-  await main(/^leave draft$/i);
+  assert.ok(await controls.getByRole('button', { name: /apply all/i }).isDisabled());
+  await main(/^back to pattern$/i);
   await screen.waitFor({ state: 'hidden', timeout: 5000 });
   assert.deepEqual(await saved(), original);
   assert.equal(
     await page.evaluate(() => Object.keys(localStorage).some((k) => k.includes('contour-draft:'))),
     false,
   );
+  await page.reload({ waitUntil: 'commit' });
+  await enter();
   await hit(point);
   await field.fill('8');
   await main(/^seam changes$/i);
   await main(/^edit together$/i);
   await screen.waitFor();
-  await main(/^leave draft$/i);
+  await main(/^back to pattern$/i);
   await ctl(/^discard$/i);
   await snap('confirm-discard');
   await ctl(/^continue editing$/i);
   assert.ok(await screen.isVisible());
-  await main(/^leave draft$/i);
+  await main(/^back to pattern$/i);
   await ctl(/^discard$/i);
   await ctl(/^discard draft$/i);
   await screen.waitFor({ state: 'hidden' });
