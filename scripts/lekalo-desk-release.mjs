@@ -6,8 +6,15 @@ const cache = new Map();
 const host = 'https://workspace.test';
 export const releaseUrl = new URL('/lekalo?project=sample', host);
 const remote = process.argv.includes('--beta');
+const suffix =
+  remote && /^[a-f0-9]{40}$/.test(process.env.LEKALO_REV ?? '')
+    ? '-' + process.env.LEKALO_REV.slice(0, 9)
+    : '';
 const folder =
-  'test-results/' + (remote ? 'beta' : process.argv.includes('--dist') ? 'dist' : 'dev') + '-desk';
+  'test-results/' +
+  (remote ? 'beta' : process.argv.includes('--dist') ? 'dist' : 'dev') +
+  '-desk' +
+  suffix;
 await mkdir(folder, { recursive: true });
 const source = 'https://beta.lekalo.studio';
 async function asset(path) {

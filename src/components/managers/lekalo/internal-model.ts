@@ -33,6 +33,7 @@ const modes: readonly string[] = [
   'grainline',
 ];
 function lockReason(mark: PatternMark) {
+  if (mark.linkedMirror) return 'Linked mirror · edit the source or release the link.';
   if (mark.internalRecipe?.kind === 'topstitch') return 'Edit the seam offset in Topstitch.';
   if (mark.internalRecipe?.kind === 'pleat') return 'Change the depth in Pleat.';
   if (mark.buttonRow) return 'Edit this row in Button stand.';
@@ -183,7 +184,14 @@ export function validateInternal(
   const sourceIds = new Map<string, Set<string>>();
   for (const id of affected) {
     const m = byId.get(id);
-    if (!m || (linksOnly && !m.internalRecipe && !m.internalSource && !m.pointBindings?.length))
+    if (
+      !m ||
+      (linksOnly &&
+        !m.internalRecipe &&
+        !m.linkedMirror &&
+        !m.internalSource &&
+        !m.pointBindings?.length)
+    )
       continue;
     if (m.internalSource) {
       if (!sourceIds.has(m.pieceId)) {
@@ -204,7 +212,15 @@ export function validateInternal(
     }
     if (m.pointBindings?.length) {
       if (
-        m.pointBindings.some((b) => !m.points[b.index]) ||
+        m.pointBindings.some(
+          (b) =>
+            !m.points[b.index] ||
+            (b.direction &&
+              (m.mode !== 'line' ||
+                m.points.length !== 2 ||
+                m.tangentFractions?.some(Boolean) ||
+                m.incomingTangentFractions?.some(Boolean))),
+        ) ||
         !canLinkPatternMark(m) ||
         !pointLineBindingsSchema.safeParse(m.pointBindings).success
       )
@@ -212,10 +228,14 @@ export function validateInternal(
 
       if (patternMarkControls(f, m).results.some((r) => !r.geometry))
         throw Error(
-          'An anchor is missing or beyond the end of its line. Adjust or release it first.',
+          m.pointBindings.some((b) => b.level)
+            ? 'The two guides must meet once at the requested height. Check the drop.'
+            : 'An anchor is missing or beyond the end of its line. Adjust or release it first.',
         );
     }
     const path = markPath(f, m);
+    if (m.linkedMirror && !path.length)
+      throw Error('The mirror needs its source and one straight axis.');
     if (
       m.points.length > maximumPatternMarkPoints ||
       !path.length ||

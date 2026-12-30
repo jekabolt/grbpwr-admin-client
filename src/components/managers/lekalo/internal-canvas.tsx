@@ -1,3 +1,4 @@
+import { inSelection } from './desk-selection';
 import { createPortal } from 'react-dom';
 import { claimContact, useSurface } from './desk-surface';
 import { normalDelta } from './contour-geometry';
@@ -47,6 +48,10 @@ export type Overlay = {
   muted?: boolean;
 };
 type Props = {
+  nodeSet?: { keys: string[]; toggle: (key: string) => void };
+  lasso?: boolean;
+  pivot?: Point;
+  pickPivot?: (p: Point) => void;
   boxSelect?: (ids: string[]) => void;
   outer?: (point: Point) => void;
   sketch?: (points: Point[], unit: number) => void;
@@ -88,7 +93,9 @@ type Props = {
   cancel: () => void;
 };
 type Gesture = {
+  nodeKey?: string;
   box?: boolean;
+  lasso?: Point[];
   stroke?: Point[];
   hand?: boolean;
   axis?: [Point, Point];
@@ -110,6 +117,10 @@ function pointTarget(m: PatternMark, i: number): Target {
   return m.mode === 'drill' ? whole : { kind: 'point', index: i };
 }
 export function InternalCanvas({
+  nodeSet,
+  lasso,
+  pivot,
+  pickPivot,
   boxSelect,
   outer,
   sketch,
@@ -171,7 +182,7 @@ export function InternalCanvas({
   const lastTap = useRef<{ id: string; time: number; at: Point } | undefined>(undefined);
   const [penDrag, setPenDrag] = useState<Point>();
   const [hint, setHint] = useState<{ at: Point; snap?: Snap; text: string }>();
-  const [boxRange, setBoxRange] = useState<[Point, Point]>();
+  const [boxRange, setBoxRange] = useState<Point[]>();
   const [stroke, setStroke] = useState<Point[]>();
   const [swept, setSwept] = useState<ReturnType<typeof draggedOffset>>();
   if (swept) proposed = insetPath(swept.rail, swept.mm, swept.other);
@@ -196,6 +207,13 @@ export function InternalCanvas({
     .map((i) => ({ ...i, path: markPath(fixture, i.mark) }))
     .filter((o) => o.path.length);
   const mark = active?.mark;
+  const handlesByLine = nodeSet
+    ? objects.flatMap((o) =>
+        !o.lock && (o.mark.id === mark?.id || group.includes(o.mark.id))
+          ? lineControls(fixture, o.mark).map((at, index) => ({ at, key: o.mark.id + ':' + index }))
+          : [],
+      )
+    : [];
   const nodes = mark ? lineControls(fixture, mark) : [];
   const editable = mark && !hand && !active?.lock && !drawing && !chooseRail;
   const idx = target.kind === 'whole' ? -1 : target.index;
@@ -445,6 +463,24 @@ export function InternalCanvas({
       };
       return;
     }
+    if (nodeSet) {
+      const closest = handlesByLine
+        .map((o) => ({ ...o, d: dist(o.at, q) }))
+        .filter((o) => o.d <= r)
+        .sort((a, b) => a.d - b.d)[0];
+      const move = !!closest && nodeSet.keys.includes(closest.key) && e.button === 0;
+      gesture.current = {
+        start: p,
+        nodeKey: closest?.key,
+        anchors: closest ? [closest.at] : [],
+        ids: [],
+        pan: !move,
+        target: move ? whole : undefined,
+        moved: false,
+        add: false,
+      };
+      return;
+    }
     const hits = objects
       .map((o) => ({
         id: o.mark.id,
@@ -497,6 +533,7 @@ export function InternalCanvas({
     gesture.current = {
       start: p,
       box,
+      lasso: box && lasso ? [q] : undefined,
       stroke: sketch && e.button === 0 ? [placed?.at ?? q] : undefined,
       penAt: pen ? placed?.at : undefined,
       close: !!(pen && drawing && drawing.length >= 3 && placed?.at === drawing[0]),
@@ -586,7 +623,11 @@ export function InternalCanvas({
     g.moved = true;
     lastTap.current = undefined;
     if (g.box) {
-      setBoxRange([point(g.start), point(p)]);
+      if (g.lasso) {
+        const at = point(p);
+        if (dist(at, g.lasso.at(-1)!) >= 2 * u) g.lasso.push(at);
+        setBoxRange([...g.lasso, at]);
+      } else setBoxRange([point(g.start), point(p)]);
       return;
     }
     if (g.stroke) {
@@ -641,6 +682,16 @@ export function InternalCanvas({
       if (g.hand) hand.move(point(position(e)), snapping && !e.altKey, true);
       return;
     }
+    if (nodeSet) {
+      if (g.moved && g.target) offset(e, g, true);
+      else if (!g.moved && g.nodeKey) nodeSet.toggle(g.nodeKey);
+      return;
+    }
+    if (pickPivot && !g.moved) {
+      const q = point(position(e));
+      pickPivot(placement(e, q).at);
+      return;
+    }
     if (g.box && boxSelect) {
       if (!g.moved && g.ids.length) {
         pick(g.ids, whole, true);
@@ -648,9 +699,13 @@ export function InternalCanvas({
       }
       const a = point(g.start),
         b = point(position(e));
-      const inside = (q: Point) => (q.x - a.x) * (q.x - b.x) <= 0 && (q.y - a.y) * (q.y - b.y) <= 0;
+      const stroke = [...(g.lasso ?? [a]), b];
       boxSelect(
-        g.moved ? objects.filter((o) => !o.lock && o.path.every(inside)).map((o) => o.mark.id) : [],
+        g.moved
+          ? objects
+              .filter((o) => !o.lock && inSelection(o.path, stroke, !!g.lasso))
+              .map((o) => o.mark.id)
+          : [],
       );
       return;
     }
@@ -770,23 +825,30 @@ export function InternalCanvas({
   const measure = pathOf(selectedPath, false);
   const binding = mark?.pointBindings?.[0],
     recipe = mark?.internalRecipe;
-  const readout =
-    recipe?.kind === 'pocket'
-      ? recipe.width + ' × ' + recipe.height + ' mm'
-      : recipe?.kind === 'pleat'
-        ? 'Depth ' + recipe.depth + ' mm'
-        : recipe?.kind === 'topstitch'
-          ? 'Offset ' + recipe.distance + ' mm'
-          : binding
-            ? (binding.fromEnd ? 'B' : 'A') +
-              ' + ' +
-              Number(
-                (binding.station.value * (binding.station.unit === 'mm' ? 1 : 100)).toFixed(2),
-              ) +
-              (binding.station.unit === 'mm' ? ' mm' : '%')
-            : measure
-              ? measure.total.toFixed(1) + ' mm'
-              : '';
+  const readout = binding?.level
+    ? '→ ' +
+      Number(binding.offsetMm.toFixed(2)) +
+      ' · ↓ ' +
+      Number(binding.level.dropMm.toFixed(2)) +
+      ' mm'
+    : binding?.direction
+      ? binding.direction + ' · ' + (measure?.total.toFixed(1) ?? '–') + ' mm'
+      : recipe?.kind === 'pocket'
+        ? recipe.width + ' × ' + recipe.height + ' mm'
+        : recipe?.kind === 'pleat'
+          ? 'Depth ' + recipe.depth + ' mm'
+          : recipe?.kind === 'topstitch'
+            ? 'Offset ' + recipe.distance + ' mm'
+            : binding
+              ? (binding.fromEnd ? 'B' : 'A') +
+                ' + ' +
+                Number(
+                  (binding.station.value * (binding.station.unit === 'mm' ? 1 : 100)).toFixed(2),
+                ) +
+                (binding.station.unit === 'mm' ? ' mm' : '%')
+              : measure
+                ? measure.total.toFixed(1) + ' mm'
+                : '';
   function dimension(at: Point, text: string, run: () => void) {
     const width = text.length * 7.5 + 32;
     const x = Math.max(4, Math.min(w - width - 4, (at.x - cam.x) / u + w / 2 - width / 2));
@@ -1071,7 +1133,21 @@ export function InternalCanvas({
                 </text>
               ))}
             {trace && <polyline points={attr(trace)} stroke={grey} strokeDasharray={4 * u} />}
+            {nodeSet &&
+              handlesByLine.map(({ key, at }) => (
+                <circle
+                  key={key}
+                  data-batch-node={key}
+                  cx={at.x}
+                  cy={-at.y}
+                  r={(nodeSet.keys.includes(key) ? 5 : 3.5) * u}
+                  stroke={blue}
+                  strokeWidth={1.5 * u}
+                  fill={nodeSet.keys.includes(key) ? blue : 'var(--color-bgColor)'}
+                />
+              ))}
             {editable &&
+              !nodeSet &&
               nodes.map(
                 (q, i) =>
                   visible.has(i) && (
@@ -1093,18 +1169,41 @@ export function InternalCanvas({
                 <circle data-handle={g.kind} cx={g.end.x} cy={-g.end.y} r={4 * u} fill='white' />
               </g>
             ))}
-            {boxRange && (
+            {pivot && (
+              <g
+                data-pivot=''
+                stroke={blue}
+                strokeWidth={u * 1.5}
+                pointerEvents='none'
+                transform={'translate(' + pivot.x + ' ' + -pivot.y + ')'}
+              >
+                <circle r={7 * u} fill='white' />
+                <path d={'M ' + -11 * u + ' 0 H ' + 11 * u + ' M 0 ' + -11 * u + ' V ' + 11 * u} />
+              </g>
+            )}
+            {boxRange && lasso && (
+              <polygon
+                data-lasso=''
+                points={attr(boxRange)}
+                stroke={blue}
+                strokeWidth={u}
+                fill={blue}
+                fillOpacity={0.07}
+                pointerEvents='none'
+              />
+            )}
+            {boxRange && !lasso && (
               <rect
                 data-selection-box=''
-                x={Math.min(boxRange[0].x, boxRange[1].x)}
-                y={-Math.max(boxRange[0].y, boxRange[1].y)}
-                width={Math.abs(boxRange[1].x - boxRange[0].x)}
-                height={Math.abs(boxRange[1].y - boxRange[0].y)}
+                x={Math.min(boxRange[0]!.x, boxRange[1]!.x)}
+                y={-Math.max(boxRange[0]!.y, boxRange[1]!.y)}
+                width={Math.abs(boxRange[1]!.x - boxRange[0]!.x)}
+                height={Math.abs(boxRange[1]!.y - boxRange[0]!.y)}
                 fill={blue}
                 fillOpacity={0.07}
                 stroke={blue}
                 strokeWidth={u}
-                strokeDasharray={u * 4}
+                strokeDasharray={boxRange[1]!.x < boxRange[0]!.x ? u * 4 : undefined}
                 pointerEvents='none'
               />
             )}
@@ -1308,7 +1407,15 @@ export function InternalCanvas({
                 readout,
                 () =>
                   editDimension(
-                    recipe ? 'recipe' : binding ? 'anchor' : measure ? 'length' : 'move',
+                    binding?.level
+                      ? 'anchor'
+                      : recipe
+                        ? 'recipe'
+                        : binding
+                          ? 'anchor'
+                          : measure
+                            ? 'length'
+                            : 'move',
                   ),
               )}
             {hint && (

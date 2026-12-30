@@ -82,6 +82,8 @@ export type PatternMark = Readonly<{
   internalSource?: string;
   stationPair?: StationPair;
   internalRecipe?: Recipe;
+  selectionGroup?: string;
+  linkedMirror?: { sourceId: string; axisId: string };
   points: readonly ShirtPoint[];
   text?: string;
   stitchMm?: number;
@@ -180,8 +182,15 @@ export function canReferencePatternLine(mark: PatternMark) {
 }
 
 export function patternReferences(m: PatternMark) {
-  const references = (m.pointBindings ?? []).map((b) => b.reference);
+  const references = (m.pointBindings ?? []).flatMap((b) =>
+    b.level ? [b.reference, b.level.reference] : [b.reference],
+  );
   if (m.internalRecipe?.kind === 'topstitch') references.push(m.internalRecipe.reference);
+  if (m.linkedMirror)
+    references.push(
+      { kind: 'mark', markId: m.linkedMirror.sourceId },
+      { kind: 'mark', markId: m.linkedMirror.axisId },
+    );
   return references;
 }
 export function patternBindingDependsOn(
@@ -227,6 +236,7 @@ export function patternBindingReference(
   const points = markPath(fixture, {
     ...mark,
     pointBindings: undefined,
+    linkedMirror: undefined,
     points: controls.points.map((point) => toPieceFraction(piece, point)),
   });
   return { points };
@@ -238,6 +248,29 @@ export function patternMarkControls(
   visiting = new Set<string>(),
 ) {
   const piece = fixture.pieces.find(({ pieceId }) => pieceId === mark.pieceId);
+  if (mark.linkedMirror) {
+    const path = (markId: string) =>
+      patternBindingReference(fixture, mark.pieceId, { kind: 'mark', markId }, visiting)?.points;
+    visiting.add(mark.id);
+    try {
+      const axis = path(mark.linkedMirror.axisId),
+        source = path(mark.linkedMirror.sourceId);
+      const a = axis?.[0],
+        b = axis?.[1];
+      if (!source || axis?.length !== 2 || !a || !b) return { points: [], results: [] };
+      const dx = b.x - a.x,
+        dy = b.y - a.y,
+        d = dx * dx + dy * dy;
+      if (d < 1e-10) return { points: [], results: [] };
+      const points = (mark.mode === 'polygon' ? source.slice(0, -1) : source).map((q) => {
+        const t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / d;
+        return { x: 2 * (a.x + t * dx) - q.x, y: 2 * (a.y + t * dy) - q.y };
+      });
+      return { points, results: [] };
+    } finally {
+      visiting.delete(mark.id);
+    }
+  }
   const raw = piece ? mark.points.map((point) => fromPieceFraction(piece, point)) : [];
   const points =
     mark.internalRecipe?.kind === 'pocket' && raw[0]
@@ -558,6 +591,18 @@ export function filterPatternMarks(fixture: ShirtFixture, data: unknown[]): Patt
         'lacing',
         'label',
       ].includes(mark.mode) &&
+      (mark.linkedMirror === undefined ||
+        (!!mark.linkedMirror &&
+          typeof mark.linkedMirror.sourceId === 'string' &&
+          typeof mark.linkedMirror.axisId === 'string' &&
+          mark.linkedMirror.sourceId !== mark.linkedMirror.axisId &&
+          ['polygon', 'line'].includes(mark.mode) &&
+          !mark.pointBindings?.length &&
+          !mark.internalRecipe)) &&
+      (mark.selectionGroup === undefined ||
+        (typeof mark.selectionGroup === 'string' &&
+          mark.selectionGroup.length > 0 &&
+          mark.selectionGroup.length <= 128)) &&
       (mark.internalRecipe === undefined || recipeSchema.safeParse(mark.internalRecipe).success) &&
       (mark.stationPair === undefined || pairSchema.safeParse(mark.stationPair).success) &&
       (mark.internalSource === undefined ||

@@ -1,3 +1,12 @@
+import {
+  translateSelection,
+  duplicateSelection,
+  expandSelection,
+  movable,
+  arrangeSelection,
+  selectionPivot,
+  transformSelection,
+} from './desk-selection';
 import { DeskState, DeskHeader, DeskNavigation, useSurface } from './desk-surface';
 import { DeskTools, type DeskTool } from './desk-tools';
 import { node, reverseNodes } from './desk-path';
@@ -103,6 +112,8 @@ type Panel =
   | 'objects'
   | 'trace'
   | 'pick'
+  | 'nodes'
+  | 'arrange'
   | 'move'
   | 'shape'
   | 'anchor'
@@ -194,7 +205,11 @@ export function InternalEditor({
           : undefined,
   );
   const [filter, setFilter] = useState('all');
-  const [group, setGroup] = useState<string[]>([]);
+  const [nodeKeys, setNodeKeys] = useState<string[]>([]);
+  const [extras, setGroup] = useState<string[]>([]);
+  const [lasso, setLasso] = useState(false);
+  const [pivot, setPivot] = useState<Point>();
+  const [pickingPivot, setPickingPivot] = useState(false);
   const [multi, setMulti] = useState(desk.startTool === 'multi');
   const { points: direct, setPoints: setDirect, snapping } = useContext(DeskState)!;
   const [isolated, setIsolated] = useState(false);
@@ -255,7 +270,18 @@ export function InternalEditor({
   const isPoint = target.kind === 'point';
   const edge = target.kind === 'edge';
   const isPath = !!mark && shapeModes.includes(mark.mode);
+  const group = id ? expandSelection(items, [id, ...extras]).filter((k) => k !== id) : [];
   const selected = items.filter((o) => o.mark.id === id || group.includes(o.mark.id));
+  const grouped =
+    !!mark?.selectionGroup && selected.every((o) => o.mark.selectionGroup === mark.selectionGroup);
+  const center =
+    panel === 'arrange' && selected.length
+      ? pivot ??
+        selectionPivot(
+          f,
+          selected.map((o) => o.mark),
+        )
+      : undefined;
   const row = mark && canReferencePatternLine(mark) ? rowAlong(f, mark, items) : [];
   const tracks = useMemo(() => rowsOnPiece(f, items), [f, items]);
   const placket = useMemo(
@@ -303,6 +329,9 @@ export function InternalEditor({
   const choosePanel = (next?: Panel) => {
     setEdgeStart(undefined);
     setPanel(next);
+    setNodeKeys([]);
+    setPivot(undefined);
+    setPickingPivot(false);
     if (next !== 'shape') setNormal(false);
     if (next !== 'row') setPickedDrill(undefined);
     if (next === 'trace') setPicks([]);
@@ -428,12 +457,14 @@ export function InternalEditor({
   }
   function select(next?: string, t: Target = whole, add = false) {
     setMoved(undefined);
-    if (next && next === id && (add || multi)) {
-      setSnap({ ...snap, id: group[0] });
-      setGroup(group.slice(1));
-      setTarget(whole);
-    } else if (next && (add || multi) && id && next !== id) {
-      setGroup(group.includes(next) ? group.filter((k) => k !== next) : [...group, next]);
+    if (next && (add || multi)) {
+      const current = id ? [id, ...group] : [];
+      const batch = expandSelection(items, [next]);
+      const updated = current.includes(next)
+        ? current.filter((k) => !batch.includes(k))
+        : [...current, ...batch];
+      setSnap({ ...snap, id: updated[0] });
+      setGroup(updated.slice(1));
       setTarget(whole);
     } else {
       if (next !== id) {
@@ -488,28 +519,29 @@ export function InternalEditor({
   }
   function shifted(t: Target, d: Point) {
     if (!mark || active?.lock) throw Error('Choose an editable object.');
-    return selected.map((o) => {
-      if (selected.length > 1 && o.mark.pointBindings?.length)
-        throw Error('Anchored objects follow their reference. Select only the free lines.');
-      if (o.lock) throw Error(o.lock);
-      return shift(f, o.mark, selected.length > 1 ? whole : t, d, linked);
-    });
+    if (panel === 'nodes') {
+      if (!nodeKeys.length) throw Error('Pick points first.');
+      return movable(selected).map((m) => {
+        if (m.internalRecipe || m.stationPair || m.mode === 'ellipse' || m.mode === 'rectangle')
+          throw Error('Select free paths to move their points together.');
+        return m.points.reduce(
+          (line, _, i) =>
+            nodeKeys.includes(m.id + ':' + i)
+              ? shift(f, line, { kind: 'point', index: i }, d)
+              : line,
+          m,
+        );
+      });
+    }
+    if (selected.length > 1) return translateSelection(f, movable(selected), d);
+    return [shift(f, mark, t, d, linked)];
   }
   function makeCopies(d: Point, done: boolean) {
     const count = numberOf(copiesCount);
     if (!Number.isInteger(count) || count < 1 || count > 256)
       throw Error('Choose 1 to 256 copies per operation.');
     const copies = Array.from({ length: count }, (_, step) =>
-      selected.map((o) => {
-        if (o.lock) throw Error(o.lock);
-        const m = unbind(f, o.mark);
-        return shift(
-          f,
-          { ...m, id: uuid(), internalSource: undefined, stationPair: undefined },
-          whole,
-          times(d, step + 1),
-        );
-      }),
+      duplicateSelection(f, movable(selected), times(d, step + 1)),
     ).flat();
     const next = put(marks, ...copies);
     if (!done) {
@@ -518,7 +550,12 @@ export function InternalEditor({
     }
     commit(next, copies[0]!.id);
     setMulti(false);
-    setGroup(copies.slice(1).map((m) => m.id));
+    setGroup(
+      copies
+        .slice(1)
+        .filter((m) => m.internalRecipe?.kind !== 'topstitch')
+        .map((m) => m.id),
+    );
     setIsolated(false);
   }
   function move(t: Target, d: Point, done: boolean, grab?: string) {
@@ -542,10 +579,17 @@ export function InternalEditor({
       }
       const grabbed = grab && items.find((o) => o.mark.id === grab);
       if (grabbed && !grabbed.lock) {
-        const moved = put(marks, shift(f, grabbed.mark, whole, d));
+        const keys = expandSelection(items, [grabbed.mark.id]);
+        const batch = movable(items.filter((o) => keys.includes(o.mark.id)));
+        const moved = put(
+          marks,
+          ...(batch.length > 1
+            ? translateSelection(f, batch, d)
+            : [shift(f, grabbed.mark, whole, d)]),
+        );
         if (done) {
           commit(moved, grabbed.mark.id);
-          remember([grabbed.mark.id]);
+          remember(keys);
           setGroup([]);
         } else setPreview(moved);
         return;
@@ -553,7 +597,7 @@ export function InternalEditor({
       const next = put(marks, ...shifted(t, d));
       if (done) {
         commit(next, id, t);
-        remember(selected.map((o) => o.mark.id));
+        if (panel !== 'nodes') remember(selected.map((o) => o.mark.id));
       } else setPreview(syncStations(marks, next));
     });
   }
@@ -1013,14 +1057,21 @@ export function InternalEditor({
                   if (mm <= 0) throw Error('Enter a positive distance.');
                   const before = internalFrame(source, moved.before);
                   const from = inventory(catalog, moved.before, pieceId);
-                  const replacements = moved.ids.map((key) =>
-                    shift(
-                      before,
-                      from.find((o) => o.mark.id === key)!.mark,
-                      moved.t,
-                      times(moved.direction, mm),
-                    ),
-                  );
+                  const replacements =
+                    moved.ids.length > 1
+                      ? translateSelection(
+                          before,
+                          movable(from.filter((o) => moved.ids.includes(o.mark.id))),
+                          times(moved.direction, mm),
+                        )
+                      : moved.ids.map((key) =>
+                          shift(
+                            before,
+                            from.find((o) => o.mark.id === key)!.mark,
+                            moved.t,
+                            times(moved.direction, mm),
+                          ),
+                        );
                   const next = validateInternal(
                     source,
                     moved.before,
@@ -1035,6 +1086,104 @@ export function InternalEditor({
             />
           </>
         );
+      case 'nodes':
+        return (
+          <>
+            <p>
+              Tap points on the selected lines. Drag a filled point to move all {nodeKeys.length}.
+            </p>
+            <Action run={() => setNodeKeys([])}>Clear points</Action>
+            <Action run={() => choosePanel()}>Done</Action>
+          </>
+        );
+      case 'arrange': {
+        if (!center) return null;
+        const batch = () => movable(selected);
+        const affected = new Set(
+          selected
+            .flatMap((o) => dependants(marks, o.mark.id).map((m) => m.id))
+            .filter((k) => !selected.some((o) => o.mark.id === k)),
+        );
+        return (
+          <>
+            <p>
+              {selected.length} selected
+              {affected.size ? ' · ' + affected.size + ' linked will follow' : ''}
+            </p>
+            <Action active={pickingPivot} run={() => setPickingPivot(!pickingPivot)}>
+              {pickingPivot ? 'Tap a pivot on the pattern' : 'Set pivot'}
+            </Action>
+            {pivot && <Action run={() => setPivot(undefined)}>Center pivot</Action>}
+            <PairFields
+              labels={['Angle °']}
+              values={[0]}
+              action='Rotate'
+              run={(v) => keep(() => transformSelection(f, batch(), center, numberOf(v), 1))}
+            />
+            <PairFields
+              labels={['Scale %']}
+              values={[100]}
+              action='Scale'
+              run={(v) => keep(() => transformSelection(f, batch(), center, 0, numberOf(v) / 100))}
+            />
+            <Action run={() => keep(() => transformSelection(f, batch(), center, 0, 1, true))}>
+              Mirror left / right
+            </Action>
+            <Action run={() => keep(() => transformSelection(f, batch(), center, 180, 1, true))}>
+              Mirror up / down
+            </Action>
+            {selected.length === 2 &&
+              selected.every((o) => canReferencePatternLine(o.mark)) &&
+              selected.map(({ mark: axis, name }) => {
+                if (markPath(f, axis).length !== 2) return null;
+                const original = selected.find((o) => o.mark.id !== axis.id)!;
+                return (
+                  <Action
+                    key={axis.id}
+                    run={() =>
+                      guard(() => {
+                        const line = original.mark;
+                        const shape = closed(line);
+                        const mirror = {
+                          ...newLine(
+                            piece,
+                            markPath(f, line).slice(0, shape ? 3 : 2),
+                            shape ? 'polygon' : 'line',
+                          ),
+                          linkedMirror: { sourceId: line.id, axisId: axis.id },
+                        };
+                        commit(put(marks, ...movable(selected), mirror), mirror.id);
+                        setGroup([]);
+                        setMulti(false);
+                      })
+                    }
+                  >
+                    Mirror {original.name} across {name} · linked
+                  </Action>
+                );
+              })}
+            {selected.length > 1 &&
+              (['x', 'y'] as const).map((axis) => (
+                <div key={axis} className='flex flex-wrap gap-1'>
+                  {(['min', 'middle', 'max', 'space'] as const).map((how, i) =>
+                    how === 'space' && selected.length < 3 ? null : (
+                      <Action
+                        key={how}
+                        run={() => keep(() => arrangeSelection(f, batch(), axis, how))}
+                      >
+                        {
+                          (axis === 'x'
+                            ? ['Left', 'Center X', 'Right', 'Space across']
+                            : ['Bottom', 'Center Y', 'Top', 'Space down'])[i]
+                        }
+                      </Action>
+                    ),
+                  )}
+                </div>
+              ))}
+          </>
+        );
+      }
       case 'more':
         return (
           <div className='grid grid-cols-2 gap-1'>
@@ -1616,6 +1765,27 @@ export function InternalEditor({
                     ? () => refine(true)
                     : undefined
                 }
+                nodeSet={
+                  panel === 'nodes'
+                    ? {
+                        keys: nodeKeys,
+                        toggle: (key) =>
+                          setNodeKeys((a) =>
+                            a.includes(key) ? a.filter((k) => k !== key) : [...a, key],
+                          ),
+                      }
+                    : undefined
+                }
+                lasso={lasso}
+                pivot={center}
+                pickPivot={
+                  pickingPivot && center
+                    ? (p) => {
+                        setPivot(p);
+                        setPickingPivot(false);
+                      }
+                    : undefined
+                }
                 boxSelect={
                   multi && !panel && !shaping && !drawing
                     ? (keys) => {
@@ -1777,7 +1947,8 @@ export function InternalEditor({
               >
                 <span className='min-w-0 truncate'>
                   {multi && !panel
-                    ? 'Tap or box select · drag selection · ' + selected.length
+                    ? (lasso ? 'Lasso · cross to add · ' : '→ Inside · ← Crossing · ') +
+                      selected.length
                     : drawing?.sketch
                       ? 'Drag to draw · lift to preview'
                       : drawing?.raw
@@ -1941,6 +2112,69 @@ export function InternalEditor({
                   </>
                 ) : (
                   <>
+                    {multi && (
+                      <Action active={lasso} run={() => setLasso(!lasso)}>
+                        Lasso
+                      </Action>
+                    )}
+                    {mark?.linkedMirror && (
+                      <>
+                        <Action run={() => select(mark.linkedMirror!.sourceId)}>Edit source</Action>
+                        <Action
+                          run={() =>
+                            keep(() => {
+                              const points = lineControls(f, mark);
+                              if (points.length > 256)
+                                throw Error('Too many points to release this path.');
+                              return [{ ...newLine(piece, points, mark.mode), id: mark.id }];
+                            })
+                          }
+                        >
+                          Release mirror
+                        </Action>
+                      </>
+                    )}
+                    {ready && selected.length > 0 && (
+                      <>
+                        {(selected.length > 1 || grouped) && (
+                          <Action
+                            run={() =>
+                              guard(() => {
+                                const selectionGroup = grouped ? undefined : uuid();
+                                const batch = movable(selected).map((m) => ({
+                                  ...m,
+                                  selectionGroup,
+                                }));
+                                commit(put(marks, ...batch));
+                                setGroup([]);
+                                setMulti(false);
+                              })
+                            }
+                          >
+                            {grouped ? 'Ungroup' : 'Group'}
+                          </Action>
+                        )}
+                        {(selected.length > 1 || target.kind === 'whole') && (
+                          <Action
+                            active={panel === 'arrange'}
+                            run={() => choosePanel(panel === 'arrange' ? undefined : 'arrange')}
+                          >
+                            Transform
+                          </Action>
+                        )}
+                        {selected.length > 1 &&
+                          selected.every(
+                            (o) =>
+                              !o.lock &&
+                              !o.mark.internalRecipe &&
+                              !o.mark.stationPair &&
+                              !['ellipse', 'rectangle'].includes(o.mark.mode),
+                          ) && <Action run={() => choosePanel('nodes')}>Move points</Action>}
+                        {selected.length > 1 && (
+                          <Action run={() => choosePanel('copy')}>Copy</Action>
+                        )}
+                      </>
+                    )}
                     <Action
                       active={panel === 'objects'}
                       run={() => choosePanel(panel === 'objects' ? undefined : 'objects')}
