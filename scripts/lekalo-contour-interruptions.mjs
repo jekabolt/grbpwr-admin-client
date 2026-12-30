@@ -107,6 +107,10 @@ export async function interruptions({ editor, center, useWebKit }) {
       else await tap(/^cancel$/i);
       await session.detach();
     }
+    if (process.argv.includes('--gestures-only')) {
+      await page.close();
+      continue;
+    }
     await at(point);
     if (await button(/^move$/i).count()) {
       await tap(/^move$/i);

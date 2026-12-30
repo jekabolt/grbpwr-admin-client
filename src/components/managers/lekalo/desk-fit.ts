@@ -31,20 +31,8 @@ import {
 import { linePath } from './hand-geometry';
 import { sampleWidthStations } from './local-back-width';
 
-export const tasks = {
-  armhole: 'Armhole depth',
-  hem: 'Panel length',
-  shoulder: 'Shoulder slope',
-  sleeve: 'Sleeve width',
-  sleeveLength: 'Sleeve · cap to cuff',
-  shoulderLength: 'Shoulder length',
-  neck: 'Neck drop',
-  waist: 'Waist width',
-  chest: 'Chest circumference',
-  depth: 'Depth',
-  width: 'Width',
-};
-export type Task = keyof typeof tasks;
+import { tasks, type Task } from './desk-landmarks';
+export { tasks, type Task };
 export type Reference = { from: string; to: string };
 export type Span = { pieceId: string; a: Point; b: Point };
 export type Basis = {
@@ -92,21 +80,42 @@ function vertex(ring: readonly Station[], key: string) {
   return v.pointMm;
 }
 export function landmarks(f: Fixture, id: string, task: Task) {
-  if (!f.canonicalShirt && !f.gradedShirt) return [];
+  const sample = f.canonicalShirt || f.gradedShirt;
   const { ring } = material(f, id);
+  const imported: Partial<Record<Task, RegExp>> = {
+    armhole: /arm[ _-]?hole|пройм/iu,
+    neck: /neck(line)?|горловин/iu,
+    shoulder: /shoulder|плеч/iu,
+    shoulderLength: /shoulder|плеч/iu,
+    sleeve: /sleeve[ _-]?underarm|under[ _-]?sleeve|шов рукав/iu,
+    sleeveLength: /sleeve[ _-]?underarm|under[ _-]?sleeve|шов рукав/iu,
+    hem: /\bside\b|боков/iu,
+    side: /\bside\b|боков/iu,
+    cap: /arm[ _-]?hole|sleeve[ _-]?cap|окат|пройм/iu,
+  };
   const matches =
-    task === 'armhole'
-      ? /armhole/i
-      : task === 'neck'
-        ? /^Neckline/i
-        : task === 'shoulder' || task === 'shoulderLength'
-          ? /^(Right|Left) shoulder/i
-          : task === 'sleeve' || task === 'sleeveLength'
-            ? /sleeve underarm/i
-            : task === 'hem'
-              ? /^(Right|Left) side/i
-              : null;
+    !sample || task === 'side' || task === 'cap'
+      ? imported[task]
+      : task === 'armhole'
+        ? /armhole/i
+        : task === 'neck'
+          ? /^Neckline/i
+          : task === 'shoulder' || task === 'shoulderLength'
+            ? /^(Right|Left) shoulder/i
+            : task === 'sleeve' || task === 'sleeveLength'
+              ? /sleeve underarm/i
+              : task === 'hem'
+                ? /^(Right|Left) side/i
+                : null;
   if (!matches) return [];
+  const label = (f.pieceDisplayNames?.get(id) ?? '') + ' ' + id;
+  const sleeve = /sleeve|рукав|^SL_| SL_/iu.test(label);
+  if (
+    !sample &&
+    ((task === 'armhole' && sleeve) || (task === 'neck' && /collar|воротник/iu.test(label)))
+  )
+    return [];
+  if (task === 'cap' && !sleeve) return [];
   const spans = f.seams
     .filter((s) => matches.test(s.name))
     .flatMap((seam) =>
@@ -118,11 +127,17 @@ export function landmarks(f: Fixture, id: string, task: Task) {
         )
           return [];
         const span = editableSeamSpan(f, seam, side, !i);
-        if (!span || !ring.some((v) => v.vertexId === span.start)) return [];
+        if (!span || ![span.start, span.end].every((key) => ring.some((v) => v.vertexId === key)))
+          return [];
         const high = vertex(ring, span.start).y >= vertex(ring, span.end).y;
         return [{ from: high ? span.start : span.end, to: high ? span.end : span.start }];
       }),
     );
+  if (task === 'cap' && spans.length) {
+    const top = ring.reduce((a, b) => (a.pointMm.y > b.pointMm.y ? a : b));
+    const bottom = spans.map((s) => s.to).sort((a, b) => vertex(ring, a).y - vertex(ring, b).y)[0]!;
+    return top.vertexId === bottom ? [] : [{ from: top.vertexId, to: bottom }];
+  }
   if (task === 'sleeveLength' && spans.length === 2) {
     const top = ring.reduce((a, b) => (a.pointMm.y > b.pointMm.y ? a : b));
     const bottom = spans.map((s) => s.to).sort((a, b) => vertex(ring, a).y - vertex(ring, b).y)[0]!;
@@ -131,7 +146,7 @@ export function landmarks(f: Fixture, id: string, task: Task) {
   if (task === 'sleeve')
     return spans.length === 2 ? [{ from: spans[0]!.from, to: spans[1]!.from }] : [];
   // Back neckline has two high corners. Locate its lowest station on the actual span.
-  if (task === 'neck' && id === 'BP' && spans.length) {
+  if (task === 'neck' && (id === 'BP' || !sample) && spans.length) {
     const a = spans[0]!;
     const arc = [edgeLengthSpan(ring, a.from, a.to)!, edgeLengthSpan(ring, a.to, a.from)!].sort(
       (a, b) => linePath(a.map((v) => v.pointMm)).total - linePath(b.map((v) => v.pointMm)).total,
@@ -143,7 +158,9 @@ export function landmarks(f: Fixture, id: string, task: Task) {
     const top = ring.reduce((a, b) => (a.pointMm.y > b.pointMm.y ? a : b));
     return [{ from: top.vertexId, to: spans[0]!.to }];
   }
-  return spans;
+  return spans.filter(
+    (s, i) => s.from !== s.to && spans.findIndex((v) => v.from === s.from && v.to === s.to) === i,
+  );
 }
 const angle = (a: Point, b: Point) => (Math.atan2(a.y - b.y, Math.abs(b.x - a.x)) * 180) / Math.PI;
 function cross(ring: readonly Station[], y: number) {
@@ -723,6 +740,7 @@ export function consequences(
   const impact = reviewContour(before.candidate, after.candidate, active, skipped, tolerance);
   return {
     seams: impact.seams.map((s) => ({
+      change: s,
       id: s.id,
       label:
         s.name +

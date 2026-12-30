@@ -244,6 +244,7 @@ export function LayoutBar({
   return (
     <div
       data-layout-bar=''
+      data-arranging={table.moving ? '' : undefined}
       className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-1'
     >
       <Command label='Exit shared table' onClick={exit}>

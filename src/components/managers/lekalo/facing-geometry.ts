@@ -169,6 +169,7 @@ export function facingPatternPiece(
   return {
     id,
     name,
+    facingOf: geometry.recipe ? undefined : sourcePieceId,
     outline: geometry.cut,
     facing: geometry.recipe,
     sewing: geometry.sewing,

@@ -1,5 +1,6 @@
 import { recoverGradeRange } from './grading/range-storage';
 import { parameters, validParameters, splitCubic, joinCubic } from './contour-cubic';
+import { landmarkSchema, type Landmark } from './desk-landmarks';
 import { savedPath, type SavedPath } from './desk-path';
 import { ruleSchema, type Rule } from './desk-rule-schema';
 import { recoverContour, recoverRange } from './contour-storage';
@@ -60,6 +61,7 @@ export type WorkspacePatternPiece = Readonly<{
   features?: CadTablePieceFeatures;
   grades?: Readonly<Record<string, readonly ShirtPoint[]>>;
   facing?: FacingRecipe;
+  facingOf?: string;
   layer?: Readonly<{ sourceId: string; side: 'over' | 'under' }>;
 }>;
 
@@ -99,6 +101,7 @@ export type WorkspacePatternGeometry = Readonly<{
   pieces: readonly WorkspacePatternPiece[];
   layerGuides?: readonly ShirtLayerGuide[];
   contourRules?: Rule[];
+  fitLandmarks?: readonly Landmark[];
   editablePaths?: SavedPath[];
   symmetryLinks?: readonly SymmetryLink[];
 }>;
@@ -111,6 +114,7 @@ export const workspacePatternSchema = z.strictObject({
   outlineInsertions: z.array(outlineInsertion).max(1024).optional(),
   layerGuides: z.array(shirtLayerGuideSchema).optional(),
   contourRules: z.array(ruleSchema).optional(),
+  fitLandmarks: z.array(landmarkSchema).optional(),
   editablePaths: z.array(savedPath).optional(),
   symmetryLinks: z
     .array(z.strictObject({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
@@ -144,6 +148,7 @@ export const workspacePatternSchema = z.strictObject({
         grades: z
           .record(z.string().regex(/^[A-Za-z0-9_-]{1,16}$/), z.array(point).min(3))
           .optional(),
+        facingOf: z.string().min(1).optional(),
         layer: z
           .strictObject({ sourceId: z.string().min(1), side: z.enum(['over', 'under']) })
           .optional(),

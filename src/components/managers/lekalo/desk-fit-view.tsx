@@ -1,4 +1,5 @@
 import { AtDrawing, AlignIcon } from './canvas-input';
+import { resolveLandmark, waistAnchor, type Landmark } from './desk-landmarks';
 import { cascade } from './studio-solve';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dartPaths } from './darts';
@@ -58,7 +59,7 @@ export type FitProps = {
   tolerance: Tolerance;
   message: string;
   close: () => void;
-  keep: (next: DeskState, id: string, seam?: string) => void;
+  keep: (next: DeskState, id: string, seam?: string, route?: string[]) => void;
   canvas: (props: BoardDrawing) => ReactNode;
 };
 const ink = 'var(--color-highlightColor)',
@@ -75,6 +76,7 @@ function safe<T>(fn: () => T) {
 }
 const modes = { Shape: 'Fit', Balance: 'Balance', Join: 'True seam' };
 export function FitBoard({
+  remember,
   cancelFitting,
   state,
   active,
@@ -88,7 +90,7 @@ export function FitBoard({
   close,
   canvas,
   message,
-}: FitProps) {
+}: FitProps & { remember: (task: Task, landmark: Landmark | null) => void }) {
   const original = state.plan.candidate;
   const phone = useMediaQuery(
     '(max-width: 37.49rem), (max-height: 31.25rem) and (max-width: 60rem) and (any-pointer: coarse)',
@@ -120,11 +122,16 @@ export function FitBoard({
   const [key, chooseSeam] = useState(selected);
   const seam = seams.find((s) => s.id === key) ?? seams[0];
   const ids = seam ? [seam.sideA.pieceId, seam.sideB.pieceId] : [];
+  const anchors = state.plan.geometry?.fitLandmarks?.filter((a) => a.pieceId === active);
+  const waist = anchors?.find((v) => v.task === 'waist');
+  const waistY = waist && resolveLandmark(original, waist)?.level;
   const [task, chooseTask] = useState<Task>(
     () =>
+      anchors?.at(-1)?.task ??
       (['armhole', 'sleeve', 'shoulder', 'hem'] as Task[]).find((t) =>
         safe(() => landmarks(original, active, t).length),
-      ) ?? 'depth',
+      ) ??
+      'depth',
   );
   const [end, pivot] = useState<TrueSeamEnd>('start');
   const [tangent, fix] = useState<TrueTangentMode>('blend');
@@ -138,7 +145,7 @@ export function FitBoard({
   const [extra, advanced] = useState(false);
   const [who, view] = useState(active);
   const [readout, index] = useState(0);
-  const [level, setLevel] = useState(() => waistLevel(original, active));
+  const [level, setLevel] = useState(() => (waist ? waistY ?? NaN : waistLevel(original, active)));
   const [manual, pick] = useState<string[]>();
   const [preset, choose] = useState(0);
   const [error, warn] = useState('');
@@ -156,10 +163,20 @@ export function FitBoard({
   const [options, setOptions] = useState<Partial<Record<Choice, Trial | string>>>({});
   const deg = task === 'shoulder';
   const split = ['sleeve', 'waist', 'chest'].includes(task);
-  const auto = useMemo(
-    () => safe(() => landmarks(original, active, task)) ?? [],
-    [original, active, task],
-  );
+  const saved = anchors?.find((a) => a.task === task);
+  const resolved = useMemo(() => saved && resolveLandmark(original, saved), [original, saved]);
+  const auto = useMemo(() => {
+    if (saved && !resolved) return [];
+    const proposed = safe(() => landmarks(original, active, task)) ?? [];
+    if (!resolved || task === 'waist') return proposed;
+    return [resolved, ...proposed.filter((v) => v.from !== resolved.from || v.to !== resolved.to)];
+  }, [original, active, task, saved, resolved]);
+  const suggested =
+    !original.canonicalShirt &&
+    !original.gradedShirt &&
+    !manual &&
+    !!auto[preset] &&
+    (!resolved || preset !== 0);
   const refs = manual
     ? manual.length === 2
       ? { from: manual[0]!, to: manual[1]! }
@@ -215,7 +232,11 @@ export function FitBoard({
     [relatedSeam, result, compare, state, skipped, tolerance],
   );
   const hints = [
-    ...impacts.map((v) => seamLabel(v.label)),
+    ...impacts.map((v) => {
+      const s = seams.find((s) => s.id === v.id);
+      if (!s || !v.change.row || !v.warning) return seamLabel(v.label);
+      return seamLabel(s.name) + ' · ' + seamHeadline(namedSeam(v.change, name));
+    }),
     ...(info?.checks ?? []),
     ...(info?.measures ?? []),
   ];
@@ -366,6 +387,17 @@ export function FitBoard({
     };
   });
   const allowDirect = shape && task !== 'chest' && task !== 'waist';
+  const prominent = useMemo(() => {
+    const keys = new Set(auto.flatMap((v) => [v.from, v.to]));
+    return ring.filter((v, i) => {
+      if (keys.has(v.vertexId)) return true;
+      const a = ring[(i + ring.length - 1) % ring.length]!.pointMm,
+        b = ring[(i + 1) % ring.length]!.pointMm,
+        p = v.pointMm;
+      const size = dist(a, p) * dist(b, p);
+      return size > 0 && ((p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)) / size < 0.9;
+    });
+  }, [auto, ring]);
   function tap(p: Point, unit: number) {
     if (!shape || task === 'chest' || grip.current) return;
     if (task === 'waist') {
@@ -374,12 +406,40 @@ export function FitBoard({
       return;
     }
     if (!manual && auto.length) return;
-    const closest = ring.reduce((a, b) => (dist(p, a.pointMm) < dist(p, b.pointMm) ? a : b));
+    const visible = prominent.filter((v) => dist(v.pointMm, p) < (touch ? 9 : 4) * unit);
+    const closest = (visible.length ? visible : ring).reduce((a, b) =>
+      dist(p, a.pointMm) < dist(p, b.pointMm) ? a : b,
+    );
     if (dist(p, closest.pointMm) > 24 * unit) return;
     clear();
+    if (manual?.length === 1 && manual[0] === closest.vertexId) {
+      warn('Choose a different point to move.');
+      return;
+    }
     pick(manual?.length === 1 ? [manual[0]!, closest.vertexId] : [closest.vertexId]);
   }
 
+  function setReference(remove = false) {
+    try {
+      const anchor = remove
+        ? null
+        : task === 'waist'
+          ? waistAnchor(original, active, level)
+          : refs
+            ? { pieceId: active, task, sewing, from: refs.from, to: refs.to }
+            : undefined;
+      if (anchor === undefined) return;
+      clear();
+      previews.current.clear();
+      remember(task, anchor);
+      choose(0);
+      pick(undefined);
+      if (remove && task === 'waist') setLevel(waistLevel(original, active));
+    } catch (e) {
+      warn(problem(e));
+    }
+  }
+  const selecting = allowDirect && !refs;
   const tip =
     task === 'waist'
       ? 'Tap the waist level · drag to change width'
@@ -388,7 +448,9 @@ export function FitBoard({
         : !refs
           ? manual?.length === 1
             ? 'Tap the point to move'
-            : 'Tap the fixed reference on the outline'
+            : saved && !resolved
+              ? 'Reference missing. Tap the fixed point again.'
+              : 'Tap the fixed reference on the outline'
           : task === 'armhole' && active === 'BP_1'
             ? 'Back below yoke · drag the underarm'
             : task === 'sleeveLength'
@@ -420,7 +482,9 @@ export function FitBoard({
   }
   const instruction = shape
     ? task === 'waist' && !base
-      ? 'Tap a clear level crossing the two sides. Check dart legs.'
+      ? !Number.isFinite(level)
+        ? 'Waist reference lost. Tap the waist level again.'
+        : 'Tap a clear level crossing the two sides. Check dart legs.'
       : task === 'chest' && !base
         ? 'Choose a shirt with a verified placket and side seams.'
         : tip
@@ -662,6 +726,8 @@ export function FitBoard({
                 clear();
                 resetTouch();
                 chooseTask(e.target.value as Task);
+                if (e.target.value === 'waist')
+                  setLevel(waist ? waistY ?? NaN : waistLevel(original, active));
                 choose(0);
                 pick(undefined);
                 enter('');
@@ -904,6 +970,20 @@ export function FitBoard({
                       strokeWidth={unit}
                     />
                   ))}
+                {selecting &&
+                  prominent.map((v) => (
+                    <circle
+                      data-fit-station={v.vertexId}
+                      key={v.vertexId}
+                      pointerEvents='none'
+                      cx={v.pointMm.x}
+                      cy={-v.pointMm.y}
+                      r={unit * 2.5}
+                      fill={paper}
+                      stroke={ink}
+                      strokeWidth={unit}
+                    />
+                  ))}
                 {shape && firstTap && (
                   <circle
                     pointerEvents='none'
@@ -1083,7 +1163,7 @@ export function FitBoard({
           </div>
         )}
         {mode === 'Balance' && !comparing && adjustments}
-        {(shape || join) && (
+        {((shape && !selecting) || join) && (
           <AtDrawing
             kind={join ? 'joint' : 'fit'}
             target={
@@ -1175,6 +1255,43 @@ export function FitBoard({
                 )}
               </div>
               {shape && extra && <span data-smoothing-hint=''>{smoothHint}</span>}
+              {shape &&
+                !result &&
+                !extra &&
+                base &&
+                task !== 'chest' &&
+                state.plan.geometry &&
+                (manual ||
+                  suggested ||
+                  (task === 'waist' && level !== waistY) ||
+                  (saved && resolved && preset === 0)) && (
+                  <div
+                    data-fit-reference=''
+                    className='flex items-center justify-between border-t border-borderColor'
+                  >
+                    {manual || suggested || (task === 'waist' && level !== waistY) ? (
+                      <>
+                        <span>
+                          {suggested
+                            ? 'Suggested points'
+                            : task === 'waist'
+                              ? 'Waist level'
+                              : 'Selected points'}
+                        </span>
+                        <Command label='Save fit reference' onClick={() => setReference()}>
+                          {suggested ? 'Confirm points' : 'Remember'}
+                        </Command>
+                      </>
+                    ) : saved && resolved && preset === 0 ? (
+                      <>
+                        <span>Saved reference</span>
+                        <Command label='Remove fit reference' onClick={() => setReference(true)}>
+                          Forget
+                        </Command>
+                      </>
+                    ) : null}
+                  </div>
+                )}
             </div>
           </AtDrawing>
         )}

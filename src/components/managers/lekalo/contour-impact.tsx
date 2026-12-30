@@ -16,6 +16,8 @@ function action(step: DeskCommand) {
     if (patch.remove.length && !patch.put.length) return 'Drawing removed';
     return '';
   }
+  if ('landmark' in step)
+    return step.landmark ? 'Reference points saved' : 'Reference points cleared';
   if ('rules' in step) return 'Constraints changed';
   if ('pair' in step)
     return step.pair[0].operation.kind === 'notch'
@@ -117,7 +119,7 @@ export function DraftImpact({
     );
   }
   if (!current)
-    return steps.some((step) => 'rules' in step) ? null : (
+    return steps.some((step) => 'rules' in step || 'landmark' in step) ? null : (
       <div className='py-stack'>No changes in this draft</div>
     );
   return (

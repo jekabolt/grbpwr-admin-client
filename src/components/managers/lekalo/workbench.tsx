@@ -11476,7 +11476,8 @@ function ShirtWorkbench({
       apply: (options) => {
         const rules = options?.rules ?? workspacePattern.contourRules;
         assertRules(candidate, rules, pointsOfMeasure);
-        const updated = options?.geometry ?? geometry;
+        const input = options?.geometry ?? geometry;
+        const updated = options?.fitLandmarks ? { ...input, fitLandmarks: options.fitLandmarks } : input;
         const committed =
           rules === workspacePattern.contourRules ? updated : { ...updated, contourRules: rules };
         const range = options?.range;
@@ -11486,16 +11487,16 @@ function ShirtWorkbench({
         const links = seams !== customSeams;
         const linked = options?.draft !== undefined ? options : undefined;
         if (linked) {
-          if (!gradeVersion || (!contourOrigin && !linked.draft) || draft.dirty || structure || links)
+          if (!gradeVersion || (!contourOrigin && !linked.draft) || draft.dirty || input !== workspacePattern || links)
             throw Error('Finish the current edit before applying.');
           return gradeVersion.withContourDraft(linked.draft, () => {
             // A notch does not change the outline. Writing even an empty
             // piece-edits record here invalidates an otherwise unchanged size.
-            if (next === pieceEdits && includeMarks) {
-              saveGradeMarks(marks);
+            if (next === pieceEdits && (includeMarks || structure)) {
+              saveGradeMarks(marks, gradeVersion, committed);
               return;
             }
-            let state = workspacePattern;
+            let state = committed;
             const previous = applyShirtPieceEdits(baseFixture, pieceEdits);
             const resolved = { ...pieceEdits };
             const linkedNotches: string[] = [];
@@ -11514,7 +11515,7 @@ function ShirtWorkbench({
               state = updated;
               if (resolved[id]) resolved[id] = { ...resolved[id], ...shirtPieceDimensions(piece), moves: [] };
             }
-            if (state === workspacePattern) throw Error('Move the selected contour before applying.');
+            if (state === committed) throw Error('Move the selected contour before applying.');
             const edits = Object.keys(resolved).some(id => resolved[id] !== pieceEdits[id]) ? resolved : pieceEdits;
             const plan = prepareWorkspaceGeometry(state, customSeams, fasteners, edits, true, {
               ...context, pieceEdits: edits,

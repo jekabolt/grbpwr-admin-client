@@ -154,9 +154,19 @@ export function cascade(
   // already displayed join. Include both sides and indirect symmetry edits.
   const primary = preview.plan.candidate.seams.find((v) => v.id === first);
   const fixed = new Set(seed.steps.map((step) => step.pieceId));
+  const initial = reviewContour(
+    parent.plan.candidate,
+    preview.plan.candidate,
+    id,
+    skipped,
+    tolerance,
+  );
+  for (const changed of initial.changedIds) fixed.add(changed);
   if (primary) {
     fixed.add(primary.sideA.pieceId);
     fixed.add(primary.sideB.pieceId);
+    for (const side of [...(primary.sideATail ?? []), ...(primary.sideBTail ?? [])])
+      fixed.add(side.pieceId);
   }
   function signature(s: DeskState) {
     const f = s.plan.candidate;
@@ -186,7 +196,7 @@ export function cascade(
     );
     if (impact.notices.some((n) => n.status === 'Removed' || n.status === 'Not measured'))
       throw Error('Unverified seam. Review the join manually.');
-    const pending = impact.seams.filter((s) => needsLinkedFix(s, tolerance));
+    const pending = impact.seams.filter((s) => needsLinkedFix(s, tolerance) && !done.has(s.id));
     if (impact.seams.some((s) => done.has(s.id) && !seamWithinTolerance(s, tolerance)))
       throw Error('A correction reopens a previous join. Adjust the pieces together.');
     const seam = pending[0];
@@ -206,7 +216,24 @@ export function cascade(
     for (const choice of ['first', 'second', 'both'] as const) {
       try {
         const option = balance(current, id, seam.id, choice, skipped, tolerance);
-        if (!option.correction?.risk && signature(option.next) === locked) options[choice] = option;
+        if (option.correction?.risk || signature(option.next) !== locked) continue;
+        const rechecked = reviewContour(
+          parent.plan.candidate,
+          option.next.plan.candidate,
+          id,
+          skipped,
+          tolerance,
+          undefined,
+          undefined,
+          new Set([...done, seam.id]),
+        );
+        if (
+          rechecked.notices.some((n) => n.status === 'Removed' || n.status === 'Not measured') ||
+          !rechecked.seams.some((v) => v.id === seam.id && seamWithinTolerance(v, tolerance)) ||
+          rechecked.seams.some((v) => done.has(v.id) && !seamWithinTolerance(v, tolerance))
+        )
+          continue;
+        options[choice] = option;
       } catch {
         continue;
       }
@@ -222,4 +249,43 @@ export function cascade(
     done.add(seam.id);
   }
   throw Error('Review linked seams separately.');
+}
+
+// Keep the full set of edited pieces fixed, including implicit mirrors and layers.
+export function matchPeer(
+  state: DeskState,
+  id: string,
+  seam: string,
+  skipped: ReadonlySet<string>,
+  tolerance: Tolerance,
+) {
+  const before = reviewContour(state.source, state.plan.candidate, id, skipped, tolerance);
+  const target = before.seams.find((v) => v.id === seam);
+  if (!target?.row || !needsLinkedFix(target, tolerance))
+    throw Error('Review this existing join in Balance.');
+  const { sideA, sideB, sideATail, sideBTail } = target.row.seam;
+  if (sideATail?.length || sideBTail?.length) throw Error('Adjust a multi-piece seam together.');
+  const a = before.changedIds.has(sideA.pieceId),
+    b = before.changedIds.has(sideB.pieceId);
+  if (a === b) throw Error('Choose the side to adjust in Balance.');
+  const choice = a ? 'second' : 'first';
+  const fix = balance(state, id, seam, choice, skipped, tolerance);
+  if (!fix.correction || fix.correction.risk || fix.correction.newGaps)
+    throw Error('The adjustment affects another join. Compare fixes in Balance.');
+  const impact = reviewContour(
+    state.plan.candidate,
+    fix.next.plan.candidate,
+    id,
+    skipped,
+    tolerance,
+    undefined,
+    undefined,
+    new Set([seam]),
+  );
+  if (
+    [...impact.changedIds].some((v) => before.changedIds.has(v)) ||
+    !impact.seams.some((v) => v.id === seam && seamWithinTolerance(v, tolerance))
+  )
+    throw Error('The original edit cannot stay fixed. Adjust the pieces together.');
+  return { next: fix.next, peer: a ? sideB.pieceId : sideA.pieceId };
 }

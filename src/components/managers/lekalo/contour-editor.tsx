@@ -31,6 +31,7 @@ import { createPortal } from 'react-dom';
 import {
   Input,
   CheckboxCommon,
+  Close,
   CheckIcon,
   EnterFullScreenIcon,
   BorderDashedIcon,
@@ -329,10 +330,71 @@ function endpointNames(a: Point, b: Point) {
       ? ['top', 'bottom']
       : ['bottom', 'top'];
 }
+const editObstacles =
+  '[data-point-caption],[data-draft-curve-handle],[data-edge-dimension],[data-selected-edge-end],[data-contour-tools] > [role=alert]';
+
 function outlineDirection(p: Point, q: Point) {
   const i = (Math.round(Math.atan2(q.y - p.y, q.x - p.x) / (Math.PI / 4)) + 8) % 8;
   return ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'][i]!;
 }
+function MoveDirections({
+  direction,
+  select,
+  nudge,
+  close,
+  title,
+}: {
+  direction?: Direction;
+  select: (name: Direction) => void;
+  nudge?: (delta: Point) => void;
+  close?: () => void;
+  title: string;
+}) {
+  // A fresh menu always starts in manual entry, including after a one-tap move.
+  const [step, setStep] = useState<1 | 5>();
+  const amount = nudge && step;
+  return (
+    <>
+      {(nudge || close) && (
+        <div className='flex items-center justify-between'>
+          {nudge ? (
+            <div role='group' aria-label='Move distance' className='flex flex-1'>
+              <Command pressed={!step} onClick={() => setStep(undefined)}>
+                Enter distance
+              </Command>
+              {([1, 5] as const).map((mm) => (
+                <Command key={mm} pressed={step === mm} onClick={() => setStep(mm)}>
+                  {mm} mm
+                </Command>
+              ))}
+            </div>
+          ) : (
+            <span className='pl-2'>{title}</span>
+          )}
+          {close && <Close aria-label='Close movement options' onClick={close} />}
+        </div>
+      )}
+      <div data-move-directions='' className='grid grid-cols-2 border-y border-borderColor'>
+        {(['Down', 'Up', 'Left', 'Right'] as const).map((name, i) => (
+          <Command
+            key={name}
+            label={amount ? 'Move ' + name.toLowerCase() + ' ' + amount + ' mm' : name}
+            pressed={amount ? undefined : direction === name}
+            onClick={() => {
+              if (!amount || !nudge) return select(name);
+              const axis = directions[name];
+              nudge({ x: axis.x * amount, y: axis.y * amount });
+            }}
+          >
+            {['↓', '↑', '←', '→'][i]} {name}
+            {amount && ' ' + amount + ' mm'}
+          </Command>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function ContourEditor({
   desk,
   openDesk,
@@ -558,6 +620,12 @@ function ContourEditor({
   const [reviewKey, setReviewKey] = useState<string>();
   const tableExit = useRef<(() => void) | undefined>(undefined);
   const [panel, setPanel] = useState<Panel>();
+  const bottomControls = useMediaQuery(
+    '(max-width: 37.49rem), (max-height: 31.25rem) and (max-width: 60rem) and (any-pointer: coarse)',
+  );
+  const inlineMotion = panel === 'motion' && !bottomControls;
+  const atSelection =
+    !bottomControls && panel && ['pick', 'handle', 'range', 'mode', 'actions'].includes(panel);
   const [pad, setPad] = useState<number>();
   const [right, setRight] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -2848,36 +2916,22 @@ function ContourEditor({
       case 'motion':
         return (
           <>
-            {!keyboardHints && !dirty && !!selection.ids.length && (
-              <FineMove
-                large={5}
-                move={(x, y) => guard(() => apply(deltaDraft(selection, { x, y })))}
-              />
-            )}
+            <MoveDirections
+              title={title}
+              direction={direction}
+              select={relative}
+              close={inlineMotion ? () => open() : undefined}
+              nudge={
+                !keyboardHints && !dirty && selection.ids.length
+                  ? (delta) => guard(() => apply(deltaDraft(selection, delta)))
+                  : undefined
+              }
+            />
             {!!(selection.edge || selection.chain) && (
               <>
                 <Command onClick={() => relative('Outside')}>Outside</Command>
                 <Command onClick={() => relative('Inside')}>Inside</Command>
-                {!dirty && <Command onClick={startAlong}>Along line</Command>}
               </>
-            )}
-            <div className='grid grid-cols-2 border-y border-borderColor'>
-              {(['Down', 'Up', 'Left', 'Right'] as const).map((name, i) => (
-                <Command
-                  key={name}
-                  label={name}
-                  pressed={direction === name}
-                  onClick={() => relative(name)}
-                >
-                  {['↓', '↑', '←', '→'][i]} {name}
-                </Command>
-              ))}
-            </div>
-            {!keyboardHints && !dirty && !!selection.ids.length && (
-              <FineMove
-                large={5}
-                move={(x, y) => guard(() => apply(deltaDraft(selection, { x, y })))}
-              />
             )}
             <Command label='Move' onClick={() => motion('move')}>
               Move · X/Y
@@ -2892,6 +2946,9 @@ function ContourEditor({
             </Command>
             {draft && <Command onClick={() => motion('distance')}>Distance</Command>}
             {ordered && <Command onClick={() => view('zone')}>Range</Command>}
+            {(selection.edge || selection.chain) && !dirty && (
+              <Command onClick={startAlong}>Along line</Command>
+            )}
             {selection.edge && !dirty && (
               <>
                 <Command
@@ -2954,6 +3011,7 @@ function ContourEditor({
           <>
             {!keyboardHints && !dirty && activeGrip && (
               <FineMove
+                labelled
                 large={5}
                 move={(x, y) =>
                   guard(() =>
@@ -2986,7 +3044,9 @@ function ContourEditor({
       case 'range':
         return (
           <>
-            <div className='border-b border-borderColor p-2'>Influence along the contour</div>
+            {!atSelection && (
+              <div className='border-b border-borderColor p-2'>Influence along the contour</div>
+            )}
             <Command
               pressed={single}
               onClick={() => {
@@ -3044,11 +3104,13 @@ function ContourEditor({
       case 'actions':
         return (
           <>
-            <div className='border-b border-borderColor p-2 text-labelColor'>
-              {tab === 'curve'
-                ? 'Curve continuity'
-                : title + ' · ' + (stitch ? 'stitch line' : 'cut line')}
-            </div>
+            {!atSelection && (
+              <div className='border-b border-borderColor p-2 text-labelColor'>
+                {tab === 'curve'
+                  ? 'Curve continuity'
+                  : title + ' · ' + (stitch ? 'stitch line' : 'cut line')}
+              </div>
+            )}
             {selection.edge && panel === 'actions' && (
               <Command
                 onClick={() => {
@@ -3760,6 +3822,7 @@ function ContourEditor({
           })()}
         {panel === 'pick' && (
           <circle
+            data-pick-anchor=''
             cx={pickCenter.x}
             cy={-pickCenter.y}
             r={12 * unit}
@@ -3925,6 +3988,7 @@ function ContourEditor({
             />
             <circle cx={positions[first]!.x} cy={-positions[first]!.y} r={4 * unit} fill={stroke} />
             <text
+              data-point-caption=''
               x={positions[first]!.x + 10 * unit}
               y={-positions[first]!.y - 12 * unit}
               fontSize={12 * unit}
@@ -4366,7 +4430,9 @@ function ContourEditor({
           <div
             ref={dock}
             data-contour-tools=''
-            data-tool-space={!panel && (tab === 'move' || tab === 'curve') ? '' : undefined}
+            data-tool-space={
+              (!panel || inlineMotion) && (tab === 'move' || tab === 'curve') ? '' : undefined
+            }
             className='pointer-events-none absolute inset-0 z-30 select-none text-small'
             onPointerDown={(e) => {
               // An intervening tool action ends an edge double-tap sequence.
@@ -4552,7 +4618,44 @@ function ContourEditor({
                 }}
               />
             )}
-            {panel && panel !== 'table' && (
+            {inlineMotion && (
+              <AtDrawing target='[data-input-anchor]' kind='motion' avoid={editObstacles}>
+                <div data-motion-menu='' role='group' aria-label='Movement options'>
+                  {menu()}
+                </div>
+              </AtDrawing>
+            )}
+            {atSelection && (
+              <AtDrawing
+                target={panel === 'pick' ? '[data-pick-anchor]' : '[data-input-anchor]'}
+                kind='selection'
+                avoid={editObstacles}
+              >
+                <div
+                  data-contour-panel={panel}
+                  data-selection-menu=''
+                  role='group'
+                  aria-label='Selection controls'
+                >
+                  {panel !== 'pick' && (
+                    <div className='flex items-center justify-between pl-2'>
+                      <span>
+                        {panel === 'range'
+                          ? 'Influence along the contour'
+                          : panel === 'handle'
+                            ? 'Curve handles'
+                            : title}
+                      </span>
+                      <Command label='Close selection controls' onClick={() => open()}>
+                        ×
+                      </Command>
+                    </div>
+                  )}
+                  {menu()}
+                </div>
+              </AtDrawing>
+            )}
+            {panel && panel !== 'table' && !inlineMotion && !atSelection && (
               <div
                 data-contour-panel={panel}
                 data-top={
@@ -4684,7 +4787,7 @@ function ContourEditor({
                       ) : (
                         <span className='shrink-0 px-1 text-labelColor'>{title}</span>
                       ))}
-                    <AtDrawing target='[data-input-anchor]' kind='edit'>
+                    <AtDrawing target='[data-input-anchor]' kind='edit' avoid={editObstacles}>
                       <Command
                         menu
                         label={modeName === 'Move' ? 'X / Y' : modeName}
@@ -4788,7 +4891,9 @@ function ContourEditor({
                       </Command>
                     ) : (
                       <>
-                        {ordered && <Command onClick={() => view('zone')}>Range</Command>}
+                        {ordered && panel !== 'motion' && (
+                          <Command onClick={() => view('zone')}>Range</Command>
+                        )}
                         {!dirty &&
                           selection.ids.length === 2 &&
                           !selection.edge &&

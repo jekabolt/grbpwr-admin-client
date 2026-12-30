@@ -2,6 +2,13 @@ import { layerNames } from './grading/layer-names';
 import { notchReferenceSchema, type NotchReference } from './notch-distance';
 import { shirtConstructionFeatures } from './sewing';
 import { dist } from 'lib/grade-map/geom';
+import {
+  landmarkSchema,
+  landmarkTask,
+  resolveLandmark,
+  type Landmark,
+  type Task,
+} from './desk-landmarks';
 import { extractOperation, type ExtractOperation } from './desk-extract';
 import { pathNodes } from './desk-path';
 import { shirtDartsSchema } from './darts';
@@ -64,7 +71,9 @@ export type FitStep =
       operation: Extract<ContourOperation, { kind: 'reshape' | 'split' | 'allowance' }>;
     };
 export type FitCommand = { pieceId: string; fitting: string; steps: FitStep[] };
+type ReferenceStep = { pieceId: string; task: Task; landmark: Landmark | null };
 export type DeskCommand =
+  | ReferenceStep
   | FitCommand
   | { pieceId: string; internal: InternalPatch }
   | { pieceId: string; rules: Rule[] }
@@ -82,6 +91,24 @@ export type DeskState = {
 };
 
 export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
+  if ('landmark' in step) {
+    if (!parent.geometry) throw Error('Open the pattern to save reference points.');
+    const { pieceId, task } = step;
+    const saved = (parent.geometry.fitLandmarks ?? []).filter(
+      (v) => v.pieceId !== pieceId || v.task !== task,
+    );
+    if (step.landmark) {
+      const entry = landmarkSchema.parse(step.landmark);
+      if (
+        entry.task !== task ||
+        entry.pieceId !== pieceId ||
+        !resolveLandmark(parent.candidate, entry)
+      )
+        throw Error('Select both reference points again.');
+      saved.push(entry);
+    }
+    return { ...parent, geometry: { ...parent.geometry, fitLandmarks: saved } };
+  }
   if ('rules' in step) {
     const rules = ruleSchema.array().parse(step.rules);
     // Allow removal of a stale reference even when another invalid lock remains.
@@ -99,11 +126,16 @@ export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
       ? step.steps.reduce<ContourPlan>((plan, part) => runGeometry(plan, part), parent)
       : runGeometry(parent, step);
   assertRules(next.candidate, parent.rules, parent.poms);
-  return { ...next, rules: parent.rules };
+  const fitLandmarks = parent.geometry?.fitLandmarks;
+  const geometry =
+    fitLandmarks && next.geometry && fitLandmarks !== next.geometry.fitLandmarks
+      ? { ...next.geometry, fitLandmarks }
+      : next.geometry;
+  return { ...next, geometry, rules: parent.rules };
 }
 function runGeometry(
   parent: ContourPlan,
-  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand>,
+  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand | ReferenceStep>,
 ) {
   if ('internal' in step) {
     if (!parent.internal) throw Error('Internal geometry unavailable.');
@@ -199,17 +231,25 @@ export function commitDesk(
     return commitGradeDesk(state, current, options);
   if (state.past.length) {
     assertRules(state.plan.candidate, state.plan.rules, state.plan.poms);
-    state.plan.apply(
-      state.plan.rules === undefined ? options : { ...options, rules: state.plan.rules },
-    );
+    applyDesk(state, options);
   }
+}
+
+// Only send the changed metadata. Grading builds the final geometry from
+// its own size document and must retain that document's version checks.
+function applyDesk(state: DeskState, options?: import('./contour-review').DeskCommit) {
+  const { plan } = state;
+  if (state.past.some((s) => 'landmark' in s))
+    options = { ...options, fitLandmarks: plan.geometry?.fitLandmarks };
+  if (plan.rules !== undefined) options = { ...options, rules: plan.rules };
+  plan.apply(options);
 }
 
 function commitGradeDesk(state: DeskState, current: ShirtFixture, draft?: string | null) {
   if (state.source !== current)
     throw new Error('Pattern changed. Reopen this draft before applying.');
   if (!state.past.length) return;
-  if (draft === undefined) return state.plan.apply();
+  if (draft === undefined) return applyDesk(state);
   const movement = state.past.some(
     (step) =>
       'proposal' in step ||
@@ -241,8 +281,9 @@ function commitGradeDesk(state: DeskState, current: ShirtFixture, draft?: string
         kind !== 'notch' && kind !== 'revise-notch' && kind !== 'remove-notch',
     )
   )
-    return state.plan.apply();
-  state.plan.apply({ draft });
+    return applyDesk(state);
+  assertRules(state.plan.candidate, state.plan.rules, state.plan.poms);
+  applyDesk(state, { draft });
 }
 
 const key = z.string().min(1);
@@ -333,6 +374,7 @@ const fitStep = z.union([
   z.object({ pieceId: key, repair }).strict(),
 ]);
 const command = z.union([
+  z.object({ pieceId: key, task: landmarkTask, landmark: landmarkSchema.nullable() }).strict(),
   z
     .object({ pieceId: key, fitting: key.max(160), steps: z.array(fitStep).min(1).max(16) })
     .strict(),
