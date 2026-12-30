@@ -160,6 +160,12 @@ export function shift(
     (mark.stationPair || (anchor.translate && mark.internalRecipe?.kind === 'pocket')) &&
     (target.kind === 'whole' || (target.kind === 'point' && target.index === anchor.index))
   ) {
+    if (anchor.level)
+      return bind(mark, {
+        ...anchor,
+        offsetMm: anchor.offsetMm + delta.x,
+        level: { ...anchor.level, dropMm: anchor.level.dropMm - delta.y },
+      });
     const ref = patternBindingReference(f, mark.pieceId, anchor.reference);
     const path = ref && pathOf(ref.points, false);
     if (!path || !ref) throw Error('The anchor line is missing.');
@@ -280,22 +286,37 @@ export function transformLine(
   m: PatternMark,
   angle: number,
   mirror = false,
+  pivot?: Point,
+  scale = 1,
 ): PatternMark {
   if (m.pointBindings?.length) throw Error('Release anchors before rotating or reflecting a line.');
   const piece = pieceOf(f, m);
   const mark = angle && ['ellipse', 'rectangle'].includes(m.mode) ? editablePath(f, m) : m;
   const nodes = lineControls(f, mark);
-  const center = times(nodes.reduce(add, { x: 0, y: 0 }), 1 / nodes.length);
+  const center = pivot ?? times(nodes.reduce(add, { x: 0, y: 0 }), 1 / nodes.length);
   const a = (angle * Math.PI) / 180;
-  const rotate = ({ x, y }: Point) => ({
-    x: (mirror ? -x : x) * Math.cos(a) - y * Math.sin(a),
-    y: (mirror ? -x : x) * Math.sin(a) + y * Math.cos(a),
-  });
+  const rotate = ({ x, y }: Point) =>
+    times(
+      {
+        x: (mirror ? -x : x) * Math.cos(a) - y * Math.sin(a),
+        y: (mirror ? -x : x) * Math.sin(a) + y * Math.cos(a),
+      },
+      scale,
+    );
   const vectors = (ts: PatternMark['tangentFractions']) =>
     ts?.map((t) => t && vector(piece, rotate(vector(piece, t, true))));
   return {
     ...mark,
-    internalRecipe: undefined,
+    internalRecipe:
+      mark.internalRecipe?.kind === 'pocket' && !mirror
+        ? {
+            ...mark.internalRecipe,
+            width: mark.internalRecipe.width * scale,
+            height: mark.internalRecipe.height * scale,
+            corner: mark.internalRecipe.corner * scale,
+            angle: mark.internalRecipe.angle + angle,
+          }
+        : undefined,
     points: coords(
       piece,
       nodes.map((p) => add(center, rotate(sub(p, center)))),

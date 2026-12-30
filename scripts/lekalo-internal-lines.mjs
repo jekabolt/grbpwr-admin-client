@@ -434,6 +434,40 @@ try {
       await click('finish');
       const two = await lineId();
       const paths = () => Promise.all([one, two].map((id) => byId(id).getAttribute('points')));
+      if (process.argv.includes('--rules')) {
+        await click('pen');
+        await hit(await onPiece(75, 1210));
+        await hit(await onPiece(75, 945));
+        await click('finish');
+        const axis = await lineId();
+        await click('pen');
+        await hit(await onPiece(112, 1010));
+        await hit(await onPiece(160, 1010));
+        await click('finish');
+        const subject = await lineId();
+        await click('anchor');
+        await get('Anchor reference').selectOption('line:' + axis);
+        await click('from two guides');
+        await get('Height guide').selectOption('line:' + one);
+        await field('Down mm', 180);
+        await field('Right mm', 70);
+        await click('move shape');
+        await click('set anchor');
+        await editor.locator('[data-internal-panel=anchor]').waitFor({ state: 'detached' });
+        const origin = async (id) =>
+          byId(id).evaluate((n) => [n.points.getItem(0).x, -n.points.getItem(0).y]);
+        const [x, y] = await origin(subject);
+        assert.ok(Math.abs(x - (await origin(axis))[0] - 70) < 0.02);
+        assert.ok(Math.abs((await origin(one))[1] - y - 180) < 0.02);
+        await click('undo');
+        assert.notDeepEqual(await origin(subject), [x, y]);
+        await click('redo');
+        assert.deepEqual(await origin(subject), [x, y]);
+        console.log(width, 'two guides · 70 mm across, 180 mm down, undo / redo passed');
+        assert.deepEqual(errors, []);
+        await p.close();
+        continue;
+      }
       const before = await paths();
       if (!touch) {
         await p.keyboard.down('Shift');
@@ -493,6 +527,49 @@ try {
         await c.locator('[data-selection-box]').waitFor();
       });
       assert.equal(await line.count(), 2);
+      if (process.argv.includes('--groups')) {
+        await click('group');
+        await click('select');
+        await hit(await onPiece(110, 985));
+        await hit(await mid(byId(one)));
+        assert.equal(await line.count(), 2);
+        await click('move points');
+        const nodeAt = async (id, i) =>
+          itemCenter(c.locator('[data-batch-node="' + id + ':' + i + '"]'));
+        await hit(await nodeAt(one, 0));
+        await hit(await nodeAt(two, 0));
+        const first = await nodeAt(one, 0);
+        await swipe(first, { x: first.x + 12, y: first.y - 9 }, async () => {});
+        const batched = await paths();
+        for (let i = 0; i < 2; i++) {
+          assert.notEqual(after[i].split(' ')[0], batched[i].split(' ')[0]);
+          assert.equal(after[i].split(' ').at(-1), batched[i].split(' ').at(-1));
+        }
+        await click('undo');
+        assert.deepEqual(await paths(), after);
+        await click('transform');
+        await click('set pivot');
+        await hit(await onPiece(145, 1115));
+        await field('Angle °', 8);
+        await click('rotate');
+        assert.notDeepEqual(await paths(), after);
+        await click('undo');
+        assert.deepEqual(await paths(), after);
+        await click('redo');
+        assert.equal(await line.count(), 2);
+        await click('ungroup');
+        assert.equal(await line.count(), 1);
+        await click('undo');
+        assert.equal(await line.count(), 2);
+        await click('undo');
+        await click('undo');
+        assert.deepEqual(await paths(), after);
+        await click('multi');
+        await hit(await onPiece(110, 985));
+        await swipe(await onPiece(180, 1225), await onPiece(120, 1010), async () => {});
+        assert.equal(await line.count(), 2);
+        console.log(width, 'group, pivot rotation, ungroup, history, crossing selection passed');
+      }
       await click('multi');
       await hit(await onPiece(110, 985));
       await click('freehand');
