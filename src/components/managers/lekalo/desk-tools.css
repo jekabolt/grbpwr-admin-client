@@ -307,3 +307,53 @@
   border-width: 1px 0 0;
   font-variant-numeric: tabular-nums;
 }
+
+/* The shared UI kit sets a compact width for icon-only buttons. */
+@media (any-pointer: coarse) {
+  [data-contour-focus] [data-pattern-navigation] button,
+  [data-contour-focus] [data-internal-editor] [data-internal-panel] button,
+  [data-contour-focus] [data-pattern-header] button {
+    min-width: 44px !important;
+    min-height: 44px;
+  }
+  [data-contour-focus] [data-internal-editor] .construction-fields input {
+    padding-inline: 5px;
+  }
+}
+
+[data-internal-editor][data-drawing-mode='construct'] > footer {
+  min-height: 0;
+  align-items: center;
+  padding-block: 4px;
+}
+
+@media (max-height: 460px) and (min-width: 550px) {
+  [data-internal-editor][data-drawing-mode='construct'] [data-internal-panel='tools'] {
+    flex-flow: row nowrap;
+    max-height: 92px;
+    overscroll-behavior-x: contain;
+    padding-block: 4px;
+  }
+  [data-internal-editor][data-drawing-mode='construct'] [data-internal-panel='tools'] > * {
+    flex: none;
+    max-width: 13rem;
+  }
+  [data-internal-editor][data-drawing-mode='construct']
+    [data-internal-panel='tools']
+    > .construction-fields,
+  [data-internal-editor][data-drawing-mode='construct']
+    [data-internal-panel='tools']
+    > .construction-menu {
+    flex-flow: row nowrap;
+    max-width: none;
+    container-type: normal;
+  }
+  [data-internal-editor][data-drawing-mode='construct'] .construction-fields > div {
+    flex: 0 0 7rem;
+  }
+  [data-internal-editor][data-drawing-mode='construct']
+    [data-internal-panel='tools']
+    > :first-child {
+    display: none;
+  }
+}
