@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function deskTools({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
-  const { page, tools, button, edge, outline, enter } = await editor(touch, false, {
+  const { page, settle, tools, button, edge, outline, enter } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -274,7 +274,7 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     assert.match(await dim(), /2 spans/i);
     await snap('sum');
     const total = await value();
-    if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+    await settle();
     await page.reload({ waitUntil: 'commit' });
     await enter(true);
     await ctl(/^resume$/i);

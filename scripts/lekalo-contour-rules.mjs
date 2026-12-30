@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function rules({ editor, center, width, useWebKit }) {
   const touch = width !== 1440;
-  const { page, point, button, tools, outline } = await editor(touch, true, {
+  const { page, settle, point, button, tools, outline } = await editor(touch, true, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -301,7 +301,7 @@ export async function locks({ editor, center, width, useWebKit }) {
   assert.equal(await count(), 0);
   await main(/^redo$/i);
   assert.equal(await count(), 1);
-  if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+  await settle();
   await page.reload({ waitUntil: 'commit' });
   await enter();
   await page.locator('[data-rule-marker]').first().waitFor({ timeout: 6000 });

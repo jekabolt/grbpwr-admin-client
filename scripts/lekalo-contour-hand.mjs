@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function hand({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
-  const { page, tools, button, edge, outline, enter } = await editor(touch, false, {
+  const { page, settle, tools, button, edge, outline, enter } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -84,7 +84,8 @@ export async function hand({ editor, center, useWebKit, width }) {
     await screen.waitFor();
     const changed = await outline();
     assert.notEqual(changed, shape);
-    await page.waitForLoadState('networkidle', { timeout: 120000 });
+    if (useWebKit) await settle();
+    else await page.waitForLoadState('networkidle', { timeout: 120000 });
     await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
     await enter(true);
     await press(page.getByRole('button', { name: /^resume$/i }));
@@ -401,7 +402,8 @@ export async function hand({ editor, center, useWebKit, width }) {
   await main(/^redo$/i);
   assert.notEqual(await outline(), shape);
   // Wait for deferred editor modules before tearing down the document in WebKit.
-  await page.waitForLoadState('networkidle', { timeout: 120000 });
+  if (useWebKit) await settle();
+  else await page.waitForLoadState('networkidle', { timeout: 120000 });
   await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
   await enter(true);
   await press(page.getByRole('button', { name: /^resume$/i }));

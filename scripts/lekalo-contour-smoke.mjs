@@ -82,6 +82,15 @@ try {
         : { viewport: { width: 1440, height: 900 } },
     );
     activePage = page;
+    if (useWebKit)
+      page.on('requestfailed', (request) => {
+        if (request.resourceType() === 'script')
+          console.error(
+            'Script request failed',
+            new URL(request.url()).pathname,
+            request.failure(),
+          );
+      });
     page.on('pageerror', (e) => {
       console.error(e.message);
       errors.push(e.message);
@@ -180,7 +189,19 @@ try {
       try {
         await page.waitForLoadState('networkidle', { timeout: 90000 });
         const limit = Date.now() + 30000;
-        while (Date.now() - last < 1800 && Date.now() < limit) await page.waitForTimeout(300);
+        // A one-shot torso worker can be CPU-bound while the network is idle.
+        // Its completion starts the limb worker and another graph of module imports.
+        // The display quality worker is persistent and must not block navigation.
+        const computing = () =>
+          page.workers().some((worker) => {
+            const path = new URL(worker.url(), url).pathname;
+            return path.includes('/cloth/body/') && !path.includes('display-quality');
+          });
+        while (Date.now() < limit) {
+          if (computing()) tick();
+          if (Date.now() - last >= 1800) break;
+          await page.waitForTimeout(300);
+        }
       } finally {
         page.off('worker', tick);
         page.off('requestfinished', tick);
