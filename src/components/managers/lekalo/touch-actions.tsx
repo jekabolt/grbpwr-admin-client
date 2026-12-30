@@ -12,12 +12,48 @@ const directions = [
 export function FineMove({
   move,
   large = 10,
+  labelled = false,
 }: {
   move: (x: number, y: number) => void;
   large?: number;
+  labelled?: boolean;
 }) {
   const [big, setBig] = useState(false);
   const step = big ? large : 1;
+  if (labelled)
+    return (
+      <div role='group' aria-label='Move handle in millimetres' className='grid grid-cols-2'>
+        <div className='col-span-2 flex items-center justify-between pl-2'>
+          <span>Move handle</span>
+          <div className='flex'>
+            {[1, large].map((n) => (
+              <Button
+                type='button'
+                size='xs'
+                variant='secondary'
+                key={n}
+                aria-pressed={step === n}
+                onClick={() => setBig(n === large)}
+              >
+                {n} mm
+              </Button>
+            ))}
+          </div>
+        </div>
+        {directions.map(([label, icon, x, y]) => (
+          <Button
+            type='button'
+            size='xs'
+            variant='secondary'
+            key={label}
+            aria-label={'Move ' + label.toLowerCase() + ' ' + step + ' mm'}
+            onClick={() => move(x * step, y * step)}
+          >
+            {icon} {label.toLowerCase()} {step} mm
+          </Button>
+        ))}
+      </div>
+    );
   return (
     <div role='group' aria-label='Move in millimetres' className='flex items-center gap-1'>
       <Button

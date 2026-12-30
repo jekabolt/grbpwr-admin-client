@@ -2,12 +2,19 @@ import { useMemo, useState } from 'react';
 import { Select } from 'ui';
 import type { ShirtDxfSource } from './export-project';
 import { Command } from './contour-controls';
-import { coords } from './contour-review';
+import { v4 as uuid } from 'uuid';
+import { linkedFindings, type LinkedFinding } from './desk-links';
+import { namedSeam, seamHeadline } from './contour-pair';
+import { ruleValues } from './desk-rules';
+import { matchPeer } from './studio-solve';
+import { stageDesk } from './contour-session';
+import { reviewContour, coords } from './contour-review';
 import type { FitProps } from './desk-fit-view';
 import { seeSeam } from './desk-fit';
 import { inspectPattern, checkDxf } from './studio-check';
 export function CheckBoard({
   state,
+  active,
   selected,
   balance,
   preview,
@@ -26,11 +33,23 @@ export function CheckBoard({
   preview?: boolean;
 }) {
   const f = state.plan.candidate;
-  const report = useMemo(
+  const checks = useMemo(
     () => inspectPattern(state.plan, skipped, tolerance),
     [state.plan, skipped, tolerance],
   );
-  const [cursor, page] = useState(() =>
+  const linked = useMemo(() => {
+    if (!state.past.length) return [];
+    const diff = reviewContour(state.source, f, active, skipped, tolerance);
+    return linkedFindings(state.plan, diff, checks, skipped, (s) =>
+      seamHeadline(namedSeam(s, name)),
+    );
+  }, [state.plan, checks, active, skipped, tolerance, state.source]);
+  const [all, setAll] = useState(false);
+  const related = !!linked.length && !all;
+  const report: LinkedFinding[] = related ? linked : checks;
+  const [error, warn] = useState('');
+  const [trial, setTrial] = useState<ReturnType<typeof matchPeer>>();
+  const [cursor, setCursor] = useState(() =>
       selected
         ? Math.max(
             0,
@@ -39,29 +58,54 @@ export function CheckBoard({
         : 0,
     ),
     [fit, reset] = useState(0);
+  function page(i: number) {
+    setCursor(i);
+    setTrial(undefined);
+    warn('');
+  }
   const [dxf, setDxf] = useState<{ status: string; ok: boolean }>();
-  const row = report[cursor]!;
+  const row = report[cursor] ?? report[0]!;
+  const route = related ? row.route : undefined;
+  const rules = state.plan.rules ?? [];
+  const locked = rules.find((r) => r.spec.kind === 'ease' && r.spec.seam === row.seam);
+  const [accepted, setAccepted] = useState<ReadonlySet<LinkedFinding>>(new Set());
+  const pending = linked.filter((v) => v.level !== 'ok' && !accepted.has(v));
   const count = (level: string) => report.filter((r) => r.level === level).length;
   const id = f.pieces.some((p) => p.pieceId === row.id) ? row.id : f.pieces[0]!.pieceId;
   const change = useMemo(() => {
     if (!row.seam || skipped.has(row.seam)) return;
     try {
-      return seeSeam(state, id, row.seam, skipped, tolerance).change;
+      return seeSeam(trial?.next ?? state, id, row.seam, skipped, tolerance).change;
     } catch {
       return undefined;
     }
-  }, [row, id, state, skipped, tolerance]);
+  }, [row, id, state, skipped, tolerance, trial]);
   return (
     <section data-fit-board='Check' className='flex min-h-0 flex-1 flex-col bg-bgColor text-small'>
       <header className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-1'>
-        <Command onClick={close}>{preview ? '← Preview' : '← Edit'}</Command>
+        <Command label='Back' onClick={close}>
+          ← back
+        </Command>
         <span className='shrink-0'>
-          {f.projection.sizeToken} · {count('blocked')} blocked · {count('check')} to review
+          {f.projection.sizeToken} · {count('blocked') > 0 && count('blocked') + ' blocked · '}
+          {related ? pending.length : count('check')} to review
         </span>
+        {linked.length > 0 && (
+          <Command
+            label={related ? 'Show all checks' : 'Show affected pieces'}
+            onClick={() => {
+              setAll(!all);
+              page(0);
+              warn('');
+            }}
+          >
+            {related ? 'All checks' : 'Affected'}
+          </Command>
+        )}
         <div className='ml-auto' />
         {grades && <Command onClick={grades}>Sizes</Command>}
         <Command
-          disabled={!source}
+          disabled={!source || !!trial}
           label='Check DXF readback'
           onClick={() => {
             if (!source) return;
@@ -79,7 +123,7 @@ export function CheckBoard({
           DXF
         </Command>
       </header>
-      <div className='flex shrink-0 items-center border-b border-borderColor'>
+      <div data-check-select='' className='flex shrink-0 items-center border-b border-borderColor'>
         <Command
           label='Previous finding'
           onClick={() => page((cursor + report.length - 1) % report.length)}
@@ -88,7 +132,7 @@ export function CheckBoard({
         </Command>
         <Select
           native
-          className='min-w-0 flex-1 text-small'
+          className='min-w-0 flex-1 border-0 text-small'
           aria-label='Review item'
           value={cursor}
           onChange={(e) => page(Number(e.target.value))}
@@ -106,12 +150,12 @@ export function CheckBoard({
       <div className='flex min-h-0 flex-1'>
         {canvas({
           id,
-          companions: row.peer ? [row.peer] : [],
+          companions: route ?? (row.peer ? [row.peer] : []),
           seamId: row.seam,
           change,
-          canEdit: !preview,
+          canEdit: !preview && !trial,
           source: state.source,
-          fixture: f,
+          fixture: trial?.next.plan.candidate ?? f,
           active: true,
           fit,
           activate: () => {},
@@ -123,13 +167,14 @@ export function CheckBoard({
               stroke='var(--color-highlightColor)'
               strokeWidth={2 * unit}
             >
-              {row.paths?.map((p, i) =>
-                p.length === 1 ? (
-                  <circle key={i} cx={p[0]!.x} cy={-p[0]!.y} r={8 * unit} />
-                ) : (
-                  <polyline key={i} points={coords(p)} />
-                ),
-              )}
+              {!trial &&
+                row.paths?.map((p, i) =>
+                  p.length === 1 ? (
+                    <circle key={i} cx={p[0]!.x} cy={-p[0]!.y} r={8 * unit} />
+                  ) : (
+                    <polyline key={i} points={coords(p)} />
+                  ),
+                )}
             </g>
           ),
         })}
@@ -149,24 +194,128 @@ export function CheckBoard({
         role='status'
       >
         <span className={row.level === 'blocked' ? 'text-error' : 'text-labelColor'}>
-          {preview && 'Preview · '}
-          {row.level === 'ok' ? 'Checked' : row.level === 'check' ? 'Review' : 'Blocked'} ·{' '}
-          {name(id)}
-          {row.peer && ' ↔ ' + name(row.peer)} ·{' '}
+          {row.level === 'blocked'
+            ? 'Blocked'
+            : trial || preview
+              ? 'Preview'
+              : row.level === 'ok'
+                ? row.noTarget
+                  ? 'Measured'
+                  : 'Checked'
+                : 'Review'}{' '}
+          · {!row.seam && row.peer && name(id) + ' ↔ ' + name(row.peer) + ' · '}
         </span>
-        {row.why}
+        {trial && change
+          ? name(trial.peer) + ' adjusted · ' + seamHeadline(namedSeam(change, name))
+          : row.why}
+        {route && route.length > 2 && <div data-link-route=''>{route.map(name).join(' → ')}</div>}
+        {error && (
+          <div role='alert' className='text-error'>
+            {error}
+          </div>
+        )}
       </div>
       <footer className='flex shrink-0 items-center gap-1 border-t border-borderColor px-1'>
-        <Command onClick={close}>Back</Command>
-        {row.seam && row.peer && row.peer !== row.id && !skipped.has(row.seam) && balance && (
-          <Command onClick={() => balance(row.seam!)}>Balance</Command>
-        )}
         <Command label='Fit drawing' onClick={() => reset(fit + 1)}>
           ⛶
         </Command>
-        <div className='ml-auto'>
-          <Command main label='Edit finding' onClick={() => keep(state, id, row.seam)}>
-            {preview ? 'Keep & edit' : row.seam ? 'Edit pair' : 'Edit piece'}
+        {related && (
+          <div data-link-actions='' className='flex min-w-0 items-center gap-1 overflow-x-auto'>
+            {row.seam &&
+              row.peer &&
+              row.level === 'check' &&
+              change &&
+              !locked &&
+              (trial || change.check.priority >= 3) && (
+                <Command
+                  label='Preview fix on related piece'
+                  pressed={!!trial}
+                  onClick={() => {
+                    warn('');
+                    if (trial) {
+                      setTrial(undefined);
+                      return;
+                    }
+                    try {
+                      setTrial(matchPeer(state, id, row.seam!, skipped, tolerance));
+                    } catch (e) {
+                      warn(e instanceof Error ? e.message : String(e));
+                    }
+                  }}
+                >
+                  {trial ? 'Cancel preview' : row.noTarget ? 'Preview match' : 'Preview fix'}
+                </Command>
+              )}
+            {!trial && row.level === 'check' && (
+              <Command
+                label='Leave unchanged for this review'
+                pressed={accepted.has(row)}
+                onClick={() => {
+                  const next = new Set(accepted);
+                  if (next.has(row)) next.delete(row);
+                  else {
+                    next.add(row);
+                    const target = pending.find((v) => v !== row);
+                    if (target) page(linked.indexOf(target));
+                  }
+                  setAccepted(next);
+                }}
+              >
+                {accepted.has(row) ? 'Review again' : 'Leave as is'}
+              </Command>
+            )}
+            {!trial && change?.row && !preview && row.seam && (
+              <Command
+                label='Lock ease between notches'
+                pressed={!!locked}
+                onClick={() => {
+                  try {
+                    const spec = { kind: 'ease' as const, seam: row.seam! };
+                    const next = locked
+                      ? rules.filter((r) => r !== locked)
+                      : [
+                          ...rules,
+                          {
+                            id: uuid(),
+                            pieceId: id,
+                            label: 'Seam ease',
+                            spec,
+                            values: ruleValues(f, id, spec),
+                          },
+                        ];
+                    keep(stageDesk(state, [{ pieceId: id, rules: next }]), id, row.seam, route);
+                  } catch (e) {
+                    warn(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+              >
+                {locked ? 'Release ease' : 'Lock ease'}
+              </Command>
+            )}
+          </div>
+        )}
+
+        {row.seam &&
+          row.peer &&
+          row.peer !== row.id &&
+          !skipped.has(row.seam) &&
+          balance &&
+          !trial && <Command onClick={() => balance(row.seam!)}>Balance</Command>}
+        <div className='ml-auto shrink-0'>
+          <Command
+            main
+            label='Edit finding'
+            onClick={() => keep(trial?.next ?? state, id, row.seam, route)}
+          >
+            {trial
+              ? 'Keep fix'
+              : preview
+                ? 'Keep & edit'
+                : route?.length
+                  ? 'Edit together'
+                  : row.seam
+                    ? 'Edit pair'
+                    : 'Edit piece'}
           </Command>
         </div>
       </footer>

@@ -51,6 +51,7 @@ export type ContourPlan = {
   adjust: (step: PairStep) => ContourPlan;
 };
 export type DeskCommit = {
+  fitLandmarks?: readonly import('./desk-landmarks').Landmark[];
   draft?: string | null;
   rules?: import('./desk-rule-schema').Rule[];
   geometry?: import('./workspace-pieces').WorkspacePatternGeometry;

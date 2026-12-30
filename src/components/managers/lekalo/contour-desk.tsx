@@ -6,6 +6,8 @@ import { checkChangedPieces } from './studio-check';
 import { CheckBoard } from './studio-check-view';
 import { StudioBoard } from './studio-board';
 import { GrabContour, useLayoutMemory, useLayoutTable, LayoutBar, TableInk } from './desk-layout';
+import { linkWarnings } from './desk-links';
+import { tasks, resolveLandmark } from './desk-landmarks';
 import { FitBoard, type FitMode } from './desk-fit-view';
 import { DeskState, Surface } from './desk-surface';
 import type { DeskTool } from './desk-tools';
@@ -767,6 +769,9 @@ export function ContourDesk({
       ...(source.gradeContours.get(active)?.keys() ?? []),
     ]),
   ].filter((s) => s !== review.size);
+  const anchorsChanged =
+    JSON.stringify(state.plan.geometry?.fitLandmarks ?? []) !==
+    JSON.stringify(root.geometry?.fitLandmarks ?? []);
   const rulesChanged = JSON.stringify(state.plan.rules ?? []) !== JSON.stringify(root.rules ?? []);
   const copy = useMemo(
     () => (restoringPreview(panel) ? readDeskPreview(backup.read()) : undefined),
@@ -774,7 +779,11 @@ export function ContourDesk({
   );
   const conflict = useRef(false);
   const [abandon, setAbandon] = useState(false);
-  const attention = issues.length > 0 || unknown.length > 0;
+  const linkAlerts = useMemo(
+    () => linkWarnings(state.plan, review.changedIds, skipped),
+    [state.plan, review, skipped],
+  );
+  const attention = issues.length > 0 || unknown.length > 0 || linkAlerts.length > 0;
   const reviewRegion = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!panel || !reviewRegion.current || panel === 'sizes') return;
@@ -1176,7 +1185,10 @@ export function ContourDesk({
     guard(() => {
       const next = withInput();
       if (!next) return;
-      if (!next.past.length || (next === state && !review.changedIds.size && !rulesChanged))
+      if (
+        !next.past.length ||
+        (next === state && !review.changedIds.size && !rulesChanged && !anchorsChanged)
+      )
         throw new Error('No changes to apply.');
       if (next !== state) {
         save(next);
@@ -1193,6 +1205,7 @@ export function ContourDesk({
       setCutWarnings(cuts);
       const risk =
         cuts.length > 0 ||
+        linkWarnings(next.plan, report.changedIds, skipped).length > 0 ||
         !!range?.rows.length ||
         report.seams.some((s) => !seamWithinTolerance(s, tolerance)) ||
         report.notices.some((n) => n.status === 'Not measured' || n.status === 'Removed');
@@ -1409,12 +1422,18 @@ export function ContourDesk({
       />
     );
   }
-  function keepBoard(next: typeof state, id: string, seam?: string) {
+  function keepBoard(next: typeof state, id: string, seam?: string, route?: string[]) {
     guard(() => {
       save(next, id, seam ?? null);
       const item = next.plan.candidate.seams.find((v) => v.id === seam);
-      if (item) {
-        showTable([...new Set([...(layoutIds ?? []), ...linkedIds(item), id])]);
+      if (item || route?.length) {
+        const path =
+          route?.filter(
+            (v) => labels.some((l) => l.id === v) && source.pieces.some((p) => p.pieceId === v),
+          ) ?? [];
+        showTable([
+          ...new Set([...(layoutIds ?? []), ...path, ...(item ? linkedIds(item) : []), id]),
+        ]);
         table.move(false);
       }
     });
@@ -1487,6 +1506,13 @@ export function ContourDesk({
           state={state}
           active={active}
           initial={fitMode}
+          remember={(task, landmark) =>
+            guard(() => {
+              const next = stageDesk(state, [{ pieceId: active, task, landmark }]);
+              save(next);
+              setPanel('fitting');
+            })
+          }
           check={checkBoard}
           selected={fitSeam ?? selected}
           name={name}
@@ -1887,6 +1913,13 @@ export function ContourDesk({
                       ? 'Some seams could not be checked'
                       : ''}
                 </div>
+                {linkAlerts.map((item, i) => (
+                  <Command key={i} onClick={() => openFit('Check')}>
+                    <span className='whitespace-normal text-left normal-case'>
+                      {name(item.id)} · {item.title} · {item.why}
+                    </span>
+                  </Command>
+                ))}
                 {issues.map((s) => (
                   <Command
                     key={s.id}
@@ -1987,9 +2020,25 @@ export function ContourDesk({
                 <div className='px-1 pb-2 text-highlightColor'>
                   {issues.length > 0
                     ? issues.length + ' seam' + (issues.length === 1 ? '' : 's') + ' to check'
-                    : 'Review unmeasured seams'}
+                    : unknown.length
+                      ? 'Review unmeasured seams'
+                      : linkAlerts.length + ' linked items to review'}
                 </div>
               )}
+              {!!review.changedIds.size && (
+                <Command label='Review affected pieces' onClick={() => openFit('Check')}>
+                  Review affected pieces →
+                </Command>
+              )}
+              {anchorsChanged && <div className='px-2 py-1'>Fit references changed</div>}
+              {state.plan.geometry?.fitLandmarks?.map((a) => (
+                <div key={a.pieceId + '-' + a.task} className='px-2 py-1'>
+                  {name(a.pieceId)} · {tasks[a.task]} ·{' '}
+                  {resolveLandmark(state.plan.candidate, a)
+                    ? 'reference saved'
+                    : 'choose points again'}
+                </div>
+              ))}
               {!!(state.plan.rules?.length || rulesChanged) && (
                 <div className='p-2'>
                   Constraints · {state.plan.rules?.length ?? 0}
@@ -2091,7 +2140,10 @@ export function ContourDesk({
             ? 'Apply ' + (1 + range.rows.length) + ' sizes'
             : 'Apply all',
           count: review.changedIds.size,
-          hasChanges: !!(state.past.length && (review.changedIds.size || rulesChanged)),
+          hasChanges: !!(
+            state.past.length &&
+            (review.changedIds.size || rulesChanged || anchorsChanged)
+          ),
           attention,
           measuring,
         }}

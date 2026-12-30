@@ -1,5 +1,5 @@
 import { checkDxf, inspectPattern } from './studio-check';
-import { cascade } from './studio-solve';
+import { cascade, matchPeer } from './studio-solve';
 import { readFile } from 'node:fs/promises';
 import { it, describe, beforeAll, expect } from 'vitest';
 import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
@@ -15,7 +15,18 @@ import {
   balance,
   type Task,
 } from './desk-fit';
-import { beginDesk, travelDesk, restoreDesk, draftResult } from './contour-session';
+import { traceLinks, linkWarnings, linkedFindings } from './desk-links';
+import { resolveLandmark, waistAnchor } from './desk-landmarks';
+import { workspacePatternSchema } from './workspace-pieces';
+import { reviewContour } from './contour-review';
+import {
+  beginDesk,
+  stageDesk,
+  commitDesk,
+  travelDesk,
+  restoreDesk,
+  draftResult,
+} from './contour-session';
 import { applyWorkspacePattern, type WorkspacePatternGeometry } from './workspace-pieces';
 import { insertContourStations } from './contour-insert';
 import { materialMotion, stitchPiece } from './contour-stitch';
@@ -32,8 +43,9 @@ describe('Fitting on the shirt stitch line', () => {
   function plan(
     geometry: WorkspacePatternGeometry = { pieces: [], removed: [] },
     edits: ShirtPieceEdits = {},
+    source: ShirtFixture = raw,
   ): ContourPlan {
-    const base = applyWorkspacePattern(raw, geometry);
+    const base = applyWorkspacePattern(source, geometry);
     const candidate = applyShirtPieceEdits(base, edits);
     const edit = (id: string) =>
       edits[id] ?? {
@@ -49,22 +61,30 @@ describe('Fitting on the shirt stitch line', () => {
         throw Error('unexpected write');
       },
       propose: (id, p) =>
-        plan(geometry, {
-          ...edits,
-          [id]: appendContourMove(edit(id), materialMotion(candidate, id, p.move)),
-        }),
+        plan(
+          geometry,
+          {
+            ...edits,
+            [id]: appendContourMove(edit(id), materialMotion(candidate, id, p.move)),
+          },
+          source,
+        ),
       adjust: (step) => {
         if ('repair' in step) throw Error('notch');
         return state.propose!(step.pieceId, step);
       },
       operate: (id, op) => {
         if (op.kind === 'allowance')
-          return plan(geometry, { ...edits, [id]: { ...edit(id), allowanceProfile: op.profile } });
+          return plan(
+            geometry,
+            { ...edits, [id]: { ...edit(id), allowanceProfile: op.profile } },
+            source,
+          );
         if (op.kind !== 'reshape') throw Error('unsupported');
         const piece = candidate.pieces.find((v) => v.pieceId === id)!;
         const displayed = op.sewing ? stitchPiece(candidate, piece)! : piece;
         const c = insertContourStations(
-          raw,
+          source,
           base,
           geometry,
           displayed,
@@ -74,12 +94,215 @@ describe('Fitting on the shirt stitch line', () => {
           op.sewing,
           op.seed,
         );
-        return plan(c.nextState, { ...edits, [id]: c.edit });
+        return plan(c.nextState, { ...edits, [id]: c.edit }, source);
       },
     };
     return state;
   }
   const start = () => beginDesk(raw, plan());
+  it('finds named seams on imports and reuses confirmed material references through edits and reopening', () => {
+    const imported = {
+      ...raw,
+      canonicalShirt: false,
+      gradedShirt: false,
+      seams: raw.seams.map((s) => ({ ...s, name: s.name.replace(/armhole/i, 'Пройма') })),
+    };
+    const id = 'FP_L';
+    const refs = landmarks(imported, id, 'armhole')[0]!;
+    expect(refs).toEqual(landmarks(raw, id, 'armhole')[0]);
+    expect(landmarks({ ...imported, seams: [] }, id, 'armhole')).toEqual([]);
+    const anchor = { ...refs, task: 'armhole' as const, pieceId: id, sewing: true };
+    const saved = stageDesk(start(), [{ pieceId: id, task: 'armhole', landmark: anchor }]);
+    replay(saved);
+    const changed = construct(saved, id, 'armhole', 8, refs);
+    replay(changed.next);
+    const committed = changed.next.plan.geometry!;
+    const restored = workspacePatternSchema.parse(JSON.parse(JSON.stringify(committed)));
+    expect(resolveLandmark(changed.next.plan.candidate, restored.fitLandmarks![0]!)).toMatchObject(
+      refs,
+    );
+    const removed = stageDesk(changed.next, [{ pieceId: id, task: 'armhole', landmark: null }]);
+    expect(removed.plan.geometry?.fitLandmarks).toEqual([]);
+    expect(travelDesk(removed, false).plan.geometry?.fitLandmarks).toEqual([anchor]);
+    expect(() =>
+      stageDesk(saved, [{ pieceId: id, task: 'armhole', landmark: { ...anchor, sewing: false } }]),
+    ).toThrow();
+    expect(() =>
+      stageDesk(saved, [{ pieceId: id, task: 'armhole', landmark: { ...anchor, to: 'missing' } }]),
+    ).toThrow();
+    const commits: (import('./contour-review').DeskCommit | undefined)[] = [];
+    for (const version of [undefined, 'grade draft'])
+      commitDesk(
+        {
+          ...changed.next,
+          plan: {
+            ...changed.next.plan,
+            apply: (o) => {
+              commits.push(o);
+            },
+          },
+        },
+        raw,
+        version,
+      );
+    expect(commits).toEqual([
+      { fitLandmarks: committed.fitLandmarks },
+      { draft: 'grade draft', fitLandmarks: committed.fitLandmarks },
+    ]);
+    expect(() => commitDesk(saved, imported)).toThrow(/changed/);
+  });
+  it.each(['olympia-c-control.dxf', 'silverstone-4xl-control.dxf'])(
+    'replays a hand-picked depth on %s',
+    async (file) => {
+      const source = await prepareLekaloShirtFixture(
+        Uint8Array.from(await readFile('docs/pattern-import/' + file)).buffer,
+        file,
+      );
+      expect(source.canonicalShirt).toBe(false);
+      const root = plan(undefined, {}, source);
+      const id = root.candidate.pieces[0]!.pieceId;
+      const { ring, sewing } = material(root.candidate, id);
+      const ordered = [...ring].sort((a, b) => a.pointMm.y - b.pointMm.y);
+      const refs = { from: ordered[0]!.vertexId, to: ordered[ordered.length - 1]!.vertexId };
+      const task = 'depth' as const;
+      const landmark = { pieceId: id, task, sewing, ...refs };
+      const saved = stageDesk(beginDesk(source, root), [{ pieceId: id, task, landmark }]);
+      const next = construct(saved, id, task, 8, refs).next;
+      const snapshot = JSON.stringify({
+        active: id,
+        version: 'import',
+        past: next.past,
+        future: [],
+        result: draftResult(next.plan),
+      });
+      const reopened = restoreDesk(snapshot, source, root, 'import').state;
+      expect(
+        resolveLandmark(reopened.plan.candidate, reopened.plan.geometry!.fitLandmarks![0]!),
+      ).toMatchObject(refs);
+      const moved = material(reopened.plan.candidate, id).ring.find((v) => v.vertexId === refs.to)!;
+      expect(moved.pointMm.y - ordered[ordered.length - 1]!.pointMm.y).toBeCloseTo(8, 1);
+    },
+    60000,
+  );
+  it('previews a matched lining in the same step and respects its locked points', () => {
+    const outline = [
+      { x: 0, y: 0 },
+      { x: 120, y: 0 },
+      { x: 120, y: 200 },
+      { x: 0, y: 200 },
+    ];
+    const root = plan({
+      removed: [],
+      pieces: [
+        { id: 'body', name: 'Body', outline },
+        {
+          id: 'inside',
+          name: 'Lining',
+          outline: outline.map((p) => ({ ...p, x: p.x + 200 })),
+          layer: { sourceId: 'body', side: 'under' },
+        },
+      ],
+    });
+    const state = beginDesk(root.candidate, root);
+    const change = construct(state, 'body', 'side', 8, {
+      from: 'body:cut:2',
+      to: 'body:cut:1',
+    }).next;
+    expect(change.past.length).toBe(1);
+    expect(material(change.plan.candidate, 'inside').ring[1]!.pointMm.y).toBe(-8);
+    expect(draftResult(travelDesk(change, false).plan)).toBe(draftResult(state.plan));
+    const fixed = stageDesk(state, [
+      {
+        pieceId: 'inside',
+        rules: [
+          {
+            id: 'one',
+            label: 'Lining point',
+            pieceId: 'inside',
+            spec: { kind: 'point', sewing: false, at: 'inside:cut:1' },
+            values: [320, 0],
+          },
+        ],
+      },
+    ]);
+    expect(() =>
+      construct(fixed, 'body', 'side', 8, { from: 'body:cut:2', to: 'body:cut:1' }),
+    ).toThrow(/Lock/);
+  });
+  it('binds a waist level on the outline and detects invalidated anchors', () => {
+    const id = 'BP_1';
+    const ys = material(raw, id).ring.map((v) => v.pointMm.y);
+    const level = (Math.max(...ys) + Math.min(...ys)) / 2;
+    const mark = waistAnchor(raw, id, level);
+    expect(resolveLandmark(raw, mark)?.level).toBeCloseTo(level);
+    const p = plan();
+    expect(
+      linkWarnings(
+        { ...p, geometry: { ...p.geometry!, fitLandmarks: [{ ...mark, from: 'missing' }] } },
+        new Set([id]),
+        new Set(),
+      ),
+    ).toMatchObject([{ id, level: 'check' }]);
+    expect(() => waistAnchor(raw, id, Math.max(...ys) + 1)).toThrow();
+  });
+  it('walks cyclic graphs, tails, layers and facing links once and excludes skipped seams', () => {
+    const p = plan();
+    const [a, b, c, d, e] = raw.pieces.map((v) => v.pieceId);
+    const seam = raw.seams[0]!;
+    const connect = (id: string, x: string, y: string) => ({
+      ...seam,
+      id,
+      sideA: { ...seam.sideA, pieceId: x },
+      sideB: { ...seam.sideB, pieceId: y },
+      sideATail: undefined,
+      sideBTail: undefined,
+    });
+    const candidate = {
+      ...raw,
+      panelLayout: undefined,
+      authoredLayers: [{ pieceId: b!, sourceId: a!, side: 'under' as const }],
+      seams: [
+        { ...connect('joint', b!, c!), sideATail: [{ ...seam.sideA, pieceId: d! }] },
+        connect('cycle', d!, b!),
+        connect('skip', a!, e!),
+      ],
+    };
+    const scoped = {
+      ...p,
+      candidate,
+      geometry: { ...p.geometry!, pieces: [{ id: e!, name: 'Facing', outline: [], facingOf: d! }] },
+    };
+    const roots = new Set([a!]),
+      skipped = new Set(['skip']);
+    const links = traceLinks(scoped, roots, skipped);
+    expect(links).toHaveLength(4);
+    expect(links.find((l) => l.link.title === 'Facing')?.route).toEqual([a, b, d, e]);
+    expect(linkWarnings(scoped, roots, skipped).map((v) => v.title)).toEqual(['Lining']);
+    expect(linkWarnings(scoped, new Set([d!]), skipped).map((v) => v.title)).toEqual(['Facing']);
+  });
+  it('shows affected peers and keeps excluded connections out of the fix route', () => {
+    const id = 'FP_L',
+      initial = start(),
+      tolerance = { unit: 'mm' as const, limit: 3 };
+    const changed = construct(initial, id, 'armhole', 8, landmarks(raw, id, 'armhole')[0]);
+    const skipped = new Set<string>();
+    const impact = reviewContour(raw, changed.next.plan.candidate, id, skipped, tolerance);
+    const rows = linkedFindings(
+      changed.next.plan,
+      impact,
+      inspectPattern(changed.next.plan, skipped, tolerance),
+      skipped,
+      (s) => s.name,
+    );
+    expect(
+      rows.some((v) => v.route?.includes(id) && v.title === 'Left side' && v.level === 'check'),
+    ).toBe(true);
+    expect(rows.find((v) => v.title === 'Left side')?.why).toContain('no ease target');
+    expect(new Set(rows.filter((v) => v.seam).map((v) => v.seam)).size).toBe(
+      rows.filter((v) => v.seam).length,
+    );
+  });
+
   it('writes and reads all cut outlines after a real armhole move', async () => {
     const action = construct(start(), 'BP_1', 'armhole', 8, landmarks(raw, 'BP_1', 'armhole')[0]);
     const report = inspectPattern(action.next.plan, new Set(), { unit: 'mm', limit: 3 });
@@ -96,6 +319,14 @@ describe('Fitting on the shirt stitch line', () => {
     const action = construct(initial, id, 'armhole', 8, landmarks(raw, id, 'armhole')[0]);
     const skipped = new Set(raw.seams.filter((s) => s.name !== 'Left side').map((s) => s.id));
     const fixed = cascade(initial, action.next, id, skipped, { unit: 'mm', limit: 3 });
+    const seam = raw.seams.find((v) => v.name === 'Left side')!.id;
+    const peer = matchPeer(action.next, id, seam, skipped, { unit: 'mm', limit: 3 });
+    expect(peer.peer).not.toBe(id);
+    expect(material(peer.next.plan.candidate, id).ring).toEqual(
+      material(action.next.plan.candidate, id).ring,
+    );
+    expect(() => matchPeer(peer.next, id, seam, skipped, { unit: 'mm', limit: 3 })).toThrow();
+    replay(peer.next);
     expect(fixed.changes).toContain('Left side');
     expect(material(fixed.next.plan.candidate, id).ring).toEqual(
       material(action.next.plan.candidate, id).ring,
