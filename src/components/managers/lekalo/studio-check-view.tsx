@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import { Select } from 'ui';
 import type { ShirtDxfSource } from './export-project';
 import { Command } from './contour-controls';
@@ -40,7 +41,14 @@ export function CheckBoard({
     ),
     [fit, reset] = useState(0);
   const [dxf, setDxf] = useState<{ status: string; ok: boolean }>();
-  const row = report[cursor]!;
+  const [delivery, setDelivery] = useState<{
+    fixture: typeof f;
+    status: string;
+    ok: boolean;
+    busy?: boolean;
+  }>();
+  const row = report[cursor] ?? report[0]!;
+  const checked = report.filter((v) => v.seam && v.level === 'ok').length;
   const count = (level: string) => report.filter((r) => r.level === level).length;
   const id = f.pieces.some((p) => p.pieceId === row.id) ? row.id : f.pieces[0]!.pieceId;
   const change = useMemo(() => {
@@ -57,6 +65,11 @@ export function CheckBoard({
         <Command onClick={close}>{preview ? '← Preview' : '← Edit'}</Command>
         <span className='shrink-0'>
           {f.projection.sizeToken} · {count('blocked')} blocked · {count('check')} to review
+        </span>
+        <span className='shrink-0'>
+          {f.seams.length
+            ? checked + '/' + f.seams.length + ' assigned seams within tolerance'
+            : 'Assembly not checked · no seams'}
         </span>
         <div className='ml-auto' />
         {grades && <Command onClick={grades}>Sizes</Command>}
@@ -77,6 +90,41 @@ export function CheckBoard({
           }}
         >
           DXF
+        </Command>
+        <Command
+          label='Check production DXF'
+          disabled={!source || !!delivery?.busy}
+          onClick={async () => {
+            if (!source) return;
+            setDelivery({ fixture: f, status: 'Checking size range…', ok: true, busy: true });
+            try {
+              const output = await makeShirtCardPatternDxf(f, source, {
+                techCardId: 920050,
+                fileName: 'check.dxf',
+                scope: shirtPatternWriteJob(f, source).scope,
+                explainIncomplete: true,
+              });
+              if (!output) throw Error('Check size coverage before export.');
+              setDelivery({
+                fixture: f,
+                status:
+                  'Production DXF · size range passed file checks. Review assembly separately.',
+                ok: true,
+              });
+            } catch (e) {
+              setDelivery({
+                fixture: f,
+                status:
+                  'Production DXF · ' +
+                  f.projection.sizeToken +
+                  ' · ' +
+                  (e instanceof Error ? e.message : 'Check size coverage'),
+                ok: false,
+              });
+            }
+          }}
+        >
+          Production DXF
         </Command>
       </header>
       <div className='flex shrink-0 items-center border-b border-borderColor'>
@@ -134,6 +182,16 @@ export function CheckBoard({
           ),
         })}
       </div>
+      {delivery?.fixture === f && (
+        <div
+          role={delivery.ok ? 'status' : 'alert'}
+          data-check-production=''
+          className='flex max-h-24 shrink-0 justify-between overflow-y-auto border-t border-borderColor px-2'
+        >
+          <span>{delivery.status}</span>
+          {!delivery.busy && <Command onClick={() => setDelivery(undefined)}>×</Command>}
+        </div>
+      )}
       {dxf && (
         <div
           data-check-dxf=''

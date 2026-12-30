@@ -1,3 +1,4 @@
+import { reuseSeams } from './reuse-seams';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -100,6 +101,14 @@ function firstJoin(): ShirtCustomSeam {
 }
 
 describe('editor joins and card seams', () => {
+  it('accepts trailing newlines only for template recognition, while preserving the original file identity', async () => {
+    const bytes = await new Blob([source.bytes, '\r\n']).arrayBuffer();
+    const resaved = await prepareLekaloShirtFixture(bytes, 'saved.dxf');
+    expect(resaved.sha256).not.toBe(fixture.sha256);
+    expect(resaved.seams.map((s) => s.id)).toEqual(fixture.seams.map((s) => s.id));
+    const changed = await new Blob(['999\r\nextra\r\n', source.bytes]).arrayBuffer();
+    expect((await prepareLekaloShirtFixture(changed, 'other.dxf')).seams).toHaveLength(0);
+  });
   it('round-trips every golden size and piece through the card completion DXF', async () => {
     const exported = await makeShirtCardPatternDxf(fixture, source, {
       techCardId: cardId,
@@ -176,6 +185,31 @@ describe('editor joins and card seams', () => {
     ).toBeNull();
   });
 
+  it('reuses assigned spans without borrowing another card’s keys or changing a conflicting role', () => {
+    const join = { ...firstJoin(), constructionRole: 'side' as const, techCardSeamKey: 'other' };
+    const next = reuseSeams(fixture, [join], fixture, []);
+    expect(next[0]?.techCardSeamKey).toBeUndefined();
+    expect(() =>
+      reuseSeams(fixture, [join], fixture, [{ ...join, id: 'reversed', a: join.b, b: join.a }]),
+    ).toThrow('different seam');
+    const vertices = fixture.pieces.find((p) => p.pieceId === join.a.pieceId)!.contours[0]!
+      .vertices;
+    const edge = (i: number) => vertices[i]!.vertexId;
+    const a = { pieceId: join.a.pieceId, from: edge(0), to: edge(3) };
+    const overlap = { ...join, id: 'overlap', a: { ...a, from: edge(1), to: edge(4) } };
+    expect(() =>
+      reuseSeams(fixture, [{ ...join, a }], fixture, [
+        { ...overlap, b: { ...a, from: edge(4), to: edge(6) }, aTail: [], bTail: [] },
+      ]),
+    ).toThrow('different seam');
+    expect(reuseSeams(fixture, [join], fixture, next)).toHaveLength(1);
+    expect(() =>
+      reuseSeams(fixture, [join], fixture, [{ ...join, constructionRole: 'inseam' }]),
+    ).toThrow('conflicting');
+    expect(() => reuseSeams(fixture, [join], { ...fixture, pieces: [] }, [])).toThrow(
+      'missing piece',
+    );
+  });
   it('maps the golden DXF by scoped aliases and round-trips the saved card row', () => {
     const join = firstJoin();
     const empty = loadTechCardSeams(fixture, source, cardOf(), scopeKey, []);

@@ -170,7 +170,11 @@ function combineSheets(
     ...first,
     fileId: sha256,
     sha256,
+    assemblyDigest: sha256,
     sizeOptions,
+    nativeHalves: new Set(),
+    stitchOnly: new Set(),
+    sourceRanks: new Map(),
     gradeContours: new Map(),
     gradeDimensions: new Map(),
     gradedFusingSources: new Map(),
@@ -226,6 +230,10 @@ function combineSheets(
         source: { identity: p.identity, sheet: sheetIndex + 1 },
       });
       keys.set(p.identity, id);
+      if(source.nativeHalves.has(p.block))catalog.nativeHalves.add(block);
+      if(source.stitchOnly.has(p.block))catalog.stitchOnly.add(block);
+      const ranks=source.sourceRanks.get(p.identity);
+      if(ranks)catalog.sourceRanks.set(id,ranks);
       if (line) {
         lineByPiece.set(id, line);
         sourceFor.set(line, { sheet, identity: p.identity });

@@ -89,7 +89,7 @@ export function useNesting(files: NestingFile[] | null) {
   }, []);
 
   // Parse whenever the modal opens with files or the unit override changes. Files are
-  // fetched from the CDN (direct → media-proxy) and posted to the worker as File objects.
+  // fetched from the CDN (direct → media-proxy) and read before posting to avoid WebKit worker File I/O failures.
   useEffect(() => {
     if (!files || files.length === 0) {
       setParse({ phase: 'idle' });
@@ -103,10 +103,13 @@ export function useNesting(files: NestingFile[] | null) {
       try {
         // allSettled: one unreachable CDN object must not discard the files that fetched.
         const settled = await Promise.allSettled(
-          files.map(async (f) => new File([await fetchMediaBlob(f.url)], f.name)),
+          files.map(async (f) => ({
+            name: f.name,
+            sheetBuffer: await (await fetchMediaBlob(f.url)).arrayBuffer(),
+          })),
         );
         if (dead) return;
-        const fetched: File[] = [];
+        const fetched: { name: string; sheetBuffer: ArrayBuffer }[] = [];
         const fetchWarnings: string[] = [];
         settled.forEach((s, i) => {
           if (s.status === 'fulfilled') fetched.push(s.value);

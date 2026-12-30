@@ -1,3 +1,4 @@
+import { projectExtensions } from './project-extensions';
 import { v4 as uuidv4 } from 'uuid';
 import { openWorkspaceDb } from 'lib/workspace/storage';
 import { isShirtDraftProject, type ShirtDraftProject } from './draft-project';
@@ -134,6 +135,10 @@ export async function readActivePatternSource(
       card: 'card' in saved && saved.card ? readStoredCard(saved.card) : undefined,
       rul,
       size: 'size' in saved && typeof saved.size === 'string' ? saved.size : undefined,
+      extensions:
+        'extensions' in saved && saved.extensions
+          ? projectExtensions.parse(saved.extensions)
+          : undefined,
       archiveId:
         'archiveId' in saved && typeof saved.archiveId === 'string' ? saved.archiveId : undefined,
     };

@@ -1,13 +1,18 @@
-import { dist, lerp, project, pathOf, signedArea } from 'lib/grade-map/geom';
+import { misplacedMarks, needsCut } from './native-marks';
+import { roleChoices } from './seam-role';
+import { importReview } from './import-review';
+import { pathOf } from 'lib/grade-map/geom';
+import { sameCut } from './outline-readback';
+export { sameCut } from './outline-readback';
 import { writeDxfDetailed } from 'lib/pattern-import/write';
 import { drawingFromDxf } from './vendor/lib/pattern-export/drawing';
 import { shirtPatternWriteJob } from './export-pattern';
 import type { ShirtDxfSource } from './export-project';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
-import { shownPrecisionCut } from './precision-pattern-preview';
+import { productionLayers } from './production-layers';
 import { checkShirtSize } from './size-range';
-import { shirtSeamCheckGeometry, shirtConstructionFeatures, shirtStitchingContour } from './sewing';
-import { assertPatternOutline } from './workspace-pieces';
+import { shirtSeamCheckGeometry } from './sewing';
+import { assertPatternOutline, assertPatternLayers } from './outline-quality';
 import { closedDartPreview } from './canvas-display';
 import { allowanceLayout, projectAllowance } from './seam-allowance';
 import { inspectCornerFold, cornerFoldToleranceMm } from './corner-fold-check';
@@ -33,27 +38,35 @@ function inspectPieces(f: ShirtFixture, ids?: ReadonlySet<string>) {
     const id = p.pieceId;
     if (ids && !ids.has(id)) continue;
     try {
-      const cut = shownPrecisionCut(f, p),
-        sew = shirtStitchingContour(f, id);
-      assertPatternOutline(cut, cut);
-      if (sew) assertPatternOutline(sew, sew);
+      const piece = f.tableProjection.pieces.find((item) => item.pieceId === id);
+      if (!piece) throw Error('Missing production piece.');
+      const { cut, seam: sew, features: feature,pendingCut } = productionLayers(f, piece);
+      if(pendingCut)out.push({id,title:'Cut edge',level:'blocked',why:needsCut,paths:[cut]});
+      if(!pendingCut&&feature){
+       for(const item of misplacedMarks({cut,seam:sew,notches:feature.notches})){
+        out.push({id,title:'Imported notch',level:'blocked',why:item.why,paths:[[item.n.at],[item.n.at,item.q]]});
+       }
+      }
+      if(feature?.grain?.recenteredNative)out.push({id,title:'Grainline',level:'check',why:'Grain arrow moved inside. Direction unchanged.',paths:[[feature.grain.a,feature.grain.b]]});
+      assertPatternLayers(cut, sew);
       const profile = f.allowanceProfiles?.get(id);
-      const feature = shirtConstructionFeatures(f, id);
-      if (!sew || f.unverifiedStitchContours.has(id)) {
+      if (!sew) {
         out.push({
           id,
           title: 'Stitch line',
           level: 'check',
-          why: !sew
-            ? 'Cut only · sewing and allowances unverified'
-            : 'Verify the stitching line before cutting.',
+          why: f.unverifiedStitchContours.has(id)
+            ? 'Verify the stitching line before cutting.'
+            : 'Cut only · sewing and allowances unverified',
         });
       }
       if (profile) {
         const { ring } = material(f, id);
         const fold = feature?.fold ?? undefined;
-        const allowance = projectAllowance(ring, profile, fold);
-        assertPatternOutline(allowance.cut, allowance.cut);
+        if (!f.authoredFinishes?.has(id)) {
+          const allowance = projectAllowance(ring, profile, fold);
+          assertPatternOutline(allowance.cut, allowance.cut);
+        }
         const layout = allowanceLayout(ring, fold);
         for (const entry of profile.corners) {
           if (!entry.kind.startsWith('foldback-')) continue;
@@ -114,6 +127,21 @@ function inspectPieces(f: ShirtFixture, ids?: ReadonlySet<string>) {
   return out;
 }
 
+// Loading a damaged source must still allow inspection and repair.
+export function openingWarning(fixture: ShirtFixture) {
+  const blocked = inspectPieces(fixture).filter((item) => item.level === 'blocked');
+  const first = blocked[0];
+  if (!first) return;
+  return [
+    fixture.pieceDisplayNames.get(first.id) ?? first.id,
+    first.why,
+    blocked.length > 1 ? '+' + (blocked.length - 1) + ' more' : undefined,
+    'Review before export.',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 // Imported legacy defects remain visible to the cutter. Only new invalid
 // geometry on affected pieces prevents a draft or a grade from being saved.
 export function checkChangedPieces(
@@ -122,7 +150,7 @@ export function checkChangedPieces(
   ids: ReadonlySet<string>,
 ) {
   const found = inspectPieces(after, ids).filter(
-    (v) => v.level === 'blocked' || (v.level === 'check' && v.title === 'Fold back allowance'),
+    (v) => (v.level === 'blocked' && v.title!=='Imported notch' && v.title!=='Cut edge') || (v.level === 'check' && v.title === 'Fold back allowance'),
   );
   if (!found.length) return [];
   const existing = inspectPieces(before, new Set(found.map((v) => v.id)));
@@ -146,7 +174,26 @@ export function inspectPattern(
 ) {
   const f = plan.candidate;
   const out = inspectPieces(f);
+  if (!f.canonicalShirt && !f.gradedShirt && f.sourceSizeTokens.length) {
+    for (const { pieceId: id } of f.pieces) {
+      const review = importReview(f, id, plan.geometry?.symmetryLinks);
+      if (review.reason || plan.edits?.[id]?.importStamp !== review.stamp)
+        out.push({
+          id,
+          title: 'Scale and cutting',
+          level: 'check',
+          why: review.description + ' · ' + (review.reason ?? 'Confirm in Cutting & materials.'),
+        });
+    }
+  }
   const first = f.pieces[0]!.pieceId;
+  if (!f.seams.length && f.pieces.length > 1)
+    out.push({
+      id: first,
+      level: 'check',
+      title: 'Assembly not checked',
+      why: 'No seams assigned. Select two edges in Sewing and confirm the seam role.',
+    });
   try {
     assertRules(f, plan.rules, plan.poms);
   } catch (e) {
@@ -166,7 +213,14 @@ export function inspectPattern(
         id,
         peer,
         seam: s.id,
-        title: s.name,
+        title: s.constructionRole
+          ? s.name +
+            ' · ' +
+            roleChoices(
+              f.pieceDisplayNames.get(id) ?? id,
+              f.pieceDisplayNames.get(peer) ?? peer,
+            ).find((v) => v.value === s.constructionRole)!.label
+          : s.name,
         paths,
         level:
           excluded || c.lengthDeltaMm == null || c.lengthIssue || c.notchIssue ? 'check' : 'ok',
@@ -183,49 +237,6 @@ export function inspectPattern(
   }
   const weight = { blocked: 0, check: 1, ok: 2 };
   return out.sort((a, b) => weight[a.level] - weight[b.level]);
-}
-function dimensions(points: readonly Point[]) {
-  const pts = [...points];
-  if (pts.length > 1 && dist(pts[0]!, pts.at(-1)!) < 0.001) pts.pop();
-  return { pts, area: Math.abs(signedArea(pts)), length: pathOf(pts, true)?.total ?? 0 };
-}
-
-// Equal perimeter and area alone cannot detect a mirrored asymmetric piece.
-// Compare in the written sheet frame. A DXF reader may reverse winding,
-// start at a different vertex or densify a straight section.
-export function sameCut(a: Point[], b: Point[]) {
-  const x = dimensions(a),
-    y = dimensions(b);
-  if (
-    !x.length ||
-    !y.length ||
-    Math.abs(x.area - y.area) >= Math.max(0.5, x.length * 0.02) ||
-    Math.abs(x.length - y.length) >= 0.1
-  )
-    return false;
-  const near = (p: Point, q: Point) => dist(p, q) <= 0.025;
-  if (x.pts.length === y.pts.length) {
-    const j = y.pts.findIndex((v) => near(v, x.pts[0]!));
-    if (
-      j >= 0 &&
-      [1, -1].some((step) =>
-        x.pts.every((p, i) => near(p, y.pts[(j + step * i + y.pts.length) % y.pts.length]!)),
-      )
-    )
-      return true;
-  }
-  function follows(source: Point[], dest: Point[]) {
-    const path = pathOf(dest, true);
-    return (
-      !!path &&
-      source.every(
-        (v, i) =>
-          project(path, v).d <= 0.025 &&
-          project(path, lerp(v, source[(i + 1) % source.length]!, 0.5)).d <= 0.025,
-      )
-    );
-  }
-  return follows(x.pts, y.pts) && follows(y.pts, x.pts);
 }
 export function checkDxf(f: ShirtFixture, source: ShirtDxfSource) {
   const job = shirtPatternWriteJob(f, source);

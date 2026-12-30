@@ -782,11 +782,21 @@ export function validateManifest(x: unknown): ConversionManifest {
       fail(`${p}.foldOverrule`, "not { kind: 'run', sizes: string[] }");
     if (fo !== undefined && pc.unfoldedFold !== true)
       fail(p, 'foldOverrule on a piece that is not unfolded');
+    if (
+      pc.sourceIdentity !== undefined &&
+      (!isStr(pc.sourceIdentity) ||
+        !pc.sourceIdentity.trim() ||
+        pc.sourceIdentity.length > 1024 ||
+        /[\r\n\0]/.test(pc.sourceIdentity) ||
+        ['__proto__', 'constructor', 'prototype'].includes(pc.sourceIdentity))
+    )
+      fail(`${p}.sourceIdentity`, 'invalid original identity');
     const ci = pc.identity.trim().toLowerCase();
     if (pieceByIdentity.has(ci)) fail(`${p}.identity`, `duplicate "${pc.identity}"`);
     pieceByIdentity.set(ci, pc);
     const out: ManifestPiece = {
       identity: pc.identity,
+      ...(typeof pc.sourceIdentity === 'string' && { sourceIdentity: pc.sourceIdentity }),
       code: pc.code,
       mods: [...pc.mods],
       displayName: pc.displayName,

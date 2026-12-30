@@ -2073,6 +2073,7 @@ export type GrainFeature = Omit<FeatureBase, 'origin'> & {
   angleDeg: Deg;
   /** G18: the evidence kinds behind it; absent on a grain made before the field existed. */
   evidence?: GrainEvidenceKind[];
+  recenteredNative?: true;
 };
 export type FoldFeature = FeatureBase & {
   kind: 'fold';
@@ -2190,6 +2191,8 @@ export type PairHand = 'L' | 'R';
 
 /** The final, per-identity description — what the writer turns into blocks. */
 export type PieceSpec = {
+  /** Original editor key when DXF grammar requires a different block name. */
+  sourceIdentity?: string;
   printedSizeRange?: [number, number];
   /**
    * Disjoint printed regions merged into this one piece (fabrics/scope, printed-regions.ts): each
@@ -2301,6 +2304,8 @@ export type AuthoredTextMark = { at: PtMm; text: string };
 export type AuthoredPointMark = { at: PtMm; kind: 'draft-point' | 'point-only' };
 
 export type PieceSizeSpec = {
+  /** Temporary stitch-only editing frame. A production cut still has to be authored. */
+  pendingCut?: true;
   /** Cut area independently checked against the PDF marks of this rank, in sheet space. */
   printedCutAreaMm2?: number;
   /** Original region when separate printed size regions share one export identity. */
@@ -3399,6 +3404,8 @@ export type ManifestSharedLine = {
 };
 
 export type ManifestPiece = {
+  /** Original editor key when DXF grammar requires a different block name. */
+  sourceIdentity?: string;
   identity: PieceKey;
   code: string;
   mods: string[];

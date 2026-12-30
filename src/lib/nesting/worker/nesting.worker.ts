@@ -3,7 +3,14 @@
 // settings never re-parses, and the GA runs off the main thread with cooperative yields
 // so cancel/progress messages drain mid-run.
 import { announceWorkerReady } from 'lib/worker-load';
-import type { NestConfig, ParseOpts, PieceDTO, WorkerRequest, WorkerResponse } from '../types';
+import type {
+  NestConfig,
+  ParseOpts,
+  ParseSheet,
+  PieceDTO,
+  WorkerRequest,
+  WorkerResponse,
+} from '../types';
 import { parseSheets, type SheetBytes } from './parse-files';
 import { packPieces } from './piece-transfer';
 import { IndexedDbParseCacheStorage, ParseCache } from './parse-cache';
@@ -15,7 +22,7 @@ import {
 import { orientToGrain } from '../geom/grain-orient';
 import { applySeamAllowance } from '../geom/seam-allowance';
 import { nest } from '../nest';
-import { fetchMediaBlob } from 'lib/features/media-blob';
+import { fetchMediaBytes } from 'lib/features/media-blob';
 import { rollSearch, type RollSearchJob } from 'lib/pattern-export/roll-search';
 import { runGradeMapJobs } from 'lib/fusing-dxf/grade-map-job';
 
@@ -96,14 +103,13 @@ function postParsed(
   );
 }
 
-async function handleParse(id: number, files: File[], opts: ParseOpts): Promise<void> {
+async function handleParse(id: number, files: ParseSheet[], opts: ParseOpts): Promise<void> {
   const seq = ++parseSeq;
-  // Thunks, not buffers: parseSheets reads each sheet inside its own try, so one unreadable
-  // file stays one failed file instead of killing the batch, and only one sheet's bytes are
-  // resident at a time.
+  // Disk files are read one at a time inside parseSheets' per-sheet error boundary.
+  // Already downloaded sheets arrive as buffers so the worker doesn't reopen a synthetic File.
   const sheets: SheetBytes[] = files.map((file) => ({
     name: file.name,
-    open: () => file.arrayBuffer(),
+    open: () => ('sheetBuffer' in file ? Promise.resolve(file.sheetBuffer) : file.arrayBuffer()),
   }));
 
   // Same call the node probe makes (scripts/nest-probe.mjs) — the measurement has to walk
@@ -134,12 +140,8 @@ async function handleParseSources(
     new IndexedDbParseCacheStorage<CachedParsedSheet>(databaseName),
     PARSE_CACHE_MAX_BYTES,
   );
-  const result = await parseCachedSources(
-    sources,
-    opts,
-    parserVersion,
-    parseCache,
-    async (source) => (await fetchMediaBlob(source.url, undefined, proxyHeaders)).arrayBuffer(),
+  const result = await parseCachedSources(sources, opts, parserVersion, parseCache, (source) =>
+    fetchMediaBytes(source.url, undefined, proxyHeaders),
   );
   postParsed(
     id,

@@ -1,7 +1,10 @@
+import { gradeEvidence, followsFold } from './native-release';
+import { productionLayers } from './production-layers';
+import { assertOutputGeometry } from './outline-quality';
+import { cardIdentities } from './card-identities';
 import { fileSha256Hex } from 'lib/features/sha256';
 import { captureSizeRange, type SizeSnapshot } from './grading/size-archive';
 import { finishMaterialLabel } from './finish-material';
-import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { PURPOSE, purposeWord, scopedSpec } from 'lib/pattern-import/fabrics/scope';
 import { shirtPatternSlots } from './pattern-slots';
 import { drawingFromDxf } from 'components/managers/lekalo/vendor/lib/pattern-export/drawing';
@@ -10,11 +13,11 @@ import { writeDxfDetailed } from 'lib/pattern-import/write';
 import { applyAffine, areaOf, bboxOf } from 'lib/pattern-import/write/geom';
 import type { DraftScopeTarget, PieceSpec, WriteJob } from 'lib/pattern-import/types';
 import { cardRules } from 'lib/pattern-import/worker/card-rules';
-import { SHIRT_SCOPE, type ShirtFixture, type ShirtPoint } from './fixture';
+import { SHIRT_SCOPE, readLekaloShirtCatalog, shirtFixtureFromCatalog, type ShirtFixture, type ShirtPoint } from './fixture';
+import { verifyWrittenSize } from './outline-readback';
 import { buttonCatalog, buttonFinishDetails, underbuttonLabel } from './button-finishing';
 import { fastenerPoint } from './fasteners';
 import { zipperInstallationLayout } from './zipper-installation';
-import { zipperFoldConstruction } from './zipper-fold';
 import { getShirtArtworkPieces } from './artwork';
 import type { ShirtDxfSource, ShirtProjectState } from './export-project';
 import { activeColorway } from './colorways';
@@ -59,24 +62,7 @@ export function shirtPatternWriteJob(
       isInterlining: false,
     },
     pieces: fixture.tableProjection.pieces.map((piece, index) => {
-      const outline = piece.contours
-        .find(({ role }) => role === 'cut-boundary')!
-        .vertices.map(({ pointMm }) => pointMm);
-      const nativeSewing =
-        piece.contours
-          .find(({ role }) => role === 'sewing-boundary')
-          ?.vertices.map(({ pointMm }) => pointMm) ?? null;
-      const key = patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey);
-      const features = fixture.pieceFeatures.get(key);
-      const allowanceMm = fixture.authoredAllowances?.get(piece.pieceId);
-      const hasAuthoredCut = Boolean(fixture.authoredAllowances?.has(piece.pieceId) || fixture.authoredFinishes?.has(piece.pieceId));
-      const finishCut = fixture.authoredDartCuts?.get(piece.pieceId) ?? fixture.finishingCuts?.get(piece.pieceId);
-      const baseCut = finishCut ? [...finishCut] :
-        hasAuthoredCut && features?.seamAllowance ? [...features.seamAllowance.cut] : outline;
-      const construction = zipperFoldConstruction(fixture, piece.pieceId, baseCut);
-      const cut = [...construction.outline];
-      const seam = finishCut || construction.outline !== baseCut ? [...(features?.seamAllowance?.sewing ?? nativeSewing ?? outline)] :
-        hasAuthoredCut ? [...(features?.seamAllowance?.sewing ?? nativeSewing ?? outline)] : nativeSewing;
+      const { cut, seam, features, allowanceMm, construction, pendingCut } = productionLayers(fixture, piece);
       const logo = logoBands.get(piece.pieceId)?.logo?.text;
       const bounds = bboxOf(cut);
       const textMarks = [...(features?.textMarks ?? []), ...(buttonNotes.get(piece.pieceId) ?? [])];
@@ -130,6 +116,9 @@ export function shirtPatternWriteJob(
         pairHand: null,
         pairOf: null,
         unfoldedFold: false,
+        ...(features?.fold && fixture.nativeHalfFolds?.has(piece.pieceId) &&
+          followsFold(features.fold.a, features.fold.b, cut)
+          ? { halfFold: { evidence: ['Native cut on fold · mirror edge'] } } : {}),
         piecesPerGarment: features?.quantity ?? 1,
         allowance: {
           meaning: seam ? 'both' : 'cut',
@@ -143,6 +132,7 @@ export function shirtPatternWriteJob(
         sizes: [
           {
             rank: 0,
+            ...(pendingCut ? {pendingCut:true as const} : {}),
             sizeToken: size,
             sizeId: 1,
             cut,
@@ -203,9 +193,12 @@ export function makeShirtPatternDxf(
   fixture: ShirtFixture,
   source: ShirtDxfSource,
   techCardId?: number,
+  purpose: 'export' | 'draft' = 'export',
 ) {
+  const job = shirtPatternWriteJob(fixture, source, techCardId);
+  if (purpose === 'export') assertOutputGeometry(job);
   return {
-    blob: new Blob([writeDxfDetailed(shirtPatternWriteJob(fixture, source, techCardId)).dxfText], {
+    blob: new Blob([writeDxfDetailed(job).dxfText], {
       type: 'application/dxf',
     }),
     fileName: `lekalo-shirt-${fixture.projection.sizeToken}-pattern.dxf`,
@@ -213,6 +206,7 @@ export function makeShirtPatternDxf(
 }
 
 export type ShirtCardPatternDxfOptions = Readonly<{
+  explainIncomplete?: boolean;
   sizeSnapshot?: SizeSnapshot;
   techCardId: number;
   scope: DraftScopeTarget;
@@ -258,7 +252,20 @@ function shirtCardPatternWriteJob(
       sourceIdentities.add(identity);
   }
   const currentIdentities = new Set(pieces.map(({ identity }) => identity));
-  if (!sameStrings(sourceIdentities, currentIdentities)) return null;
+  function incomplete(size: string, piece: string, layer: string) {
+    if (options.explainIncomplete)
+      throw Error(
+        [size, piece, layer, 'Check the piece and its size mapping before export.'].join(' · '),
+      );
+    return null;
+  }
+  if (!sameStrings(sourceIdentities, currentIdentities))
+    return incomplete(
+      fixture.projection.sizeToken,
+      [...sourceIdentities].find((id) => !currentIdentities.has(id)) ??
+        [...currentIdentities].find((id) => !sourceIdentities.has(id))!,
+      'Piece set changed',
+    );
 
   const sizes = sourceTokens.map((token, rank) => ({
     token,
@@ -272,7 +279,16 @@ function shirtCardPatternWriteJob(
   for (const [token, grade] of options.sizeSnapshot?.peers ?? []) {
     const specs = shirtPatternWriteJob(grade, source, options.techCardId).pieces;
     const byId = new Map(specs.map((p) => [p.identity, p]));
-    if (byId.size !== specs.length || specs.some((p) => !currentIdentities.has(p.identity))) return null;
+    if (byId.size !== specs.length || specs.some((p) => !currentIdentities.has(p.identity)))
+      return incomplete(
+        token,
+        specs.find(
+          (p, i) =>
+            !currentIdentities.has(p.identity) ||
+            specs.findIndex((q) => q.identity === p.identity) !== i,
+        )?.identity ?? 'Unknown piece',
+        'Duplicate or unmatched piece',
+      );
     peers.set(token, byId);
   }
   let complete = true;
@@ -280,6 +296,7 @@ function shirtCardPatternWriteJob(
     const sample = piece.sizes[0];
     const contours = fixture.gradeContours.get(piece.identity);
     if (!sample || !contours) {
+      incomplete(currentToken, piece.displayName || piece.identity, 'Missing cut outline');
       complete = false;
       return piece;
     }
@@ -301,6 +318,11 @@ function shirtCardPatternWriteJob(
       if (token === currentToken) return [{ ...sample, rank, sizeToken: token, sizeId }];
       const peer = peers.get(token)?.get(piece.identity)?.sizes[0];
       if (!peer || peer.sizeToken !== token || (!!sample.seam && !peer.seam)) {
+        incomplete(
+          token,
+          piece.displayName || piece.identity,
+          peer && peer.sizeToken === token ? 'Missing stitch line' : 'Missing cut outline',
+        );
         complete = false;
         return [];
       }
@@ -336,7 +358,16 @@ function shirtCardPatternWriteJob(
         )
         .map(({ identity }) => identity),
     );
-    if (!sameStrings(expectedBySize.get(token) ?? new Set(), written)) complete = false;
+    const expected = expectedBySize.get(token) ?? new Set<string>();
+    if (!sameStrings(expected, written)) {
+      incomplete(
+        token,
+        [...expected].find((id) => !written.has(id)) ??
+          [...written].find((id) => !expected.has(id))!,
+        'Invalid cut outline',
+      );
+      complete = false;
+    }
   }
   if (!complete) return null;
   return { ...base, scope: options.scope, sizes, pieces: gradedPieces };
@@ -361,7 +392,10 @@ export async function makeShirtCardPatternDxf(
       { name: rul.name, sha256: await fileSha256Hex(rul), bytes: rul.size, kind: 'dxf', pages: 0 },
     ];
   }
-  const { dxfText, report } = await writeAndGate(job, {
+  assertOutputGeometry(job);
+  const written = cardIdentities(job);
+  const { dxfText, report } = await writeAndGate(written, {
+    gradeOf: gradeEvidence(written, fixture.sourceRanks),
     rules: cardRules,
     sizeTokens: new Set(job.sizes.map(({ token }) => token)),
   });
@@ -373,8 +407,17 @@ export async function makeShirtCardPatternDxf(
         .map(({ note }) => note)
         .join('; ') || 'Pattern export gate failed.',
     );
+  // The writer's gate validates native blocks. Also verify the actual editor
+  // interpretation, including restored keys and notch bindings, before upload.
+  const blob = new Blob([dxfText], { type: 'application/dxf' });
+  const catalog = await readLekaloShirtCatalog(await blob.arrayBuffer(), options.fileName);
+  for (const {token} of job.sizes) {
+    const read = shirtFixtureFromCatalog(catalog, options.fileName, token);
+    verifyWrittenSize(job, shirtPatternWriteJob(read, source), token);
+  }
+  sizeSnapshot?.assertCurrent();
   return {
-    blob: new Blob([dxfText], { type: 'application/dxf' }),
+    blob,
     fileName: /\.dxf$/i.test(options.fileName) ? options.fileName : `${options.fileName}.dxf`,
   };
 }

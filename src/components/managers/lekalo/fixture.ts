@@ -1,3 +1,12 @@
+import { groupLooseDrawing } from './loose-pattern';
+import {
+  nativeRanks,
+  nativeGrain,
+  declaredHalf,
+  fusedCutOnly,
+  type NativeRanks,
+} from './native-release';
+import { fileSha256Hex } from 'lib/features/sha256';
 import type { AllowancePress, SectionEase } from './seam-pressing';
 import type { PatternSlotKey } from './pattern-slots';
 import type { PieceHold } from './piece-hold';
@@ -46,6 +55,7 @@ export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>>
     gradeSource?: ShirtFixture;
     chestGradeSource?: ShirtFixture;
     chestGradeFixtures?: ReadonlyMap<string, ShirtFixture>;
+    confirmedZero?: ReadonlySet<string>;
     patternSlots?: ReadonlyMap<string, PatternSlotKey>;
     sheetLayers?: SheetLayers;
     layerByPiece?: ReadonlyMap<string, number>;
@@ -114,6 +124,7 @@ export type ShirtSeam = Readonly<{
   pressFlat?: true;
   allowancePress?: AllowancePress;
   sectionEase?: SectionEase;
+  constructionRole?: import('./seam-role').SeamRole;
   plannedRatio?: number;
   equalLength?: true;
   finish?: SeamFinish;
@@ -173,12 +184,75 @@ function triple(input: readonly number[]): Triple {
   return [input[0]!, input[1]!, input[2]!];
 }
 
+// Preserve the upload digest as the document identity. Only ignore extra
+// line breaks after the authored EOF when selecting the assembly template.
+export async function assemblyDigest(bytes: ArrayBuffer, digest: string) {
+  if (digest === assembly.sha256) return digest;
+  const data = new Uint8Array(bytes);
+  let end = data.length;
+  while (end > 0 && (data[end - 1] === 10 || data[end - 1] === 13)) end--;
+  if (
+    end + 2 >= data.length ||
+    data[end] !== 13 ||
+    data[end + 1] !== 10 ||
+    data[end - 3] !== 69 ||
+    data[end - 2] !== 79 ||
+    data[end - 1] !== 70
+  )
+    return digest;
+  return (await fileSha256Hex(data.subarray(0, end + 2))) === assembly.sha256
+    ? assembly.sha256
+    : digest;
+}
 export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: string) {
-  const source = await readDxf(
+  const original = await readDxf(
     { id: 'local-lekalo-shirt', name: fileName ?? 'allsizes-l-m-s-xl-xs.dxf', bytes },
     { sagittaMm: 0.05, keepFills: true },
   );
+  const flat = groupLooseDrawing(original);
+  const source = flat?.source ?? original;
   const segmentation = segmentDxf(source);
+  const stitchOnly = new Set<string>();
+  // A stitch-only drawing has no cutting boundary yet. Allow edits in the
+  // stitch frame, but require an explicit allowance before production.
+  if (flat || !segmentation.pieces.some((p) => p.cut)) {
+    for (const p of segmentation.pieces) {
+      if (p.cut || !p.seam || p.nested) continue;
+      if (Object.values(p.roles).includes('cut-extra')) continue;
+      stitchOnly.add(p.block);
+      p.cut = p.seam;
+    }
+    if (flat && segmentation.pieces.some((p) => !p.cut))
+      throw Error('Flat DXF · one or more pieces could not be separated. Export separate blocks.');
+  }
+  // The DXF parser uppercases sizes. Restore the editor's unsized token
+  // only for an exact match to our own single-size manifest.
+  if (
+    segmentation.sizes.length === 1 &&
+    segmentation.sizes[0]!.token === 'SAMPLE' &&
+    segmentation.pieces.every(
+      (p) => source.meta.pieceNamesByBlock?.get(p.block)?.sourceSize === 'Sample',
+    )
+  ) {
+    segmentation.sizes[0]!.token = 'Sample';
+    for (const piece of segmentation.pieces) if (piece.size === 'SAMPLE') piece.size = 'Sample';
+    if (segmentation.sampleSize?.token === 'SAMPLE') segmentation.sampleSize.token = 'Sample';
+  }
+  const originals = new Map<string, string>();
+  const owners = new Map<string, string>();
+  for (const piece of segmentation.pieces) {
+    const saved = source.meta.pieceNamesByBlock?.get(piece.block);
+    const key = (saved?.identity === piece.identity && saved.sourceIdentity) || piece.identity;
+    if (
+      (owners.has(key) && owners.get(key) !== piece.identity) ||
+      (originals.has(piece.identity) && originals.get(piece.identity) !== key)
+    )
+      throw Error('Conflicting original piece identities across the size range.');
+    owners.set(key, piece.identity);
+    originals.set(piece.identity, key);
+  }
+  // Resolve only exact manifest block matches, leaving physical names intact.
+  for (const piece of segmentation.pieces) piece.identity = originals.get(piece.identity)!;
   const sourceSizeTokens = segmentation.sizes.map(({ token }) => token);
   const ungradedIdentities = new Set(
     segmentation.pieces.filter(({ cut, uni }) => !!cut && uni).map(({ identity }) => identity),
@@ -216,6 +290,10 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
   for (const { candidates } of dxfFastPath(source, segmentation).families) {
     for (const candidate of candidates as DxfPieceCandidate[]) {
       const native = candidate.dxf;
+      const name = source.meta.pieceNamesByBlock?.get(native.block);
+      if (name?.sourceIdentity === native.identity) native.savedDisplayName = name.displayName;
+      const looseLabel = flat?.names.get(native.block);
+      if (looseLabel) native.savedDisplayName = looseLabel;
       authoredPieces.set(native.block, native);
       const sizes =
         gradedFusingSources.get(native.identity) ?? new Map<string, InterfacingSource>();
@@ -239,10 +317,18 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
   return {
     fileId: source.doc.file.id,
     sha256: source.doc.file.sha256,
+    assemblyDigest: await assemblyDigest(bytes, source.doc.file.sha256),
     segmentation,
     sourceSizeTokens,
     ungradedIdentities,
     sizeOptions,
+    stitchOnly,
+    sourceRanks: nativeRanks(segmentation.pieces),
+    nativeHalves: new Set(
+      segmentation.pieces
+        .filter((p) => declaredHalf(p, source.meta.halfFoldBlocks))
+        .map((p) => p.block),
+    ),
     generatedFusing: source.meta.generatedFusing,
     hasManifest: source.meta.manifest,
     gradeDimensions,
@@ -281,7 +367,7 @@ export function shirtFixtureFromCatalog(
     authoredPieces,
     gradedFusingSources,
   } = catalog;
-  const exactShirtSource = sha256 === assembly.sha256;
+  const exactShirtSource = catalog.assemblyDigest === assembly.sha256;
   const canonicalShirt = exactShirtSource && (!selectedSize || selectedSize === assembly.size);
   if (!fileName && !exactShirtSource)
     throw new Error('This preset is bound to the exact shirt DXF used to author its 20 seams.');
@@ -293,11 +379,16 @@ export function shirtFixtureFromCatalog(
       ? assembly.size
       : sizeOptions.includes('M')
         ? 'M'
-        : segmentation.sampleSize?.token || sizeOptions[0]!);
+        : segmentation.sampleSize && sizeOptions.includes(segmentation.sampleSize.token)
+          ? segmentation.sampleSize.token
+          : sizeOptions[0]!);
   const detected = segmentation.pieces.filter(
     ({ size, cut, uni }) => !!cut && (size === sizeToken || (!canonicalShirt && (!size || uni))),
   );
-  if (!detected.length) throw new Error('The DXF has no recognized closed pattern pieces.');
+  if (!detected.length)
+    throw new Error(
+      'No closed cut or stitch outline. Export a flat DXF with a closed layer 1 or 14 per piece.',
+    );
   if (new Set(detected.map(({ identity }) => identity)).size !== detected.length)
     throw new Error('The sample size has duplicate pattern piece names.');
   // RUL expansion retains the source vertices in order. Only reuse the authored stations
@@ -352,7 +443,17 @@ export function shirtFixtureFromCatalog(
       coordinates.add(lo % points.length);
       coordinates.add(hi % points.length);
     });
-    const nativeIndices = [...coordinates].sort((a, b) => a - b);
+    // A closed CLO polyline can repeat its first vertex at the end or
+    // have coincident stations. Preserve every surviving native ID. Changing
+    // ordinals into IDs would silently move the user's existing seam anchors.
+    const nativeIndices = [...coordinates]
+      .sort((a, b) => a - b)
+      .filter(
+        (i) =>
+          authoredAssembly || i === 0 || (lengths[i]! < total && lengths[i]! > lengths[i - 1]!),
+      );
+    if (!(total > 0) || nativeIndices.length < 3)
+      throw Error(block + ' · the cut contour needs three distinct points.');
     const vertices = nativeIndices.map((index, ordinal) => {
       const start = Math.floor(index);
       const pointMm = pointAt(points, index);
@@ -498,7 +599,10 @@ export function shirtFixtureFromCatalog(
       if (!native || !block?.cut) return piece;
       const { features } = native;
       if (native.savedDisplayName) pieceDisplayNames.set(piece.pieceId, native.savedDisplayName);
-      const sewing = features.find((feature) => feature.kind === 'seam')?.pts ?? block.seam?.pts;
+      const sewing =
+        features.find((feature) => feature.kind === 'seam')?.pts ??
+        block.seam?.pts ??
+        (fusedCutOnly(block, catalog.generatedFusing) ? block.cut.pts : undefined);
       if (block.unverifiedStitchContour && !sewing) unverifiedStitchContours.add(piece.pieceId);
       const pieceKey = patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey);
       const cutPathId = block.cut.paths[0];
@@ -514,7 +618,10 @@ export function shirtFixtureFromCatalog(
         pieceLabel: native.savedDisplayName ?? piece.pieceId,
         materialLabel: null,
         quantity: native.quantity ?? native.instances ?? 1,
-        grain: features.find((feature) => feature.kind === 'grain') ?? null,
+        grain: nativeGrain(
+          features.find((feature) => feature.kind === 'grain'),
+          block,
+        ),
         grainDirected: block.grain?.directed,
         fold: features.find((feature) => feature.kind === 'fold') ?? null,
         internal: features
@@ -561,10 +668,24 @@ export function shirtFixtureFromCatalog(
     pieces,
     seams,
     ...(authoredAssembly && { panelLayout: layoutSchema.parse(assembly.panelLayout) }),
+    ...({
+      sourceRanks: catalog.sourceRanks,
+      nativeHalfFolds: new Set(
+        detected.filter((p) => catalog.nativeHalves.has(p.block)).map((p) => p.identity),
+      ),
+      stitchOnly: new Set(
+        detected.filter((p) => catalog.stitchOnly.has(p.block)).map((p) => p.identity),
+      ),
+    } as {
+      sourceRanks?: NativeRanks;
+      nativeHalfFolds?: ReadonlySet<string>;
+      stitchOnly?: ReadonlySet<string>;
+    }),
     sha256,
     canonicalShirt,
     gradedShirt,
     exactShirtSource,
+    ...(exactShirtSource && sha256 !== assembly.sha256 && { equivalentTemplateSource: sha256 }),
     sourceSizeTokens,
     ungradedIdentities,
     sizeOptions,

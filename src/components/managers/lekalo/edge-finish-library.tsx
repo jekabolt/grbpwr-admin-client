@@ -41,6 +41,7 @@ function categoryOf(kind: EdgeKind): EdgeGroup {
 const designKinds: Partial<Record<EdgeKind, DesignSeamKind>> = {
   raw: 'sm_hem_raw',
   'double-hem': 'sm_hem_turned',
+  'turn-up': 'sm_hem_turned',
   'blind-hem': 'sm_hem_blind',
   'rolled-hem': 'sm_hem_rolled',
   'coverstitched-hem': 'sm_hem_cover',
@@ -100,6 +101,7 @@ const views: Record<
     fold: 'M5 24h54q5 0 5-4v-6H32q-3 0-3 3v2h23',
     stitches: 'M37 12v15',
   },
+  'turn-up': { label: 'Turn-up', fold: 'M5 18h54q5 0 5-4v-3H33v14h24', stitches: 'M39 10v11' },
   'blind-hem': {
     label: 'Blind hem',
     fold: 'M5 22h54q5 0 5-4v-3H24',

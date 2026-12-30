@@ -9,6 +9,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
+    "test:lekalo:collection": "LEKALO_COLLECTION=1 vitest run --maxWorkers=1 scripts/lekalo-regression/collection.test.mjs",
     "mannequin:guides": "node scripts/generate-mannequin-measurement-guides-v2.mjs && node scripts/generate-mannequin-measurement-guides-3d.mjs",
     "test:media-proxy": "node --test tests/media-proxy.test.js",
     "test:api": "node --test tests/media-proxy.test.js tests/api-auth.test.js",

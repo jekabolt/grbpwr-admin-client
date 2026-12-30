@@ -78,6 +78,7 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   };
   // Optional key only when present: an `undefined` value would not survive the JSON round trip
   // and G9's deep-equal would read that as a difference.
+  if (p.sourceIdentity !== undefined) m.sourceIdentity = p.sourceIdentity;
   if (p.aiConfidence != null) m.aiConfidence = p.aiConfidence;
   // GRADE P1: count differences the operator answered "intended"
   if (p.gradeIntended?.length) m.gradeIntended = [...p.gradeIntended];

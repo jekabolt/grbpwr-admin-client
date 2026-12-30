@@ -91,7 +91,10 @@ export function readConstructionMarks(
   const sample = fixture.canonicalShirt && (initialSample || fixture.archiveId === sampleProject);
   const initial = fixture.sheetLayers
     ? [...(fixture.sheetLayers.folds ?? []), ...(fixture.sheetLayers.irons ?? [])]
-    : fixture.canonicalShirt && fixture.sha256 === assembly.sha256 && !fixture.archiveId
+    : fixture.canonicalShirt &&
+        (fixture.sha256 === assembly.sha256 ||
+          fixture.equivalentTemplateSource === fixture.sha256) &&
+        !fixture.archiveId
       ? assembly.patternMarks.filter(
           ({ clothFold }) => clothFold?.beforeSewing && clothFold.preFold,
         )

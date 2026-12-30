@@ -103,7 +103,7 @@ import {
   bindingForScope,
   bindingScopes,
 } from '../bom-purpose';
-import { bareToken, normBlock } from './block-code';
+import { bareToken, normBlock, uniOf } from './block-code';
 import { blocksMissingOnLayer, defaultContourLayer, layerOptions } from './contour-layer';
 import { defaultGrainLayer, grainLayerOptions } from './grain';
 import { separateForDisplay } from './sheet-separate';
@@ -1132,6 +1132,7 @@ export function PieceMatchModal({
       : aliasIdentity(block, split);
 
   const [rows, setRows] = useState<BlockRow[]>([]);
+  const [proposalParse, setProposalParse] = useState<typeof parse>();
   // AUTO accepts proposals only for untouched rows. A manual choice stays the operator's even
   // when it is «not a piece» (empty) or the same value the proposal currently happens to hold.
   const changedRowChoices = useRef(new Set<string>());
@@ -1336,6 +1337,7 @@ export function PieceMatchModal({
   // the dialog is for what is NOT yet answered.
   useEffect(() => {
     if (parse.phase !== 'ready') return;
+    setProposalParse(parse);
     if (interlining) {
       setBlockCounts(interliningBlockCounts);
       setRows(
@@ -2330,7 +2332,7 @@ export function PieceMatchModal({
       // Копится, а не считается на месте, потому что второй блок под тем же именем приходит позже
       // по циклу, а правило (сумма по РАЗЛИЧНЫМ, максимум по копиям ОДНОЙ) отвечает только на
       // ПОЛНОМ наборе — см. perGarmentFromBlocks и находку 4.
-      const createdBlocks = new Map<string, { identity: string; instances: number }[]>();
+      const createdBlocks = new Map<string, { identity: string; instances: number; sourceBlock: string }[]>();
       for (const r of rowsToApply) {
         if (!r.choice || r.choice === SKIP) continue;
         let pieceLineKey = r.choice;
@@ -2381,7 +2383,7 @@ export function PieceMatchModal({
           // Идентичность блока — тем же ключом, что и в пересчёте: общий корень uni-копий, если он
           // есть, иначе сама идентичность.
           const list = createdBlocks.get(pieceLineKey) ?? [];
-          list.push({ identity: r.uniBase.trim() || r.block, instances: r.instances });
+          list.push({ identity: r.uniBase.trim() || r.block, instances: r.instances, sourceBlock: r.block });
           createdBlocks.set(pieceLineKey, list);
         }
         boundHere.set(r.block.toLowerCase(), pieceLineKey);
@@ -2430,6 +2432,11 @@ export function PieceMatchModal({
       for (const c of created) {
         const blocks = createdBlocks.get(c.lineKey ?? '');
         if (!blocks) continue;
+        // Commit the UNI answer with the new row. The passive geometry
+        // prefill can otherwise race the first card flush during Done.
+        // Match on original block names, before collapsing size copies.
+        if (c.ungraded == null && blocks.length && blocks.every((b) => uniOf(b.sourceBlock)))
+          c.ungraded = true;
         const total = perGarmentFromBlocks(blocks);
         if (total > 0) c.piecesPerGarment = total;
       }
@@ -2715,7 +2722,10 @@ export function PieceMatchModal({
   // Until every dispute is settled there is nothing valid to save: the server would reject the
   // whole card.
   const blocked = unresolvedCollapses.length > 0 || invalidZone;
-  const actionDisabled = pieceMatchActionDisabled(canSave, saving, blocked);
+  // A fast tap on AUTO before proposals arrive would take the no-changes
+  // branch and cancel a pending replacement. Keep Cancel available throughout.
+  const preparing = parse.phase === 'loading' || (parse.phase === 'ready' && proposalParse !== parse);
+  const actionDisabled = preparing || pieceMatchActionDisabled(canSave, saving, blocked);
   const applyAuto = () => {
     if (actionDisabled) return;
     if (!canSave) {
@@ -3261,7 +3271,7 @@ export function PieceMatchModal({
             type='button'
             variant='secondary'
             size='sm'
-            disabled={actionDisabled}
+            disabled={actionDisabled || !canSave}
             onClick={applyAuto}
           >
             AUTO

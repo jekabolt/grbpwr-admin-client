@@ -164,7 +164,7 @@ export function ShirtSewingEditor({
       const proportional = customSeam?.proportional;
       const spanLengthKeys = (run: readonly ShirtSeamSpan[]) => run.map(({ pieceId, from, to, crossesOrigin, trim }) =>
         [pieceId, from, to, Boolean(crossesOrigin), trim?.[0] ?? 0, trim?.[1] ?? 0]);
-      const geometryChanged = customSeam && (stitchOn !== customSeam.stitchOn ||
+      const geometryChanged = customSeam && (stitchOn !== (customSeam.stitchOn ?? 'sewing') ||
         JSON.stringify([spanLengthKeys(chainA), spanLengthKeys(chainB)]) !==
         JSON.stringify([spanLengthKeys([customSeam.a, ...(customSeam.aTail ?? [])]), spanLengthKeys([customSeam.b, ...(customSeam.bTail ?? [])])]));
       const newRatio = proportional && geometryChanged && proportionalSewingPlan(fixture,
@@ -175,6 +175,7 @@ export function ShirtSewingEditor({
         direction,
         stitchOn,
         proportional,
+        constructionRole: geometryChanged ? undefined : customSeam?.constructionRole,
         plannedRatio: newRatio || customSeam?.plannedRatio,
         equalLength: newRatio && newRatio !== 1 ? undefined : customSeam?.equalLength,
         a,

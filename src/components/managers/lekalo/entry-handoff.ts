@@ -25,6 +25,8 @@ export type LekaloDone = {
   techCardId: number;
   scopeKey: string;
   targetRowId?: string;
+  sourceUrl?: string;
+  sourceVersion?: number;
   file: File;
   project: PatternProject;
   seamSync: LekaloSeamSync;
@@ -56,8 +58,9 @@ export function stageLekaloDone(done: LekaloDone): string {
   return id;
 }
 
-export function takeLekaloDone(id: string): LekaloDone | undefined {
+export function takeLekaloDone(id: string, cardId?: number): LekaloDone | undefined {
   const done = completions.get(id);
+  if (cardId != null && done?.techCardId !== cardId) return;
   completions.delete(id);
   return done;
 }

@@ -1,3 +1,4 @@
+import { applyShirtCustomSeams, seamSpanFromSide } from './sewing';
 import { checkDxf, inspectPattern } from './studio-check';
 import { cascade } from './studio-solve';
 import { readFile } from 'node:fs/promises';
@@ -80,6 +81,33 @@ describe('Fitting on the shirt stitch line', () => {
     return state;
   }
   const start = () => beginDesk(raw, plan());
+  it('requires explicit roles on imports and resolves only the armhole side', () => {
+    const seam = raw.seams.find(
+      (s) => /armhole/i.test(s.name) && [s.sideA, s.sideB].some((side) => side.pieceId === 'BP_1'),
+    )!;
+    const imported = { ...raw, canonicalShirt: false, gradedShirt: false, seams: [seam] };
+    expect(landmarks(imported, 'BP_1', 'armhole')).toEqual([]);
+    const a = seam.sideA.pieceId === 'BP_1';
+    const confirmed = applyShirtCustomSeams(imported, [
+      {
+        id: seam.id,
+        name: 'Join 4',
+        direction: seam.direction,
+        constructionRole: a ? 'armhole-a' : 'armhole-b',
+        preserveBaseGeometry: true,
+        a: seamSpanFromSide(seam.sideA),
+        b: seamSpanFromSide(seam.sideB),
+      },
+    ]);
+    expect(landmarks(confirmed, 'BP_1', 'armhole')).toHaveLength(1);
+    expect(landmarks(confirmed, (a ? seam.sideB : seam.sideA).pieceId, 'armhole')).toHaveLength(0);
+    expect(
+      inspectPattern({ ...plan(), candidate: { ...imported, seams: [] } }, new Set(), {
+        unit: 'mm',
+        limit: 3,
+      }).some((v) => v.title === 'Assembly not checked'),
+    ).toBe(true);
+  });
   it('writes and reads all cut outlines after a real armhole move', async () => {
     const action = construct(start(), 'BP_1', 'armhole', 8, landmarks(raw, 'BP_1', 'armhole')[0]);
     const report = inspectPattern(action.next.plan, new Set(), { unit: 'mm', limit: 3 });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKER_READY, WorkerLoadError } from 'lib/worker-load';
-import type { NestConfig } from '../types';
+import type { NestConfig, ParseOpts } from '../types';
 import { NestingWorkerClient } from './client';
 
 const recovery = vi.hoisted(() => ({ workerLoadFailed: vi.fn() }));
@@ -40,6 +40,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('NestingWorkerClient: a worker that did not load', () => {
+  it('keeps in-memory DXF bytes readable for a worker restart', async () => {
+    const client = new NestingWorkerClient();
+    const sheetBuffer = Uint8Array.of(48, 10, 69, 79, 70).buffer;
+    const files = [{ name: 'sheet.dxf', sheetBuffer }];
+    const pending = client.parse(files, {} as ParseOpts);
+    workers()[0].fail();
+    expect(structuredClone(workers()[1].posted[0])).toMatchObject({ type: 'parse', files });
+    expect(sheetBuffer.byteLength).toBe(5);
+    client.terminate();
+    await expect(pending).rejects.toThrow('nesting worker terminated');
+  });
+
   it('sends the same requests to one recreated worker, and the answer lands', async () => {
     const client = new NestingWorkerClient();
     const first = client.nest(1, config, () => {});

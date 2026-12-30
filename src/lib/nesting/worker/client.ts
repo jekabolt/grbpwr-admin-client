@@ -5,6 +5,7 @@ import type {
   NestConfig,
   NestResult,
   ParseOpts,
+  ParseSheet,
   PieceDTO,
   Unit,
   WorkerRequest,
@@ -157,7 +158,7 @@ export class NestingWorkerClient {
     });
   }
 
-  parse(files: File[], opts: ParseOpts): Promise<ParseOutcome> {
+  parse(files: ParseSheet[], opts: ParseOpts): Promise<ParseOutcome> {
     const id = this.nextId++;
     return this.parseRequest({ type: 'parse', id, files, opts });
   }

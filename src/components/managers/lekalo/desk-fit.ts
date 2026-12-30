@@ -92,7 +92,7 @@ function vertex(ring: readonly Station[], key: string) {
   return v.pointMm;
 }
 export function landmarks(f: Fixture, id: string, task: Task) {
-  if (!f.canonicalShirt && !f.gradedShirt) return [];
+  const known = f.canonicalShirt || f.gradedShirt;
   const { ring } = material(f, id);
   const matches =
     task === 'armhole'
@@ -108,17 +108,30 @@ export function landmarks(f: Fixture, id: string, task: Task) {
               : null;
   if (!matches) return [];
   const spans = f.seams
-    .filter((s) => matches.test(s.name))
+    .filter((s) => {
+      const role = s.constructionRole;
+      if (!role) return known && matches.test(s.name);
+      if (task === 'armhole' || task === 'neck') return role.startsWith(task + '-');
+      if (task === 'shoulder' || task === 'shoulderLength') return role === 'shoulder';
+      if (task === 'sleeve' || task === 'sleeveLength') return role === 'underarm';
+      return task === 'hem' && role === 'side';
+    })
     .flatMap((seam) =>
       [seam.sideA, seam.sideB].flatMap((side, i) => {
         if (
           side.pieceId !== id ||
-          (task === 'armhole' && /^SL_/.test(id)) ||
-          (task === 'neck' && /^CLR/.test(id))
+          (seam.constructionRole
+            ? seam.constructionRole.endsWith(i === 0 ? '-b' : '-a')
+            : (task === 'armhole' && /^SL_/.test(id)) || (task === 'neck' && /^CLR/.test(id)))
         )
           return [];
         const span = editableSeamSpan(f, seam, side, !i);
-        if (!span || !ring.some((v) => v.vertexId === span.start)) return [];
+        if (
+          !span ||
+          !ring.some((v) => v.vertexId === span.start) ||
+          !ring.some((v) => v.vertexId === span.end)
+        )
+          return [];
         const high = vertex(ring, span.start).y >= vertex(ring, span.end).y;
         return [{ from: high ? span.start : span.end, to: high ? span.end : span.start }];
       }),

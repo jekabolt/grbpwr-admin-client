@@ -1,3 +1,4 @@
+import { roleChoices, seamRole, type SeamRole } from './seam-role';
 import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 'react';
 import { GenericPopover, Button, Close, Select } from 'ui';
 import { CanvasSelectionBar, canvasCommandClass } from './canvas-bottom-panel';
@@ -594,6 +595,8 @@ function AllowancePressSection({ value }: { value: AllowancePress }) {
 export function CanvasSeamActions({
   review,
   changeRatio,
+  pieceName,
+  changeRole,
   toggleLock,
   reverse,
   edit,
@@ -611,6 +614,8 @@ export function CanvasSeamActions({
   measurements?: { fixture: ShirtFixture; unit: CanvasUnits };
   dismiss?: () => void;
   changeRatio: (ratio: number) => void;
+  pieceName: (id: string) => string;
+  changeRole?: (value: SeamRole | undefined) => void;
   toggleLock?: () => void;
   reverse?: () => void;
   edit: () => void;
@@ -663,6 +668,25 @@ export function CanvasSeamActions({
         }
         settings={
           <div className='mb-1 grid gap-1 border-b border-hairline pb-2'>
+            {changeRole && (
+              <>
+                <span className='text-micro text-labelColor'>
+                  Construction role · selected seam
+                </span>
+                <Select
+                  name='canvas-seam-role'
+                  aria-label='Construction role'
+                  size='sm'
+                  className='w-full'
+                  value={review.seam.constructionRole ?? ''}
+                  items={roleChoices(
+                    pieceName(review.seam.sideA.pieceId),
+                    pieceName(review.seam.sideB.pieceId),
+                  )}
+                  onValueChange={(v) => changeRole(v ? seamRole.parse(v) : undefined)}
+                />
+              </>
+            )}
             <span className='text-micro text-labelColor'>Whole seam ease</span>
             <Select
               name='canvas-seam-ease'

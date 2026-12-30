@@ -20,7 +20,7 @@ export const waistbandKinds = [
   'Yoga band',
   'Self-fabric band',
 ] as const;
-export type WaistbandKind = (typeof waistbandKinds)[number];
+export type WaistbandKind = (typeof waistbandKinds)[number] | 'Woven band';
 export const waistbandStations = ['waist', 'high_hip', 'hip'] as const;
 export const waistbandTightness = { Snug: 0.85, Regular: 0.9, Loose: 0.95 } as const;
 
@@ -28,13 +28,25 @@ const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 export const waistbandSchema = z.object({
   article: finishMaterialSchema.optional(),
   id: z.string().min(1),
-  kind: z.enum(waistbandKinds),
+  kind: z.union([z.enum(waistbandKinds), z.literal('Woven band')]),
+  woven: z
+    .object({
+      make: z.enum(['folded', 'two pieces']),
+      overlapMm: z.number().min(0).max(150),
+      overlapEnd: z.enum(['start', 'end']),
+      opening: z
+        .object({ pieceId: z.string().min(1), from: z.string().min(1), to: z.string().min(1) })
+        .optional(),
+    })
+    .optional(),
   widthMm: z.number().min(10).max(130),
   knitCutMm: z.number().positive().finite().optional(),
-  stock: z.object({
-    workingMm: z.number().positive().finite(),
-    spliceMm: z.union([z.literal(0), z.literal(20)]),
-  }).optional(),
+  stock: z
+    .object({
+      workingMm: z.number().positive().finite(),
+      spliceMm: z.union([z.literal(0), z.literal(20)]),
+    })
+    .optional(),
   ratio: z.number().min(1).max(4),
   color: hex,
   position: z.enum(waistbandStations).optional(),
@@ -55,7 +67,8 @@ export const waistbandLines = (kind: WaistbandKind) =>
   kind.startsWith('Covered') ? Number(kind[9]) : 1;
 export const doubledWaistband = (kind: WaistbandKind) =>
   kind === 'Yoga band' || kind === 'Self-fabric band';
-export const waistbandElastic = (kind: WaistbandKind) => kind !== 'Rib band' && !doubledWaistband(kind);
+export const waistbandElastic = (kind: WaistbandKind) =>
+  kind !== 'Woven band' && kind !== 'Rib band' && !doubledWaistband(kind);
 export const exposedWaistband = (kind: WaistbandKind) =>
   kind === 'Exposed elastic' || kind === 'Logo elastic';
 
@@ -76,8 +89,11 @@ export function waistbandMaterial(kind: WaistbandKind) {
 }
 
 export function knitWaistbandLength(value: Waistband, edgeLengthMm: number, waistMm?: number) {
-  if (waistbandElastic(value.kind)) return;
-  return value.knitCutMm ?? (waistMm ? Math.min(edgeLengthMm, waistMm * waistbandTightness.Regular) : edgeLengthMm);
+  if (value.kind === 'Woven band' || waistbandElastic(value.kind)) return;
+  return (
+    value.knitCutMm ??
+    (waistMm ? Math.min(edgeLengthMm, waistMm * waistbandTightness.Regular) : edgeLengthMm)
+  );
 }
 
 type Edge = {

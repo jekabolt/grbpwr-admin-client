@@ -37,6 +37,25 @@ export async function fetchMediaBlob(
   signal?: AbortSignal,
   proxyHeaders?: Record<string, string>,
 ): Promise<Blob> {
+  return (await fetchMediaResponse(rawUrl, signal, proxyHeaders)).blob();
+}
+
+// Reading response.blob().arrayBuffer() in a WebKit worker can fail with
+// NotReadableError even after a successful download. Use the response bytes
+// directly, keeping the same session, token, abort and proxy checks.
+export async function fetchMediaBytes(
+  rawUrl: string,
+  signal?: AbortSignal,
+  proxyHeaders?: Record<string, string>,
+): Promise<ArrayBuffer> {
+  return (await fetchMediaResponse(rawUrl, signal, proxyHeaders)).arrayBuffer();
+}
+
+async function fetchMediaResponse(
+  rawUrl: string,
+  signal?: AbortSignal,
+  proxyHeaders?: Record<string, string>,
+): Promise<Response> {
   const url = isPatternTokenUrl(rawUrl) ? await signedUrlOf(rawUrl, signal) : rawUrl;
   const viaProxy = () => {
     const current = mediaProxyHeaders();
@@ -60,5 +79,5 @@ export async function fetchMediaBlob(
   // 403 on the bare url = a private object; a proxy url that answers 403 is not retried.
   if (res.status === 403 && !url.startsWith(`${mediaProxyBase()}?`)) res = await viaProxy();
   if (!res.ok) throw new Error(`media fetch failed: ${res.status}`);
-  return res.blob();
+  return res;
 }
