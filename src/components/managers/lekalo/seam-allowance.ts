@@ -53,7 +53,7 @@ export function allowanceStations(
   return sewing.map((pointMm, i) => ({ vertexId: 'stitch:' + i, pointMm }));
 }
 
-function foldSegments(vertices: readonly Station[], fold?: Fold) {
+export function foldSegments(vertices: readonly Station[], fold?: Fold) {
   if (!fold || distance(fold.a, fold.b) < 0.1) return [];
   const delta = minus(fold.b, fold.a);
   const lineDistance = (p: ShirtPoint) => cross(delta, minus(p, fold.a)) / Math.hypot(delta.x, delta.y);
@@ -123,7 +123,7 @@ export function allowanceCornerOptions(before: number, after: number): Allowance
   ];
 }
 
-function joinPoints({ a, previous, current, hand, mitre, turn }: AllowanceJoin, kind?: AllowanceCorner) {
+export function allowanceJoinPoints({ a, previous, current, hand, mitre, turn }: AllowanceJoin, kind?: AllowanceCorner) {
   const { width: before, end: start, unit: incoming } = previous;
   const { width: after, offset: end, unit: outgoing } = current;
   const max = Math.max(before, after);
@@ -197,7 +197,7 @@ export function allowanceCornerSketch(
   const last = advance(end, outgoing, extent);
   const mitre = advance(start, incoming, cross(minus(end, start), outgoing) / determinant);
   try {
-    const join = joinPoints({
+    const join = allowanceJoinPoints({
       a, hand, mitre, turn: determinant * hand,
       previous: { a: from, id: corner.before.from, unit: incoming, width: widthBefore, offset: first, end: start },
       current: { a, id: corner.at, unit: outgoing, width: widthAfter, offset: end, end: last },
@@ -208,7 +208,7 @@ export function allowanceCornerSketch(
   }
 }
 
-function allowanceWidths(vertices: readonly Station[], profile: AllowanceProfile, activeFold: readonly number[]) {
+export function allowanceWidths(vertices: readonly Station[], profile: AllowanceProfile, activeFold: readonly number[]) {
   const indices = new Map(vertices.map(({ vertexId }, i) => [vertexId, i]));
   const widths = vertices.map(() => profile.defaultMm);
   const used = new Set<number>();
@@ -232,7 +232,7 @@ function allowanceWidths(vertices: readonly Station[], profile: AllowanceProfile
   }
   for (const i of [...activeFold, ...(profile.foldEdges?.flatMap(spanIndices) ?? [])])
     widths[i] = 0;
-  return { indices, widths };
+  return { indices, widths, own: used };
 }
 
 export function allowanceCornerWidths(
@@ -267,7 +267,7 @@ export function projectAllowance(
     join: (join) => {
       const kind = kinds.get(join.current.id);
       if (kind) kinds.delete(join.current.id);
-      return joinPoints(join, kind);
+      return allowanceJoinPoints(join, kind);
     },
   });
   if (kinds.size) throw new Error('An allowance corner is too small to edit.');
@@ -320,7 +320,7 @@ export function allowanceCutSpan(
     if (Math.abs(determinant) <= 1e-8) return towardNext ? current.offset : previous.end;
     const mitre = advance(previous.offset, previous.unit,
       cross(minus(current.offset, previous.offset), current.unit) / determinant);
-    const points = joinPoints({
+    const points = allowanceJoinPoints({
       a: current.a, previous, current, hand, mitre, turn: determinant * hand,
     }, corners.get(current.id));
     return towardNext ? points.at(-1)! : points[0]!;

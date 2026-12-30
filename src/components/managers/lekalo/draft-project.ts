@@ -4,6 +4,7 @@ import type { ShirtDxfSource } from './export-project';
 import type { ShirtFixture } from './fixture';
 
 export type ShirtDraftProject = Readonly<{
+  extensions?: import('./project-extensions').ProjectExtensions;
   kind: 'draft';
   id: string;
   name: string;
@@ -40,6 +41,7 @@ export async function readShirtDraftProject(
       ),
     ).buffer,
     draft: true,
+    extensions: project.extensions,
   } satisfies ShirtDxfSource;
   const sha256 = sha256HexSync(new Uint8Array(source.bytes));
   const projection: ShirtFixture['projection'] = {

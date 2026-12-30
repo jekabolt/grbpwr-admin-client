@@ -14,7 +14,8 @@ import { seamLengthDiagnostics, hasNotchWarning } from './seam-length-check';
 import type { ShirtClothFrame } from './simulation';
 import { techPackFlats } from './tech-flats';
 import { shirtTechPackData } from './tech-pack-data';
-import { assertPatternOutline } from './workspace-pieces';
+import { assertNativeMarks } from './native-marks';
+import { assertPatternLayers } from './outline-quality';
 
 export type ShirtExportOutput = 'tech-pack' | 'images' | 'pattern-dxf' | 'pattern-image' |
   'source-dxf' | 'graded-cuts' | 'interfacing' | 'artwork' | 'project' | 'glb';
@@ -233,10 +234,11 @@ export function shirtExportChecks(output: ShirtExportOutput, input: Inputs): Shi
     for (const { identity, displayName, sizes } of job.pieces) {
       const cut = sizes[0]?.cut;
       try {
-        assertPatternOutline(cut ?? [], cut);
-      } catch {
+        assertPatternLayers(cut ?? [], sizes[0]?.seam);
+        if(sizes[0])assertNativeMarks(sizes[0]);
+      } catch (reason) {
         invalid = true;
-        add('outline:' + identity, 'required', 'Review the cut outline on ' + displayName + '.',
+        add('outline:' + identity, 'required', displayName + ' · ' + (reason instanceof Error ? reason.message : 'Review the outline.'),
           { kind: 'pattern', pieceId: identity });
       }
     }

@@ -1,10 +1,17 @@
+import { draftSheetsKey, readDraftSheets, type DraftSheet } from './draft-sheets';
+import { shirtCalloutsKey } from './callouts';
+import { shirtMeasurementSpecKey } from './points-of-measure';
 import { sameCut } from './studio-check';
 import { makeShirtProjectDownload, readShirtProjectArchive } from './export-project';
-import { captureSizeRange, installArchiveEntries, restoreSizeRange } from './grading/size-archive';
+import {
+  activeSizeEntries,
+  captureSizeRange,
+  installArchiveEntries,
+  restoreSizeRange,
+} from './grading/size-archive';
 import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import { readLekaloShirtCatalog, shirtFixtureFromCatalog, shirtWorkspaceIdentity } from './fixture';
 import { patternMarksKey } from './pattern-marks';
-import { shirtPieceStorageKey } from './piece-edits';
 import { bendPath, linePath } from './hand-geometry';
 import { insertContourStations } from './contour-insert';
 import { stitchPiece } from './contour-stitch';
@@ -549,7 +556,42 @@ it.skipIf(!original)(
     const small = (await readShirtPatternSource(files, 'S')).fixture;
     const { source: dxf } = await readShirtPatternSource(files, 'M');
     const active = readShirtSizeState(source).fixture;
+    const drawing = (size: string, width: number): DraftSheet => ({
+      id: 'guide',
+      name: 'Placket',
+      origin: { x: 5, y: 7 },
+      width,
+      height: 180,
+      grain: 90,
+      notes: size,
+      measurements: { width },
+      points: [
+        { id: 'a', name: 'A', rule: { type: 'fixed', at: { x: 0, y: 0 } } },
+        { id: 'b', name: 'B', rule: { type: 'fixed', at: { x: width, y: 0 } } },
+      ],
+      lines: [{ from: 'a', to: 'b', kind: 'guideline' }],
+    });
+    const drawingsKey = (f: ShirtFixture) => draftSheetsKey(shirtWorkspaceIdentity(f));
+    localStorage.setItem(drawingsKey(source), JSON.stringify([drawing('M', 40)]));
+    localStorage.setItem(drawingsKey(document.raw), JSON.stringify([drawing('L', 45)]));
+    const notes = [{ id: 'l-note', text: 'L only • check sleeve' }];
+    const spec = {
+      extraSizes: [],
+      sampleSize: 'L',
+      bodyRows: [{ key: 'chest', label: 'L chest', valuesMm: { L: 980 } }],
+    };
+    localStorage.setItem(shirtCalloutsKey(document.raw), JSON.stringify(notes));
+    localStorage.setItem(shirtMeasurementSpecKey(document.raw), JSON.stringify(spec));
     const snapshot = await captureSizeRange(active, dxf);
+    for (const f of [source, document.raw])
+      for (const key of [shirtCalloutsKey(f), shirtMeasurementSpecKey(f), drawingsKey(f)]) {
+        const before = localStorage.getItem(key);
+        localStorage.setItem(key, '[]');
+        expect(() => snapshot!.assertCurrent()).toThrow('changed');
+        if (before === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, before);
+        snapshot!.assertCurrent();
+      }
     expect(points(snapshot!.peers.get('L')!)).toEqual(points(large));
     const { blob } = await makeShirtProjectDownload(active, dxf, {
       placements: active.pieces.map(({ pieceId, positionM, sourceCenterMm }) => ({
@@ -562,6 +604,7 @@ it.skipIf(!original)(
       gradingRules: files.rul,
       patternMarks: [line, second],
       sizeSnapshot: snapshot,
+      draftSheets: readDraftSheets(shirtWorkspaceIdentity(source)),
     });
     localStorage.setItem(patternMarksKey(document.raw), '[]');
     expect(() => snapshot!.assertCurrent()).toThrow('changed');
@@ -580,10 +623,13 @@ it.skipIf(!original)(
     const m = (await readShirtPatternSource(restored, 'M')).fixture;
     installArchiveEntries([
       ...archive.rangeEntries,
-      [shirtPieceStorageKey(m), archive.editable.edits],
-      [patternMarksKey(m), archive.project.patternMarks],
+      ...activeSizeEntries(m, archive.project, archive.editable.edits),
     ]);
     const l = (await readShirtPatternSource(restored, 'L')).fixture;
+    expect(readDraftSheets(shirtWorkspaceIdentity(l))).toEqual([drawing('L', 45)]);
+    expect(readDraftSheets(shirtWorkspaceIdentity(m))).toEqual([drawing('M', 40)]);
+    expect(JSON.parse(localStorage.getItem(shirtCalloutsKey(l))!)).toEqual(notes);
+    expect(JSON.parse(localStorage.getItem(shirtMeasurementSpecKey(l))!)).toMatchObject(spec);
     const s = (await readShirtPatternSource(restored, 'S')).fixture;
     expect(points(readShirtSizeState(s).fixture)).toEqual(points(small));
     expect(points(readShirtSizeState(m).fixture)).toEqual(points(active));
@@ -593,6 +639,18 @@ it.skipIf(!original)(
         .marks.filter((v) => v.selectionGroup === 'pair')
         .map((v) => v.id),
     ).toEqual([line.id, second.id]);
+    // Save again in L. M explicitly cleared its notes, S never had a record.
+    localStorage.setItem(shirtCalloutsKey(m), '[]');
+    const reverse = await captureSizeRange(l, (await readShirtPatternSource(restored, 'L')).source);
+    expect(reverse!.archive!.rows.find((r) => r.size === 'M')!.cut!.draftSheets).toEqual([
+      drawing('M', 40),
+    ]);
+    expect(reverse!.archive!.rows.find((r) => r.size === 'M')!.cut!.callouts).toEqual([]);
+    expect(reverse!.archive!.rows.find((r) => r.size === 'S')?.cut?.callouts).toBeUndefined();
+    localStorage.removeItem(shirtCalloutsKey(m));
+    expect(() => reverse!.assertCurrent()).toThrow('changed');
+    const deleted = await captureSizeRange(l, (await readShirtPatternSource(restored, 'L')).source);
+    expect(deleted!.archive!.rows.find((r) => r.size === 'M')!.cut!.callouts).toBeUndefined();
     let referenceBlocks: string | undefined;
     for (const token of ['M', 'L']) {
       const current = await readShirtPatternSource(restored, token);

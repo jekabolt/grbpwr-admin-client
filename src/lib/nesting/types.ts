@@ -442,10 +442,14 @@ export type NestResult = {
   telemetry?: NestTelemetry;
 };
 
+// WebKit can fail to read a synthetic File after cloning it into a worker.
+// Use bytes for sheets already held in memory, and keep lazy reads for disk files.
+export type ParseSheet = File | { name: string; sheetBuffer: ArrayBuffer };
+
 export type WorkerRequest =
   // parseId on nest ties the job to the parse it was configured against — a nest that
   // races a newer parse is rejected instead of silently nesting the wrong geometry.
-  | { type: 'parse'; id: number; files: File[]; opts: ParseOpts }
+  | { type: 'parse'; id: number; files: ParseSheet[]; opts: ParseOpts }
   // URL-backed parsing is the persistent-cache path. Cache lookup and any download both happen in
   // the worker, so an IndexedDB hit never clones the large parsed value onto the main thread and
   // never touches the network. Successful downloads are compacted in source order exactly like

@@ -74,8 +74,12 @@ it.skipIf(!path || !rules || !existsSync(rules))(
       'SL_R',
     ]);
     const working = applyWorkspacePattern(source, workspace);
-    const archiveOf = async (working: typeof pristine, workspace: WorkspacePatternGeometry) => {
-      const { blob } = await makeShirtProjectDownload(working, originalFile, {
+    const archiveOf = async (
+      working: typeof pristine,
+      workspace: WorkspacePatternGeometry,
+      file: typeof originalFile,
+    ) => {
+      const { blob } = await makeShirtProjectDownload(working, file, {
         placements: working.pieces.map(({ pieceId, positionM, sourceCenterMm }) => ({
           pieceId,
           sourceOriginM: [sourceCenterMm.x * 0.001, sourceCenterMm.y * 0.001, 0] as const,
@@ -89,7 +93,7 @@ it.skipIf(!path || !rules || !existsSync(rules))(
       if (!('file' in archive.document)) throw Error('Missing archived pattern.');
       return { ...archive, document: archive.document };
     };
-    const archive = await archiveOf(working, workspace);
+    const archive = await archiveOf(working, workspace, originalFile);
     const reopened = await readShirtPatternSource(archive.document, 'M');
     const saved = archive.editable.geometry;
     const restored = applyWorkspacePattern(reopened.fixture, saved);
@@ -232,7 +236,7 @@ it.skipIf(!path || !rules || !existsSync(rules))(
     wrongMark.rows.find((r) => r.size === tall.key)!.heightArtwork!.boundNotches = undefined;
     expect(inspect({ ...joined, sheet: wrongMark }).stitchingPreview).toBeUndefined();
     expect(JSON.stringify(both)).toEqual(beforePreview);
-    const pairedArchive = await archiveOf(joined.fixture, both);
+    const pairedArchive = await archiveOf(joined.fixture, both, reopened.source);
     const restoredPair = await readShirtPatternSource(pairedArchive.document, 'M');
     const restoredState = pairedArchive.editable.geometry;
     const afterReload = readPieceGrading(
@@ -270,7 +274,11 @@ it.skipIf(!path || !rules || !existsSync(rules))(
     const narrower = previewAllowance(tallSleeve, tall.key, { master: 'cut', mm: 8 });
     const committed = commitGradeEdit(tall.state, narrower);
     const highest = addHeightCell(readSleeve(committed), 'L', 188, tall.key);
-    const heightArchive = await archiveOf(readSleeve(highest.state).fixture, highest.state);
+    const heightArchive = await archiveOf(
+      readSleeve(highest.state).fixture,
+      highest.state,
+      reopened.source,
+    );
     const heightSource = await readShirtPatternSource(heightArchive.document, 'M');
     const heightState = heightArchive.editable.geometry;
     const heightResult = readPieceGrading(
@@ -565,7 +573,7 @@ it.skipIf(!path || !rules || !existsSync(rules))(
       );
     }
     const moved = applyWorkspacePattern(reopened.fixture, next);
-    const zip = await archiveOf(moved, next);
+    const zip = await archiveOf(moved, next, reopened.source);
     const decoded = await readShirtPatternSource(zip.document, 'M');
     const data = zip.editable.geometry;
     const again = applyWorkspacePattern(decoded.fixture, data);

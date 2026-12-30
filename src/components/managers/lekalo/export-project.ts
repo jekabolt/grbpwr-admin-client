@@ -1,3 +1,5 @@
+import { projectExtensions } from './project-extensions';
+import { seamRole } from './seam-role';
 import {
   archiveMarksSchema as archiveMarks,
   encodeArchiveMark,
@@ -75,6 +77,7 @@ const previewPath = 'preview.png';
 const rulesPath = 'source/grade.rul';
 
 export type ShirtDxfSource = Readonly<{
+  extensions?: import('./project-extensions').ProjectExtensions;
   bytes: Blob | ArrayBuffer;
   fileName: string;
   originals?: readonly SheetOriginal[];
@@ -219,6 +222,7 @@ const activeEdits = z.strictObject({
         equalLength: z.literal(true).optional(),
         allowancePress: allowancePressSchema.optional(),
         sectionEase: sectionEaseSchema.optional(),
+        constructionRole: seamRole.optional(),
         plannedRatio: z.number().positive().optional(),
         finish: seamFinishSchema.optional(),
         zipper: zipperSchema.optional(),
@@ -228,6 +232,16 @@ const activeEdits = z.strictObject({
 });
 // Shared with Grading Studio. A contour-only commit can carry edits without a
 // half-chest row, and a drawing can be deliberately cleared independently.
+const savedTable = z
+  .array(
+    z.object({
+      key: identifier,
+      x: z.number().finite(),
+      y: z.number().finite(),
+      degrees: z.number().finite(),
+    }),
+  )
+  .optional();
 const peer = z.object({ size: identifier, sha256 });
 const sizeRangeArchiveSchema = z.strictObject({
   base: identifier,
@@ -242,6 +256,14 @@ const sizeRangeArchiveSchema = z.strictObject({
             geometry: workspacePatternSchema,
             edits: activeEdits.shape.edits,
             poms: shirtPomsSchema.optional(),
+            measurementSpec: shirtMeasurementSpecSchema.optional(),
+            callouts: shirtCalloutsSchema.optional(),
+            tablePlacements: savedTable,
+            placements: z.array(placement).optional(),
+            shirtReference: shirtReferenceSchema.optional(),
+            surfaceMeasurements: shirtSurfaceMeasurementsSchema.optional(),
+            draftSheets: draftSheetsSchema.optional(),
+            seamTurns: z.boolean().optional(),
             darts: shirtDartsSchema.optional(),
             elastic: elasticSchema.optional(),
             fasteners: z.array(shirtFastenerSchema).optional(),
@@ -285,6 +307,7 @@ function gradingFeatures(editable?: {
   return features.length ? features : undefined;
 }
 const projectSchema = z.strictObject({
+  ...projectExtensions.shape,
   requiredFeatures: z.array(requiredFeature).min(1).optional(),
   skippedSeamIds: skippedSeamIdsSchema.optional(),
   editable: editableSchema.optional(),
@@ -338,6 +361,7 @@ const projectSchema = z.strictObject({
       notchSections: z.literal(true).optional(),
       proportional: z.literal(true).optional(),
       skipFoldMirror: z.literal(true).optional(),
+      constructionRole: seamRole.optional(),
       plannedRatio: z.number().positive().finite().optional(),
       equalLength: z.literal(true).optional(),
       finish: seamFinishSchema.optional(),
@@ -416,16 +440,7 @@ const projectSchema = z.strictObject({
       }),
     )
     .optional(),
-  tablePlacements: z
-    .array(
-      z.object({
-        key: identifier,
-        x: z.number().finite(),
-        y: z.number().finite(),
-        degrees: z.number().finite(),
-      }),
-    )
-    .optional(),
+  tablePlacements: savedTable,
   seamTurns: z.literal(true).optional(),
   patternMarks: archiveMarks.optional(),
   artwork: z
@@ -731,6 +746,23 @@ export function parseShirtProject(value: unknown): ShirtProjectDocument {
     (project.edgeFinishes ?? []).map(({ pieceId }) => pieceId),
     'edge finish pieces',
   );
+  requireUnique(
+    (project.edgeHolds ?? []).map(({ id }) => id),
+    'edge holds',
+  );
+  for (const { runs } of project.edgeHolds ?? []) {
+    for (const { pieceId, target } of runs) {
+      const cut = cuts.get(pieceId);
+      const known =
+        cut &&
+        (target.type === 'edge'
+          ? [target.from, target.to].every((id) => cut.vertices.some((v) => v.vertexId === id))
+          : project.patternMarks?.some(
+              (mark) => mark.pieceId === pieceId && mark.id === target.markId,
+            ));
+      if (!known) throw Error('A held edge refers to a removed piece, point or fold line.');
+    }
+  }
   for (const { pieceId, edges } of project.edgeFinishes ?? []) {
     const cut = cuts.get(pieceId);
     if (!cut) throw new Error('An edge finish refers to an unknown piece.');
@@ -935,10 +967,9 @@ export async function makeShirtProjectDownload(
 ) {
   const range =
     sizeSnapshot ??
-    (editable &&
-    !source.draft &&
-    (mode === 'export' || !collectSizeRange) &&
-    !editable.gradingOrigin
+    // Recovery may supply the last snapshot from before a competing write.
+    // Never overwrite that snapshot with another tab's current construction marks.
+    (editable && !source.draft && !collectSizeRange && !editable.gradingOrigin
       ? await captureSizeRange(fixture, source, gradingRules)
       : undefined);
   const [original, preview, prints] = await Promise.all([
@@ -968,7 +999,7 @@ export async function makeShirtProjectDownload(
       : undefined;
   const saved = editable && {
     ...editable,
-    sizeRange: range?.archive ?? (await collectSizeRange?.()),
+    sizeRange: range ? range.archive : await collectSizeRange?.(),
   };
   const ruleBytes = gradingRules ? await gradingRules.arrayBuffer() : undefined;
   const rules =
@@ -982,6 +1013,7 @@ export async function makeShirtProjectDownload(
       : undefined;
   const uploaded = source.uploadedBytes !== undefined;
   const project = parseShirtProject({
+    ...projectExtensions.parse(source.rangeFiles?.extensions ?? source.extensions ?? {}),
     schemaVersion: projectSchemaVersion,
     requiredFeatures: gradingFeatures(saved),
     editable: saved,
@@ -1083,7 +1115,7 @@ export async function makeShirtProjectDownload(
     entries['source/sheets/' + i + '.dxf'] = new Uint8Array(await file.arrayBuffer());
   }
   if (mode === 'export' && (source.draft || editable) && fixture.pieces.length) {
-    const current = makeShirtPatternDxf(fixture, source);
+    const current = makeShirtPatternDxf(fixture, source, undefined, 'draft');
     entries['patterns/current.dxf'] = new Uint8Array(await current.blob.arrayBuffer());
     for (const { name, dxfText } of makeShirtSlotDxfs(fixture, source))
       entries['patterns/slots/' + name + '.dxf'] = strToU8(dxfText);
@@ -1165,14 +1197,16 @@ export async function readShirtProjectArchive(archive: File) {
   const rules = project.gradingRules;
   const rul = rules ? new File([await verified(rulesPath, rules)], rules.fileName) : undefined;
   const id = uuidv4();
+  const extensions = projectExtensions.parse(project);
   const document: ActivePatternSource = project.editable.draftName
-    ? { kind: 'draft', id, name: project.editable.draftName, size: project.size }
+    ? { kind: 'draft', extensions, id, name: project.editable.draftName, size: project.size }
     : {
         file,
         rul,
         sheets,
         card: project.source.card,
         archiveId: id,
+        extensions,
         gradingBase: project.editable.gradingOrigin?.base,
         size: project.size,
         panelLayout: project.panelLayout,

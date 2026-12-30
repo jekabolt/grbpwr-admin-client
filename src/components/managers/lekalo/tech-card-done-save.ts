@@ -1,44 +1,63 @@
-export type LekaloDoneSaveStage = 'card' | 'folds' | 'operations' | 'seams';
+export type LekaloDoneSaveStage =
+  | 'card'
+  | 'folds'
+  | 'operations'
+  | 'seams'
+  | 'binding'
+  | 'attachment';
 
 type SaveStep = () => void | Promise<void>;
-
 export type LekaloDoneSaveSteps = Readonly<{
   saveCurrentCard?: SaveStep;
   saveFolds?: SaveStep;
   applyOperations?: SaveStep;
   saveOperations?: SaveStep;
   saveSeams?: SaveStep;
+  bindProject?: SaveStep;
+  attachProject?: SaveStep;
 }>;
-
 export type LekaloDoneSaveResult =
   | Readonly<{ ok: true }>
   | Readonly<{ ok: false; stage: LekaloDoneSaveStage; reason: unknown }>;
 
-async function run(stage: LekaloDoneSaveStage, step: SaveStep | undefined) {
-  if (!step) return;
-  try {
-    await step();
-  } catch (reason) {
-    return { ok: false, stage, reason } as const;
+// Keep this cursor in the mounted card form. Never replay a confirmed step,
+// especially a local operation edit after its subsequent flush failed.
+export function createLekaloDoneSave(steps: LekaloDoneSaveSteps, checkCurrent?: SaveStep) {
+  const order: [LekaloDoneSaveStage, SaveStep | undefined][] = [
+    ['card', steps.saveCurrentCard],
+    ['folds', steps.saveFolds],
+    ['operations', steps.applyOperations],
+    ['operations', steps.saveOperations],
+    ['seams', steps.saveSeams],
+    ['binding', steps.bindProject],
+    ['attachment', steps.attachProject],
+  ];
+  let cursor = 0;
+  let flight: Promise<LekaloDoneSaveResult> | undefined;
+  const completed = new Set<LekaloDoneSaveStage>();
+  async function advance(): Promise<LekaloDoneSaveResult> {
+    for (; cursor < order.length; cursor++) {
+      const [stage, step] = order[cursor]!;
+      if (!step) continue;
+      try {
+        await checkCurrent?.();
+        await step();
+        if (order[cursor + 1]?.[0] !== stage || !order[cursor + 1]?.[1]) completed.add(stage);
+      } catch (reason) {
+        return { ok: false, stage, reason };
+      }
+    }
+    return { ok: true };
   }
+  return {
+    completed: () => [...completed],
+    run: () =>
+      (flight ??= advance().finally(() => {
+        flight = undefined;
+      })),
+  };
 }
 
-/**
- * Fold keys are foreign keys from operations. Store their rows before exposing those keys to the
- * card form, then flush the card before a seam write asks the same form bridge for its operation.
- */
-export async function saveLekaloDoneInOrder(
-  steps: LekaloDoneSaveSteps,
-): Promise<LekaloDoneSaveResult> {
-  const card = await run('card', steps.saveCurrentCard);
-  if (card) return card;
-  const folds = await run('folds', steps.saveFolds);
-  if (folds) return folds;
-  const operations = await run('operations', async () => {
-    await steps.applyOperations?.();
-    await steps.saveOperations?.();
-  });
-  if (operations) return operations;
-  const seams = await run('seams', steps.saveSeams);
-  return seams ?? { ok: true };
+export function saveLekaloDoneInOrder(steps: LekaloDoneSaveSteps) {
+  return createLekaloDoneSave(steps).run();
 }

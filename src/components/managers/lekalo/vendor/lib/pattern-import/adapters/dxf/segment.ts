@@ -1556,7 +1556,11 @@ export function segmentDxf(
       p.identity = nameIdentity;
       p.identitySource = 'block-name';
     }
-    if (p.labels.size) {
+    // CLO can repeat a style's sample size on annotation layer 19. An
+    // unambiguous size suffix wins over that decoration only, never ATTRIB.
+    const annotationOnly = tail != null && p.labels.size && p.labels.texts.length > 0 &&
+      p.labels.texts.every(id=>textById.get(id)?.layer==='19' && !read.meta.attribTag[id]);
+    if (p.labels.size && !annotationOnly) {
       p.sizeRaw = p.labels.size.trim();
       p.sizeSource = 'label';
     } else if (tail != null) {

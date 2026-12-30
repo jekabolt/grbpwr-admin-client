@@ -1,7 +1,12 @@
 import { expandRul, parseRul } from 'lib/pattern-import/adapters/rul';
 import { isUnsupportedFormat } from 'lib/pattern-import/adapters/sniff/errors';
 import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
-import { readLekaloShirtCatalog, shirtFixtureFromCatalog, type ShirtFixture } from './fixture';
+import {
+  assemblyDigest,
+  readLekaloShirtCatalog,
+  shirtFixtureFromCatalog,
+  type ShirtFixture,
+} from './fixture';
 import assembly from './assembly.json';
 import { restoredPanelLayout, type PanelLayout } from './torso-placement';
 import { readPatternSheets, withSheetPurpose } from './pattern-sheets';
@@ -9,6 +14,7 @@ import type { LayerCard } from './sheet-layers';
 import { importedRuleSheets } from './grading/rul';
 
 export type PatternSourceFiles = Readonly<{
+  extensions?: import('./project-extensions').ProjectExtensions;
   panelLayout?: PanelLayout;
   file: File;
   sheets?: readonly File[];
@@ -30,7 +36,9 @@ async function prepareGradedSource(file: File, ruleFile: File) {
   }
   const expanded = new TextEncoder().encode(expansion.text).buffer;
   const sourceSha256 =
-    expansion.sample === assembly.size ? await sha256Hex(new Uint8Array(bytes)) : undefined;
+    expansion.sample === assembly.size
+      ? await assemblyDigest(bytes, await sha256Hex(new Uint8Array(bytes)))
+      : undefined;
   const original =
     sourceSha256 === assembly.sha256 ? readLekaloShirtCatalog(bytes, file.name) : undefined;
   const [catalog, sampleCatalog] = await Promise.all([

@@ -5,6 +5,7 @@ import type { PatternProject } from 'api/proto-http/admin';
 import type { PatternProjectService } from './project-store';
 import {
   PatternProjectConflictError,
+  bindPatternProjectSource,
   base64ToBytes,
   bytesToBase64,
   displayPatternProjectTitle,
@@ -128,6 +129,20 @@ describe('pattern project store', () => {
         project.id!,
       );
     expect((await receive(data)).archive.size).toBe(3);
+    const save = vi.fn();
+    await expect(
+      bindPatternProjectSource(
+        {
+          GetPatternProject: vi
+            .fn()
+            .mockResolvedValue({ ...data, project: { ...data.project, lockVersion: 8 } }),
+          SavePatternProject: save,
+        },
+        { ...data.project, lockVersion: 7 },
+        { ...source, url: 'https://media.example/new.dxf', version: 4 },
+      ),
+    ).rejects.toBeInstanceOf(PatternProjectConflictError);
+    expect(save).not.toHaveBeenCalled();
     await expect(
       receive({ ...data, revision: { ...data.revision, revision: 6 } }),
     ).rejects.toBeInstanceOf(PatternProjectConflictError);

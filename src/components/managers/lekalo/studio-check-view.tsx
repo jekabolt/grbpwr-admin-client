@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import { Select } from 'ui';
 import type { ShirtDxfSource } from './export-project';
 import { Command } from './contour-controls';
@@ -64,7 +65,15 @@ export function CheckBoard({
     warn('');
   }
   const [dxf, setDxf] = useState<{ status: string; ok: boolean }>();
+  const [delivery, setDelivery] = useState<{
+    fixture: typeof f;
+    status: string;
+    ok: boolean;
+    busy?: boolean;
+  }>();
   const row = report[cursor] ?? report[0]!;
+  const checked = checks.filter((v) => v.seam && !v.noTarget && v.level === 'ok').length;
+  const untargeted = checks.filter((v) => v.seam && v.noTarget && !skipped.has(v.seam)).length;
   const route = related ? row.route : undefined;
   const rules = state.plan.rules ?? [];
   const locked = rules.find((r) => r.spec.kind === 'ease' && r.spec.seam === row.seam);
@@ -122,7 +131,48 @@ export function CheckBoard({
         >
           DXF
         </Command>
+        <Command
+          label='Check production DXF'
+          disabled={!source || !!delivery?.busy}
+          onClick={async () => {
+            if (!source) return;
+            setDelivery({ fixture: f, status: 'Checking size range…', ok: true, busy: true });
+            try {
+              const output = await makeShirtCardPatternDxf(f, source, {
+                techCardId: 920050,
+                fileName: 'check.dxf',
+                scope: shirtPatternWriteJob(f, source).scope,
+                explainIncomplete: true,
+              });
+              if (!output) throw Error('Check size coverage before export.');
+              setDelivery({
+                fixture: f,
+                status:
+                  'Production DXF · size range passed file checks. Review assembly separately.',
+                ok: true,
+              });
+            } catch (e) {
+              setDelivery({
+                fixture: f,
+                status:
+                  'Production DXF · ' +
+                  f.projection.sizeToken +
+                  ' · ' +
+                  (e instanceof Error ? e.message : 'Check size coverage'),
+                ok: false,
+              });
+            }
+          }}
+        >
+          Production DXF
+        </Command>
       </header>
+      <div className='shrink-0 border-b border-borderColor px-2 py-1'>
+        {f.seams.length
+          ? checked + '/' + f.seams.length + ' seams within tolerance'
+          : 'Assembly not checked · no seams'}
+        {untargeted > 0 && ' · ' + untargeted + ' without ease target'}
+      </div>
       <div data-check-select='' className='flex shrink-0 items-center border-b border-borderColor'>
         <Command
           label='Previous finding'
@@ -179,6 +229,16 @@ export function CheckBoard({
           ),
         })}
       </div>
+      {delivery?.fixture === f && (
+        <div
+          role={delivery.ok ? 'status' : 'alert'}
+          data-check-production=''
+          className='flex max-h-24 shrink-0 justify-between overflow-y-auto border-t border-borderColor px-2'
+        >
+          <span>{delivery.status}</span>
+          {!delivery.busy && <Command onClick={() => setDelivery(undefined)}>×</Command>}
+        </div>
+      )}
       {dxf && (
         <div
           data-check-dxf=''

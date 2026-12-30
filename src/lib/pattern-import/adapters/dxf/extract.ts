@@ -2132,9 +2132,21 @@ async function readDxfInternal(
   if (conversion) {
     const piecesByIdentity = new Map(conversion.pieces.map((piece) => [piece.identity, piece]));
     pieceNamesByBlock = new Map(
-      conversion.blocks.flatMap(({ block, identity }) => {
+      conversion.blocks.flatMap(({ block, identity, sizeToken }) => {
         const piece = piecesByIdentity.get(identity);
-        return piece ? [[block, { identity, displayName: piece.displayName }]] : [];
+        if (!piece) return [];
+        const editor = conversion.generator === 'lekalo/shirt-workbench';
+        return [
+          [
+            block,
+            {
+              identity,
+              displayName: piece.displayName,
+              ...(editor && piece.sourceIdentity && { sourceIdentity: piece.sourceIdentity }),
+              ...(editor && sizeToken === 'Sample' && { sourceSize: sizeToken }),
+            },
+          ],
+        ];
       }),
     );
     const halfIdentities = new Set(

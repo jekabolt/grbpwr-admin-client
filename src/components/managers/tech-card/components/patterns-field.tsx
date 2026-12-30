@@ -38,6 +38,8 @@ import { ROUTES } from 'constants/routes';
 import {
   attachPatternProject,
   bindPatternProjectSource,
+  requireCurrentProject,
+  PatternProjectConflictError,
   listPatternProjects,
   patternProjectForScope,
   patternProjectOpenTarget,
@@ -49,7 +51,7 @@ import {
   takeLekaloDone,
   type LekaloDone,
 } from 'components/managers/lekalo/entry-handoff';
-import { saveLekaloDoneInOrder } from 'components/managers/lekalo/tech-card-done-save';
+import { createLekaloDoneSave } from 'components/managers/lekalo/tech-card-done-save';
 import { NEST_DEFAULTS, type PieceDTO } from 'lib/nesting/types';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import { useFileDropSlot } from 'lib/file-drop';
@@ -239,6 +241,7 @@ import {
   type ForeignReuploadOutcome,
   type OccupiedChoice,
   type ReuploadDeps,
+  type UploadedSheet,
   type ReuploadDeletePlan,
   type ReuploadOutcome,
   type ReuploadRefusal,
@@ -569,6 +572,9 @@ function SlotStateOverlay({ state }: { state: SlotState | null }) {
 }
 
 // Rows of the card as the DXF re-upload reads and writes them (nesting/dxf-reupload.ts).
+// Owned by one Done handoff and its immutable File. Recompute the plan on
+// retry, but reuse the file staged before a cancelled matching dialog.
+type DoneUpload = { staged?: UploadedSheet };
 type FormPiece = NonNullable<TechCardFormData['pieces']>[number] & {
   lineKey: string;
   name: string;
@@ -768,16 +774,30 @@ export function PatternsField({
     setValue(path as Parameters<typeof setValue>[0], value as never, { shouldDirty: true });
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const [delivery, setDelivery] = useState<{ card: number; message: string; retry?: () => void }>();
+  const delivering = useRef(false);
+  const mountedCard = useRef(techCardId);
+  useEffect(() => {
+    mountedCard.current = techCardId;
+    return () => {
+      mountedCard.current = undefined;
+    };
+  }, [techCardId]);
   const applyLekaloDone = useRef<(done: LekaloDone) => Promise<void>>(async () => {});
   useEffect(() => {
     const token = params.get('lekaloDone');
-    if (!token) return;
-    const done = takeLekaloDone(token);
+    if (!token || !techCardId) return;
+    const done = takeLekaloDone(token, techCardId);
     const next = new URLSearchParams(params);
     next.delete('lekaloDone');
     setParams(next, { replace: true });
     if (done) void applyLekaloDone.current(done);
-  }, [params, setParams]);
+    else if (!delivering.current)
+      setDelivery({
+        card: techCardId,
+        message: 'Pattern sync unavailable. Reopen the saved project to check this card.',
+      });
+  }, [params, setParams, techCardId]);
   // The import wizard's apply ends in the card's own save (F7): the page has no save button.
   const autosave = useTechCardAutosave();
   const staging = useTechCardStaging();
@@ -1200,6 +1220,7 @@ export function PatternsField({
       rowId: string;
       replacedUrl: string;
       row: SheetPatch;
+      complete?: (applied: boolean) => void;
     };
     // Opened from a fusing re-check: filtered to the flagged pieces, on this one.
     recheck?: { focusKey?: string };
@@ -2377,10 +2398,11 @@ export function PatternsField({
     picked: File,
     batch?: FileFault[],
     target?: string,
+    deliveryFile?: DoneUpload,
   ): Promise<boolean> {
     const faults = batch ?? [];
     try {
-      return await uploadOne(scopeKey, picked, faults, target);
+      return await uploadOne(scopeKey, picked, faults, target, deliveryFile);
     } finally {
       if (!batch) settleFileBatch(null, 1, faults);
     }
@@ -2429,116 +2451,182 @@ export function PatternsField({
   }
 
   applyLekaloDone.current = async (done) => {
-    if (!techCardId || done.techCardId !== techCardId) return;
-    const uploaded = await directUpload(done.scopeKey, done.file, undefined, done.targetRowId);
-    if (!uploaded) return;
-    const current = slotOccupant(done.scopeKey, done.targetRowId);
-    // The card assigns the numeric revision during its autosave. The landed URL is already exact,
-    // so bind the project to that version without guessing the server's next revision number.
-    const projectSource: PatternProjectSource | undefined = current?.url
-      ? {
-          patternId: sheetRowId(current),
-          url: current.url,
-        }
-      : undefined;
-    const seamSync = done.seamSync;
-    const foldSync = done.foldSync;
-    const park = getValues('construction.equipmentDefaults');
-    const { syncLekaloOperations } = await import(
-      'components/managers/lekalo/tech-card-operations'
-    );
-    const operationSync = syncLekaloOperations(
-      (getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>,
-      seamSync,
-      foldSync,
-      {
-        pieces: (getValues('pieces') ?? []).flatMap((piece) =>
-          piece.lineKey?.trim()
-            ? [{ lineKey: piece.lineKey.trim(), name: piece.name?.trim() ?? '' }]
-            : [],
-        ),
-        bomLines: getValues('bomItems') ?? [],
-        aliases: getValues('pieceDxfAliases') ?? [],
-        presses: park?.presses ?? [],
-        machines: park?.machines ?? [],
-        defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
-      },
-    );
-    let cardChanged = false;
-    const saveResult = await saveLekaloDoneInOrder({
-      saveCurrentCard:
-        foldSync.upsert.length || foldSync.delete.length
-          ? async () => {
-              const result = await autosave.flush('lekalo-done-file');
-              if (result !== 'ok' && result !== 'nothing') throw new Error(result);
-            }
-          : undefined,
-      saveFolds:
-        foldSync.upsert.length || foldSync.delete.length
-          ? async () => {
-              await adminService.ReplaceTechCardPieceFolds({
-                techCardId,
-                deleteFoldKeys: [...foldSync.delete],
-                folds: foldSync.upsert.map(foldToWire) as common_TechCardPieceFold[],
-              });
-              cardChanged = true;
-            }
-          : undefined,
-      applyOperations: operationSync.changed
-        ? () => setValue('operations', operationSync.operations, { shouldDirty: true })
-        : undefined,
-      saveOperations: operationSync.changed
-        ? async () => {
-            const result = await autosave.flush('lekalo-done');
-            if (result !== 'ok' && result !== 'nothing') throw new Error(result);
-          }
-        : undefined,
-      saveSeams:
-        seamSync.upsert.length || seamSync.delete.length
-          ? async () => {
-              const changed = await runSeamChange(
-                techCardId,
-                {
-                  upsert: seamSync.upsert,
-                  delete: seamSync.delete,
-                  link: operationSync.seamLinks,
-                },
-                { verb: 'pattern seams', quiet: true },
-                { call: (request) => adminService.ChangeTechCardSeams(request) },
-              );
-              if (!changed.ok) throw new Error(changed.why);
-              cardChanged = true;
-            }
-          : undefined,
-    });
-    if (!saveResult.ok) {
-      console.error(`Lekalo ${saveResult.stage} not saved`, saveResult.reason);
-      useSnackBarStore
-        .getState()
-        .showMessage(
-          saveResult.stage === 'card' || saveResult.stage === 'operations'
-            ? 'card not saved'
-            : `${saveResult.stage} not saved`,
-          'error',
-        );
-      return;
-    }
-    if (cardChanged)
-      await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });
+    if (!techCardId || done.techCardId !== techCardId || delivering.current) return;
     let project = done.project;
-    if (projectSource) {
+    const deliveryFile: DoneUpload = {};
+    let resume: (() => Promise<void>) | undefined;
+    const stop = () => {
+      throw new PatternProjectConflictError();
+    };
+    const show = (message: string, retry?: () => void) => {
+      if (mountedCard.current === techCardId)
+        setDelivery({ card: done.techCardId, message, retry });
+    };
+    async function attempt() {
+      if (delivering.current || mountedCard.current !== done.techCardId) return;
+      delivering.current = true;
+      show('Project saved · syncing pattern with card…');
       try {
-        project = await bindPatternProjectSource(adminService, project, projectSource);
-      } catch {
-        useSnackBarStore.getState().showMessage('project source not saved', 'error');
+        await requireCurrentProject(adminService, project);
+        if (mountedCard.current !== done.techCardId) stop();
+        await (resume ?? prepare)();
+      } catch (reason) {
+        if (reason instanceof PatternProjectConflictError)
+          show('Sheet or project changed. Reopen the current pattern before continuing.');
+        else show('Project saved · card sync interrupted.', attempt);
+      } finally {
+        delivering.current = false;
       }
     }
-    try {
-      await attachPatternProject(adminService, project, techCardId);
-      await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
-    } catch {
-      useSnackBarStore.getState().showMessage('project not attached', 'error');
-    }
+    const prepare = async () => {
+      const before = slotOccupant(done.scopeKey, done.targetRowId);
+      if (
+        (done.targetRowId && (!before || sheetRowId(before) !== done.targetRowId)) ||
+        (done.sourceUrl ?? '') !== (before?.url ?? '') ||
+        (done.sourceVersion != null && done.sourceVersion !== shownRevision(before))
+      )
+        stop();
+      const uploaded = await directUpload(
+        done.scopeKey,
+        done.file,
+        undefined,
+        done.targetRowId,
+        deliveryFile,
+      );
+      if (!uploaded) {
+        show('Project saved · pattern upload incomplete.', attempt);
+        return;
+      }
+      const current = slotOccupant(done.scopeKey, done.targetRowId);
+      if (!current?.url) return stop();
+      const landedUrl = current.url;
+      const assertSheet = () => {
+        const sheet = slotOccupant(done.scopeKey, done.targetRowId);
+        if (
+          mountedCard.current !== done.techCardId ||
+          !sheet ||
+          sheet.url !== landedUrl ||
+          sheetRowId(sheet) !== sheetRowId(current)
+        )
+          stop();
+      };
+      assertSheet();
+      resume = finish;
+      await finish();
+      async function finish() {
+        assertSheet();
+        // The card assigns the numeric revision during its autosave. The landed URL is already exact,
+        // so bind the project to that version without guessing the server's next revision number.
+        const projectSource: PatternProjectSource | undefined = current?.url
+          ? {
+              patternId: sheetRowId(current),
+              url: current.url,
+            }
+          : undefined;
+        const seamSync = done.seamSync;
+        const foldSync = done.foldSync;
+        const park = getValues('construction.equipmentDefaults');
+        const { syncLekaloOperations } = await import(
+          'components/managers/lekalo/tech-card-operations'
+        );
+        const operationSync = syncLekaloOperations(
+          (getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>,
+          seamSync,
+          foldSync,
+          {
+            pieces: (getValues('pieces') ?? []).flatMap((piece) =>
+              piece.lineKey?.trim()
+                ? [{ lineKey: piece.lineKey.trim(), name: piece.name?.trim() ?? '' }]
+                : [],
+            ),
+            bomLines: getValues('bomItems') ?? [],
+            aliases: getValues('pieceDxfAliases') ?? [],
+            presses: park?.presses ?? [],
+            machines: park?.machines ?? [],
+            defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
+          },
+        );
+        let expectedOperations = JSON.stringify(getValues('operations') ?? []);
+        const save = createLekaloDoneSave(
+          {
+            saveCurrentCard: async () => {
+              const result = await autosave.flush('lekalo-done-file');
+              if (result !== 'ok' && result !== 'nothing') throw new Error(result);
+            },
+            saveFolds:
+              foldSync.upsert.length || foldSync.delete.length
+                ? async () => {
+                    await adminService.ReplaceTechCardPieceFolds({
+                      techCardId: done.techCardId,
+                      deleteFoldKeys: [...foldSync.delete],
+                      folds: foldSync.upsert.map(foldToWire) as common_TechCardPieceFold[],
+                    });
+                  }
+                : undefined,
+            applyOperations: operationSync.changed
+              ? () => {
+                  setValue('operations', operationSync.operations, { shouldDirty: true });
+                  expectedOperations = JSON.stringify(getValues('operations') ?? []);
+                }
+              : undefined,
+            saveOperations: operationSync.changed
+              ? async () => {
+                  const result = await autosave.flush('lekalo-done');
+                  if (result !== 'ok' && result !== 'nothing') throw new Error(result);
+                }
+              : undefined,
+            saveSeams:
+              seamSync.upsert.length || seamSync.delete.length
+                ? async () => {
+                    const changed = await runSeamChange(
+                      done.techCardId,
+                      {
+                        upsert: seamSync.upsert,
+                        delete: seamSync.delete,
+                        link: operationSync.seamLinks,
+                      },
+                      { verb: 'pattern seams', quiet: true },
+                      { call: (request) => adminService.ChangeTechCardSeams(request) },
+                    );
+                    if (!changed.ok) throw new Error(changed.why);
+                  }
+                : undefined,
+
+            bindProject: async () => {
+              if (projectSource)
+                project = await bindPatternProjectSource(adminService, project, projectSource);
+            },
+            attachProject: async () => {
+              await attachPatternProject(adminService, project, done.techCardId);
+            },
+          },
+          () => {
+            assertSheet();
+            if (JSON.stringify(getValues('operations') ?? []) !== expectedOperations) stop();
+          },
+        );
+        resume = async () => {
+          const result = await save.run();
+          if (!result.ok) {
+            if (result.reason instanceof PatternProjectConflictError) throw result.reason;
+            show(
+              [
+                'Project saved',
+                ...save.completed().map((stage) => stage + ' saved'),
+                result.stage + ' incomplete',
+              ].join(' · '),
+              attempt,
+            );
+            return;
+          }
+          show('Project and pattern saved');
+          void queryClient.invalidateQueries({ queryKey: techCardKeys.detail(done.techCardId) });
+          void queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
+        };
+        await resume();
+      }
+    };
+    await attempt();
   };
 
   const bumpUploading = (scopeKey: string, d: number) => {
@@ -2631,7 +2719,7 @@ export function PatternsField({
       const client = new NestingWorkerClient();
       try {
         const out = await client.parse(
-          files.map((f) => new File([f.bytes as BlobPart], f.name)),
+          files.map((f) => ({ name: f.name, sheetBuffer: f.bytes.slice().buffer })),
           { ...RECONCILE_PARSE },
         );
         return { pieces: out.pieces, blockNames: out.blockNames, failedFiles: out.failedFiles };
@@ -2711,6 +2799,8 @@ export function PatternsField({
     picked: File,
     target?: string,
     rankedPoint?: RankedPointReview,
+    complete?: (applied: boolean) => void,
+    deliveryFile?: DoneUpload,
   ): Promise<ReuploadOutcome<FormPiece, FormAlias, FormOp>['kind']> {
     const sc = scopeOfKey(scopeKey);
     if (!sc || !slotHasSheet(scopeKey)) return 'first';
@@ -2782,6 +2872,10 @@ export function PatternsField({
     const pieces = piecesNow();
     let out: ReuploadOutcome<FormPiece, FormAlias, FormOp>;
     const baseDeps = reuploadDeps(scopeKey, picked.type);
+    if (deliveryFile) {
+      const upload = baseDeps.upload;
+      baseDeps.upload = async (file) => (deliveryFile.staged ??= await upload(file));
+    }
     const deps: typeof baseDeps = rankedPoint
       ? {
           ...baseDeps,
@@ -2904,6 +2998,7 @@ export function PatternsField({
           rowId: out.rowId,
           replacedUrl: out.replacedUrl,
           row: out.row,
+          complete,
         },
       });
       return 'match';
@@ -3107,6 +3202,7 @@ export function PatternsField({
     picked: File,
     faults: FileFault[],
     target?: string,
+    deliveryFile?: DoneUpload,
   ): Promise<boolean> {
     // The slot is re-read after every await: re-sorted, merged or deleted meanwhile, it takes nothing.
     const sig = scopeSig(scopeKey);
@@ -3123,7 +3219,23 @@ export function PatternsField({
     if (interlining != null) return interlining;
     // The occupied-slot question was answered before this function: replace the chosen row.
     if (!swap && !isInterliningScopeKey(scopeKey)) {
-      const outcome = await replaceSheet(scopeKey, picked, target);
+      // Done needs the landed row. Opening the matching dialog leaves the old
+      // URL in the form until the operator explicitly applies the replacement.
+      let complete: ((applied: boolean) => void) | undefined;
+      const decision = deliveryFile
+        ? new Promise<boolean>((resolve) => {
+            complete = resolve;
+          })
+        : undefined;
+      const outcome = await replaceSheet(
+        scopeKey,
+        picked,
+        target,
+        undefined,
+        complete,
+        deliveryFile,
+      );
+      if (outcome === 'match' && decision) return decision;
       if (outcome !== 'first')
         return outcome === 'applied' || outcome === 'noop' || outcome === 'match';
     }
@@ -3597,6 +3709,7 @@ export function PatternsField({
     };
     const replacement = matching?.replacement;
     if (!applied || !replacement) {
+      replacement?.complete?.(false);
       if (applied) beginFeedback();
       setMatching(null);
       return;
@@ -3610,6 +3723,7 @@ export function PatternsField({
       liveScopeOf(target, 'sheet') !== replacement.scopeKey
     ) {
       useSnackBarStore.getState().showMessage('not applied', 'error');
+      replacement.complete?.(false);
       setMatching(null);
       return;
     }
@@ -3627,6 +3741,7 @@ export function PatternsField({
     beginFeedback();
     setMatching(null);
     autosave.request('dxf-reupload');
+    replacement.complete?.(true);
   };
 
   const matchingInterlining = useMemo(() => {
@@ -5934,6 +6049,19 @@ export function PatternsField({
   return (
     <div className='space-y-stack'>
       {headerPortal}
+      {delivery?.card === techCardId && delivery && (
+        <div
+          role={delivery.retry ? 'alert' : 'status'}
+          className='flex flex-wrap items-center gap-2 text-small'
+        >
+          <span>{delivery.message}</span>
+          {delivery.retry && (
+            <Button type='button' variant='underline' size='xs' onClick={delivery.retry}>
+              Retry sync
+            </Button>
+          )}
+        </div>
+      )}
       {!headerEl && <div className='flex flex-wrap items-center gap-1.5'>{header}</div>}
 
       <input

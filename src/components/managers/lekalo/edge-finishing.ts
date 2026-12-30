@@ -1,7 +1,8 @@
 import { Clipper, FillRule } from 'clipper2-js';
 import { z } from 'zod';
 import { finishMaterialSchema } from './finish-material';
-import { distanceToPolyline } from 'lib/grade-map/geom';
+import { lineHits } from 'lib/pattern-import/semantics/geom';
+import { distanceToPolyline, pointInRing } from 'lib/grade-map/geom';
 import { ringSelfIntersects } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
 import { OFFSET_SCALE } from 'lib/pattern-import/semantics/offset';
 import type { InternalFeature } from 'lib/pattern-import/types';
@@ -22,6 +23,7 @@ export const edgeFinishKind = z.enum([
   'denim-hem',
   'wide-coverstitch',
   'coat-blind-hem',
+  'turn-up',
   'raw',
   'pinked',
   'overlock-three',
@@ -67,6 +69,7 @@ export type ShirtHemStrip = Readonly<{
   cut: readonly [ShirtPoint, ShirtPoint];
   turns: 1 | 2;
   waistbandId?: string;
+  turnUpMm?: number;
 }>;
 type EdgePreset = Readonly<{
   label: string;
@@ -99,6 +102,7 @@ export const edgeFinishCatalog: Readonly<Record<ShirtEdgeFinish['kind'], EdgePre
     group: 'Hems',
     stitch: true,
   },
+  'turn-up': { label: 'Turn-up', width: 40, turns: 1, group: 'Hems' },
   'coat-blind-hem': { label: 'Coat blind hem', width: 45, turns: 1, group: 'Hems' },
   raw: { label: 'Left raw', width: 0, turns: 0, group: 'Edge finishes' },
   pinked: { label: 'Pinked', width: 0, turns: 0, group: 'Edge finishes' },
@@ -232,6 +236,69 @@ const minus = (a: Vector, b: Vector) => ({ x: a.x - b.x, y: a.y - b.y });
 const advance = (a: Vector, v: Vector, by: number) => ({ x: a.x + v.x * by, y: a.y + v.y * by });
 const cross = (a: Vector, b: Vector) => a.x * b.y - a.y * b.x;
 
+/** Straight within this, as a fold asks of its own line. */
+const straightMm = 0.1;
+
+/**
+ * The lines the turn-ups of a piece fold along: each as high above its finished edge as the turn-up is, from one side of
+ * the piece to the other. A hem in several parts folds along one line. `side` is where the hem lies of the line.
+ */
+export function turnUpFolds(
+  hems: readonly Pick<ShirtHemStrip, 'sewing' | 'turnUpMm'>[],
+  ring: readonly ShirtPoint[],
+) {
+  const folds: {
+    path: readonly [ShirtPoint, ShirtPoint];
+    side: 1 | -1;
+    hem: ShirtPoint;
+    unit: Vector;
+    heightMm: number;
+  }[] = [];
+  const long = ({ sewing: [a, b] }: (typeof hems)[number]) => Math.hypot(b.x - a.x, b.y - a.y);
+  for (const {
+    sewing: [a, b],
+    turnUpMm,
+  } of [...hems].sort((p, q) => long(q) - long(p))) {
+    if (!turnUpMm || long({ sewing: [a, b] }) < 0.0001) continue;
+    const unit = minus(b, a),
+      size = Math.hypot(unit.x, unit.y);
+    unit.x /= size;
+    unit.y /= size;
+    const middle = advance(a, unit, size / 2),
+      across = { x: -unit.y, y: unit.x };
+    const same = folds.some(
+      (fold) =>
+        fold.heightMm === turnUpMm &&
+        [a, b].every((point) => Math.abs(cross(minus(point, fold.hem), fold.unit)) < straightMm) &&
+        fold.path
+          .map((end) => (end.x - middle.x) * fold.unit.x + (end.y - middle.y) * fold.unit.y)
+          .reduce((from, to) => from * to) < 0,
+    );
+    if (same) continue;
+    const inside = pointInRing(advance(middle, across, straightMm), ring) ? 1 : -1;
+    const foot = advance(middle, across, inside * turnUpMm);
+    const hits = lineHits(foot, unit, ring);
+    const spans = hits
+      .slice(1)
+      .map((to, i) => [hits[i]!, to] as const)
+      .filter(
+        ([from, to]) =>
+          to - from > straightMm && pointInRing(advance(foot, unit, (from + to) / 2), ring),
+      );
+    const away = ([from, to]: readonly [number, number]) => Math.max(0, from, -to);
+    const span = spans.sort((p, q) => away(p) - away(q))[0];
+    if (span)
+      folds.push({
+        path: [advance(foot, unit, span[0]), advance(foot, unit, span[1])],
+        side: inside === 1 ? -1 : 1,
+        hem: a,
+        unit,
+        heightMm: turnUpMm,
+      });
+  }
+  return folds;
+}
+
 export function projectEdgeFinishes(
   vertices: readonly Vertex[],
   uniformMm: number,
@@ -266,9 +333,10 @@ export function projectEdgeFinishes(
       previousSewing && finish && !finish.waistbandId && turns
         ? distanceToPolyline(advance(a, delta, 0.5), previousSewing, true)
         : 0;
+    const beside = allowance?.widths[index] ?? uniformMm;
     const width = finish
-      ? Math.max(0, finish.widthMm * (turns || 1) - previousWidth)
-      : allowance?.widths[index] ?? uniformMm;
+      ? Math.max(0, finish.widthMm * (turns || 1) - previousWidth) + (allowance ? beside : 0)
+      : beside;
     return [
       {
         id: vertexId,
@@ -338,6 +406,29 @@ export function projectEdgeFinishes(
     cut = Math.sign(signedArea(rings[0]!)) === handedness ? rings[0]! : rings[0]!.reverse();
   }
 
+  /** Where the corner beside a hem crosses a line running at this depth. */
+  function cornerAt(index: number, end: boolean, depth: number): ShirtPoint {
+    const { a, b, unit } = edges[index]!;
+    const corner = end ? b : a;
+    const outward = { x: unit.y * handedness, y: -unit.x * handedness };
+    const join = end ? joins[(index + 1) % joins.length]! : [...joins[index]!].reverse();
+    const deep = (point: ShirtPoint) => (point.x - a.x) * outward.x + (point.y - a.y) * outward.y;
+    const path = [...join, corner];
+    for (const [i, from] of path.entries()) {
+      const to = path[i + 1];
+      if (!to) break;
+      const high = deep(from),
+        low = deep(to);
+      if (high < depth - 1e-9 || low > depth + 1e-9 || high - low < 1e-9) continue;
+      return advance(
+        from,
+        minus(to, from),
+        Math.max(0, Math.min(1, (high - depth) / (high - low))),
+      );
+    }
+    return advance(corner, outward, depth);
+  }
+
   const folds = edges.flatMap(
     ({ a, b, finish, width, unit, offset, end }, index): InternalFeature[] => {
       if (!finish || !edgeFinishCatalog[finish.kind].turns) return [];
@@ -346,10 +437,13 @@ export function projectEdgeFinishes(
       const inset = Math.max(0, finish.widthMm * turns - width);
       const joinStart = width > 0 ? joins[index]!.at(-1)! : offset;
       const joinEnd = width > 0 ? joins[(index + 1) % joins.length]![0]! : end;
-      const marks: [ShirtPoint, ShirtPoint][] = [
-        [advance(a, outward, -inset), advance(b, outward, -inset)],
-      ];
-      if (turns === 2) {
+      const marks: [ShirtPoint, ShirtPoint][] = allowance
+        ? [0, ...(width > finish.widthMm + 1e-6 ? [finish.widthMm] : [])].map((depth) => [
+            cornerAt(index, false, depth),
+            cornerAt(index, true, depth),
+          ])
+        : [[advance(a, outward, -inset), advance(b, outward, -inset)]];
+      if (turns === 2 && !allowance) {
         const [first, last] = marks[0]!;
         marks.push([
           advance(first, minus(joinStart, first), 0.5),
@@ -367,11 +461,60 @@ export function projectEdgeFinishes(
       }));
     },
   );
+  const turnUps = edges.flatMap(({ a, b, finish, width, unit }, index) => {
+    if (finish?.kind !== 'turn-up') return [];
+    const inset = Math.max(0, finish.widthMm - width),
+      outward = { x: unit.y * handedness, y: -unit.x * handedness };
+    return [
+      {
+        index,
+        sewing: [advance(a, outward, -inset), advance(b, outward, -inset)] as const,
+        turnUpMm: finish.widthMm,
+      },
+    ];
+  });
+  const turnedHems: (typeof turnUps)[] = [];
+  for (const part of turnUps) {
+    const hem = turnedHems.at(-1),
+      last = hem?.at(-1);
+    if (last?.index === part.index - 1 && last.turnUpMm === part.turnUpMm) hem!.push(part);
+    else turnedHems.push([part]);
+  }
+  const ends = [turnedHems[0]?.[0], turnedHems.at(-1)?.at(-1)];
+  // One hem may cross the first point of the outline.
+  if (
+    turnedHems.length > 1 &&
+    ends[0]!.index === 0 &&
+    ends[1]!.index === edges.length - 1 &&
+    ends[0]!.turnUpMm === ends[1]!.turnUpMm
+  )
+    turnedHems[0]!.unshift(...turnedHems.pop()!);
+  for (const hem of turnedHems) {
+    const lines = turnUpFolds(hem, sewing).length;
+    if (!lines) throw new Error('Use a lower turn-up.');
+    if (lines > 1) throw new Error('A turn-up needs a straight hem.');
+  }
+  folds.push(
+    ...turnUpFolds(turnUps, sewing).map(
+      ({ path }): InternalFeature => ({
+        kind: 'internal',
+        label: 'Turn-up fold',
+        pts: [...path],
+        closed: false,
+        origin: 'operator',
+        ranges: [],
+        confidence: 1,
+      }),
+    ),
+  );
   const insetStrips: ShirtPoint[][] = [];
   const hems = edges.flatMap(({ a, b, finish, width, unit }, index): ShirtHemStrip[] => {
     const turns = finish && edgeFinishCatalog[finish.kind].turns;
     if (!finish?.foldIn3d || !turns) return [];
-    const inset = finish.kind === 'double-hem' ? Math.max(0, finish.widthMm * turns - width) : 0;
+    const inset =
+      finish.kind === 'double-hem' || finish.kind === 'turn-up'
+        ? Math.max(0, finish.widthMm * turns - width)
+        : 0;
     if (width < 0.1 && inset < 0.1) return [];
     const outward = { x: unit.y * handedness, y: -unit.x * handedness };
     const rootAt = (corner: ShirtPoint, neighbor: ShirtPoint) => {
@@ -386,14 +529,21 @@ export function projectEdgeFinishes(
     const rootA = rootAt(a, edges[(index + edges.length - 1) % edges.length]!.unit);
     const rootB = rootAt(b, edges[(index + 1) % edges.length]!.unit);
     if (inset > 0) insetStrips.push([a, b, rootB, rootA]);
-    const raw: [ShirtPoint, ShirtPoint] =
-      width > 1e-8 ? [joins[index]!.at(-1)!, joins[(index + 1) % joins.length]![0]!] : [a, b];
+    const raw: [ShirtPoint, ShirtPoint] = allowance
+      ? [
+          cornerAt(index, false, finish.widthMm * turns),
+          cornerAt(index, true, finish.widthMm * turns),
+        ]
+      : width > 1e-8
+        ? [joins[index]!.at(-1)!, joins[(index + 1) % joins.length]![0]!]
+        : [a, b];
     return [
       {
         sewing: [rootA, rootB],
         cut: raw,
         turns,
         waistbandId: finish.waistbandId,
+        ...(finish.kind === 'turn-up' && { turnUpMm: finish.widthMm }),
       },
     ];
   });

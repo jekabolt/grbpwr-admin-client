@@ -110,20 +110,27 @@ export function landmarks(f: Fixture, id: string, task: Task) {
   if (!matches) return [];
   const label = (f.pieceDisplayNames?.get(id) ?? '') + ' ' + id;
   const sleeve = /sleeve|рукав|^SL_| SL_/iu.test(label);
-  if (
-    !sample &&
-    ((task === 'armhole' && sleeve) || (task === 'neck' && /collar|воротник/iu.test(label)))
-  )
-    return [];
-  if (task === 'cap' && !sleeve) return [];
+  const excludedByName =
+    (!sample &&
+      ((task === 'armhole' && sleeve) || (task === 'neck' && /collar|воротник/iu.test(label)))) ||
+    (task === 'cap' && !sleeve);
   const spans = f.seams
-    .filter((s) => matches.test(s.name))
+    .filter((s) => {
+      const role = s.constructionRole;
+      if (!role) return !excludedByName && matches.test(s.name);
+      if (task === 'armhole' || task === 'neck') return role.startsWith(task + '-');
+      if (task === 'shoulder' || task === 'shoulderLength') return role === 'shoulder';
+      if (task === 'sleeve' || task === 'sleeveLength') return role === 'underarm';
+      if (task === 'cap') return role.startsWith('armhole-');
+      return (task === 'hem' || task === 'side') && role === 'side';
+    })
     .flatMap((seam) =>
       [seam.sideA, seam.sideB].flatMap((side, i) => {
         if (
           side.pieceId !== id ||
-          (task === 'armhole' && /^SL_/.test(id)) ||
-          (task === 'neck' && /^CLR/.test(id))
+          (seam.constructionRole
+            ? seam.constructionRole.endsWith((i === 0) !== (task === 'cap') ? '-b' : '-a')
+            : (task === 'armhole' && /^SL_/.test(id)) || (task === 'neck' && /^CLR/.test(id)))
         )
           return [];
         const span = editableSeamSpan(f, seam, side, !i);

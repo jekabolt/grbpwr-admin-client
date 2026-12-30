@@ -1,5 +1,7 @@
+import { placementKey } from '../linked-storage';
+import { mannequinKey } from '../mannequin-sizes';
 import { wsLocal } from 'lib/workspace/storage';
-import type { ArchivedSizeRange, ShirtDxfSource } from '../export-project';
+import type { ArchivedSizeRange, ShirtDxfSource, ShirtProjectDocument } from '../export-project';
 import { readShirtPatternSource, type PatternSourceFiles } from '../pattern-source';
 import { shirtWorkspaceIdentity, type ShirtFixture } from '../fixture';
 import { readShirtSizeState, sizeEdits, sizeRangeKey } from '../size-range';
@@ -8,7 +10,12 @@ import { applyWorkspacePattern, workspacePatternKey } from '../workspace-pieces'
 import { applyShirtPieceEdits, shirtPieceStorageKey } from '../piece-edits';
 import { applyShirtCustomSeams, shirtSeamStorageKey } from '../sewing';
 import { filterPatternMarks, patternMarksKey, type PatternMark } from '../pattern-marks';
-import { shirtPomsKey } from '../points-of-measure';
+import { shirtCalloutsKey } from '../callouts';
+import { tableLayoutStorageKey } from '../table-layout-storage';
+import { shirtReferenceKey } from '../shirt-reference';
+import { surfaceMeasurementsKey } from '../surface-measurements';
+import { draftSheetsKey } from '../draft-sheets';
+import { emptyMeasurementSpec, shirtMeasurementSpecKey, shirtPomsKey } from '../points-of-measure';
 import { shirtDartsKey } from '../darts';
 import { elasticKey } from '../elastic';
 import { fastenersKey } from '../fasteners';
@@ -20,12 +27,23 @@ export type SizeSnapshot = {
   assertCurrent: () => void;
 };
 
+export const colorwaysStorageKey = (f: ShirtFixture) =>
+  'lekalo:shirt-colorways:1:' + f.sha256 + (f.archiveId ? ':' + f.archiveId : '');
+
 function sizeKeys(raw: ShirtFixture) {
   const identity = shirtWorkspaceIdentity(raw);
   return {
     geometry: workspacePatternKey(raw),
     edits: shirtPieceStorageKey(raw),
     poms: shirtPomsKey(raw),
+    measurementSpec: shirtMeasurementSpecKey(raw),
+    callouts: shirtCalloutsKey(raw),
+    tablePlacements: tableLayoutStorageKey(raw),
+    placements: placementKey(identity),
+    surfaceMeasurements: surfaceMeasurementsKey(raw),
+    shirtReference: shirtReferenceKey(raw),
+    draftSheets: draftSheetsKey(identity),
+    seamTurns: patternMarksKey(raw) + ':seam-turns',
     darts: shirtDartsKey(identity),
     elastic: elasticKey(identity),
     fasteners: fastenersKey(raw),
@@ -42,7 +60,24 @@ export async function captureSizeRange(
   source: ShirtDxfSource,
   rules?: File,
 ): Promise<SizeSnapshot | undefined> {
-  if (source.draft || current.sizeOptions.length < 2) return;
+  const stamps = new Map<string, string | null>();
+  const stored =
+    typeof (globalThis.window?.localStorage ?? globalThis.localStorage)?.getItem === 'function';
+  function watch(key: string) {
+    if (!stored) return null;
+    if (!stamps.has(key)) stamps.set(key, wsLocal.getItem(key));
+    return stamps.get(key)!;
+  }
+  function assertCurrent() {
+    for (const [key, value] of stamps)
+      if (wsLocal.getItem(key) !== value)
+        throw Error('Size data changed during export. Review the size range and retry.');
+  }
+  if (stored) recoverContour(shirtWorkspaceIdentity(current));
+  Object.values(sizeKeys(current)).forEach(watch);
+  watch(colorwaysStorageKey(current));
+  watch(mannequinKey(current));
+  if (source.draft || current.sizeOptions.length < 2) return { peers: new Map(), assertCurrent };
   const active = current.projection.sizeToken;
   const files = source.rangeFiles ?? {
     file: new File([source.uploadedBytes ?? source.bytes], source.fileName),
@@ -62,17 +97,13 @@ export async function captureSizeRange(
   const peers = new Map<string, ShirtFixture>();
   const base = [...raw.values()].find((f) => f.canonicalShirt) ?? raw.values().next().value!;
   const baseToken = base.projection.sizeToken;
-  const stamps = new Map<string, string | null>();
-  const stored =
-    typeof (globalThis.window?.localStorage ?? globalThis.localStorage)?.getItem === 'function';
   function get(key: string) {
-    if (!stored) return undefined;
-    const value = wsLocal.getItem(key);
-    stamps.set(key, value);
+    const value = watch(key);
     return value === null ? undefined : JSON.parse(value);
   }
-  // Recover interrupted grade writes before recording any column's old value.
-  if (stored) for (const f of raw.values()) recoverContour(shirtWorkspaceIdentity(f));
+  if (stored)
+    for (const [token, f] of raw) if (token !== active) recoverContour(shirtWorkspaceIdentity(f));
+  assertCurrent();
   const tracked = sizeEdits.parse(get(sizeRangeKey(base)) ?? {});
   for (const size of Object.keys(tracked))
     if (!raw.has(size)) throw Error('Missing edited size ' + size);
@@ -82,23 +113,14 @@ export async function captureSizeRange(
   for (const [size, f] of raw) {
     const independent = tracked[size]?.independent ?? false;
     if (size === active) {
-      // A late contour write in another tab must invalidate the pending upload.
-      get(workspacePatternKey(f));
-      get(shirtPieceStorageKey(f));
       if (tracked[size]) rows.push({ size, independent });
       continue;
     }
     const keys = sizeKeys(f);
     const sha256 = f.sha256;
-    const marks = get(keys.marks);
-    const seams = get(keys.seams);
-    const geometry = get(keys.geometry);
-    const edits = get(keys.edits);
-    const poms = get(keys.poms);
-    const darts = get(keys.darts);
-    const elastic = get(keys.elastic);
-    const fasteners = get(keys.fasteners);
-    const skippedSeamIds = get(keys.skippedSeamIds);
+    const { marks, seams, geometry, edits, ...extras } = Object.fromEntries(
+      Object.entries(keys).map(([field, key]) => [field, get(key)]),
+    );
     const doc = stored ? readShirtSizeState(f) : undefined;
     peers.set(size, doc?.fixture ?? f);
     if (marks !== undefined && (!Array.isArray(marks) || doc?.marks.length !== marks.length))
@@ -106,11 +128,7 @@ export async function captureSizeRange(
     if (edits && Object.keys(edits).some((id) => !Object.hasOwn(doc!.edits, id)))
       throw Error('Review outdated contour edits in size ' + size);
     if (tracked[size] && !geometry) throw Error('Missing saved pattern for size ' + size);
-    if (
-      [geometry, edits, poms, darts, elastic, fasteners, skippedSeamIds].some(
-        (v) => v !== undefined,
-      )
-    ) {
+    if ([geometry, edits, ...Object.values(extras)].some((v) => v !== undefined)) {
       rows.push({
         size,
         independent,
@@ -118,11 +136,7 @@ export async function captureSizeRange(
           sha256,
           geometry: geometry ?? doc!.geometry,
           edits: edits ?? {},
-          poms,
-          darts,
-          elastic,
-          fasteners,
-          skippedSeamIds,
+          ...extras,
         },
       });
     }
@@ -143,15 +157,42 @@ export async function captureSizeRange(
   return {
     peers,
     archive,
-    assertCurrent() {
-      for (const [key, value] of stamps)
-        if (wsLocal.getItem(key) !== value)
-          throw Error('Size data changed during export. Review the size range and retry.');
-    },
+    assertCurrent,
   };
 }
 
 type Entry = [string, unknown];
+
+// The top-level v1 record uses legacy field names. Convert it once to the
+// same per-size columns as the nested rows, with defaults for old archives.
+export function activeSizeEntries(
+  f: ShirtFixture,
+  snapshot: ShirtProjectDocument,
+  edits: import('../piece-edits').ShirtPieceEdits,
+): Entry[] {
+  if (!snapshot.editable) throw Error('Missing editable project.');
+  const keys = sizeKeys(f);
+  const values: Record<keyof typeof keys, unknown> = {
+    geometry: snapshot.editable.geometry,
+    edits,
+    seams: snapshot.editable.seams,
+    marks: snapshot.patternMarks ?? [],
+    seamTurns: snapshot.seamTurns ?? false,
+    skippedSeamIds: snapshot.skippedSeamIds ?? [],
+    fasteners: snapshot.fasteners ?? [],
+    placements: snapshot.placements,
+    tablePlacements: snapshot.tablePlacements ?? [],
+    draftSheets: snapshot.draftSheets ?? [],
+    darts: snapshot.darts ?? [],
+    elastic: snapshot.elastic ?? [],
+    surfaceMeasurements: snapshot.surfaceMeasurements ?? [],
+    shirtReference: snapshot.shirtReference,
+    poms: snapshot.pointsOfMeasure ?? [],
+    measurementSpec: snapshot.measurementSpec ?? emptyMeasurementSpec,
+    callouts: snapshot.callouts,
+  };
+  return (Object.keys(keys) as (keyof typeof keys)[]).map((name) => [keys[name], values[name]]);
+}
 
 // Validate the whole range before touching local storage. Keys are always derived
 // from the new archive identity, never from strings supplied by a ZIP.
@@ -187,16 +228,10 @@ export async function restoreSizeRange(
     if (Object.keys(cut.edits).some((id) => !pattern.pieces.some((p) => p.pieceId === id)))
       throw Error('Unknown edited piece in size ' + size);
     peers.set(size, applyShirtPieceEdits(pattern, cut.edits));
-    for (const name of [
-      'geometry',
-      'edits',
-      'poms',
-      'darts',
-      'elastic',
-      'fasteners',
-      'skippedSeamIds',
-    ] as const)
+    for (const name of Object.keys(keys) as (keyof typeof keys)[]) {
+      if (name === 'marks' || name === 'seams') continue;
       if (cut[name] !== undefined) entries.push([keys[name], cut[name]]);
+    }
   }
   for (const { size, sha256, marks } of range.construction ?? []) {
     const f = await peer(size, sha256);

@@ -1,3 +1,4 @@
+import { seamRole } from './seam-role';
 import { wsLocal } from 'lib/workspace/storage';
 import { pathOf } from 'lib/grade-map/geom';
 import {
@@ -50,6 +51,7 @@ export type ShirtCustomSeam = Readonly<{
   preserveBaseGeometry?: true;
   replaceBaseSpans?: true;
   symmetryPeer?: string;
+  constructionRole?: import('./seam-role').SeamRole;
   plannedRatio?: number;
   equalLength?: true;
   finish?: SeamFinish;
@@ -73,6 +75,7 @@ export function shirtConstructionFeatures(fixture: ShirtFixture, pieceId: string
 export function shirtStitchingContour(fixture: ShirtFixture, pieceId: string) {
   const allowance = shirtConstructionFeatures(fixture, pieceId)?.seamAllowance;
   if (allowance) return allowance.sewing;
+  if(fixture.confirmedZero?.has(pieceId))return fixture.pieces.find(p=>p.pieceId===pieceId)?.contours[0]?.vertices.map(v=>v.pointMm);
   const contour = fixture.tableProjection.pieces
     .find((piece) => piece.pieceId === pieceId)
     ?.contours.find(({ role, closed }) => role === 'sewing-boundary' && closed);
@@ -337,6 +340,7 @@ export function applyShirtCustomSeams(
       (seam.operationNumber !== undefined &&
         (!Number.isSafeInteger(seam.operationNumber) || seam.operationNumber <= 0)) ||
       (seam.direction !== 'same' && seam.direction !== 'reversed') ||
+      (seam.constructionRole !== undefined && !seamRole.safeParse(seam.constructionRole).success) ||
       (seam.plannedRatio !== undefined &&
         (!Number.isFinite(seam.plannedRatio) || seam.plannedRatio <= 0)) ||
       (seam.allowancePress !== undefined &&
@@ -362,6 +366,7 @@ export function applyShirtCustomSeams(
         notchSections: rebased.notchSections ?? base.notchSections,
         proportional: seam.proportional,
         skipFoldMirror: seam.skipFoldMirror,
+        constructionRole: seam.constructionRole,
         plannedRatio: seam.plannedRatio,
         equalLength: seam.equalLength,
         finish: seam.finish,
@@ -396,6 +401,7 @@ export function applyShirtCustomSeams(
       notchSections: seam.notchSections,
       proportional: seam.proportional,
       skipFoldMirror: seam.skipFoldMirror,
+      constructionRole: seam.constructionRole,
       plannedRatio: seam.plannedRatio,
       equalLength: seam.equalLength,
       finish: seam.finish,

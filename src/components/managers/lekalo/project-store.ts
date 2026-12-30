@@ -287,6 +287,22 @@ export function patternProjectForScope(
   );
 }
 
+export async function requireCurrentProject(
+  service: Pick<PatternProjectService, 'GetPatternProject'>,
+  project: PatternProject,
+) {
+  const stored = await getPatternProjectArchive(service, project.id ?? '');
+  if (
+    !project.lockVersion ||
+    stored.project.lockVersion !== project.lockVersion ||
+    stored.project.currentRevision !== project.currentRevision ||
+    stored.project.id !== project.id ||
+    (project.payloadSha256 && project.payloadSha256 !== stored.project.payloadSha256)
+  )
+    throw new PatternProjectConflictError();
+  return stored;
+}
+
 export async function bindPatternProjectSource(
   service: Pick<PatternProjectService, 'GetPatternProject' | 'SavePatternProject'>,
   project: PatternProject,
@@ -294,7 +310,7 @@ export async function bindPatternProjectSource(
 ): Promise<PatternProject> {
   const title = patternProjectTitleWithSource(project.title, source);
   if (title === project.title) return project;
-  const stored = await getPatternProjectArchive(service, project.id ?? '');
+  const stored = await requireCurrentProject(service, project);
   return savePatternProjectArchive(service, {
     archive: stored.archive,
     title,

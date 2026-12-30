@@ -14,7 +14,8 @@ import {
   ringStrictlyInside,
 } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
 import { fitGrainInside } from 'lib/pattern-import/semantics/grain-inside';
-import { areaOf } from 'lib/pattern-import/write/geom';
+import { assertPatternOutline } from './outline-quality';
+export { assertPatternOutline, OutlineSpacingError } from './outline-quality';
 import type { CadTablePieceFeatures } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-features-v1';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import type { PieceSizeSpec } from 'lib/pattern-import/types';
@@ -54,10 +55,13 @@ export type WorkspacePatternPiece = Readonly<{
   name: string;
   outline: readonly ShirtPoint[];
   outlineVertexIds?: readonly string[];
+  /** Legacy drawing annotations. Never use as indices into the current ring. */
+  cornerIds?: readonly string[];
   outlineCurves?: readonly WorkspaceOutlineCurve[];
   sourceCenterMm?: ShirtPoint;
   sewing?: readonly ShirtPoint[];
   unverifiedStitchContour?: true;
+  stitchOnly?: true;
   features?: CadTablePieceFeatures;
   grades?: Readonly<Record<string, readonly ShirtPoint[]>>;
   facing?: FacingRecipe;
@@ -128,6 +132,7 @@ export const workspacePatternSchema = z.strictObject({
         name: z.string().min(1),
         outline: z.array(point).min(3),
         outlineVertexIds: z.array(z.string().min(1)).optional(),
+        cornerIds: z.array(z.string().min(1)).optional(),
         outlineCurves: z
           .array(
             z.strictObject({
@@ -143,6 +148,7 @@ export const workspacePatternSchema = z.strictObject({
         sourceCenterMm: point.optional(),
         sewing: z.array(point).min(3).optional(),
         unverifiedStitchContour: z.literal(true).optional(),
+        stitchOnly: z.literal(true).optional(),
         features: z.custom<CadTablePieceFeatures>().optional(),
         facing: facingRecipe.optional(),
         grades: z
@@ -382,6 +388,7 @@ export function copyWorkspacePatternPiece(
     outline: rings[0]!,
     sewing: rings[1],
     unverifiedStitchContour: shirtHasUnverifiedStitchContour(fixture, pieceId) || undefined,
+    stitchOnly: fixture.stitchOnly?.has(pieceId) && !fixture.confirmedZero?.has(pieceId) && !fixture.authoredAllowances?.has(pieceId) && !fixture.authoredFinishes?.has(pieceId) ? true : undefined,
     features: original && mapShirtPieceFeatures(original, name, map),
   };
 }
@@ -404,40 +411,6 @@ export function copyWorkspacePatternLayer(
     features: layer.features && mapShirtPieceFeatures(layer.features, name, move),
     layer: { sourceId, side },
   };
-}
-
-export class OutlineSpacingError extends Error {
-  constructor(
-    readonly edge: number,
-    readonly gap: number,
-  ) {
-    super('Two outline points are too close. Increase the distance between them.');
-  }
-}
-
-export function assertPatternOutline(
-  points: readonly ShirtPoint[],
-  sampledSource?: readonly ShirtPoint[],
-) {
-  if (points.length < 3 || areaOf(points) < 1 || ringSelfIntersects(points))
-    throw new Error('An outline needs three or more distinct points and cannot cross itself.');
-  for (const [index, point] of points.entries()) {
-    if (!Number.isFinite(point.x) || !Number.isFinite(point.y))
-      throw new Error('Check the position of each outline point.');
-    const nextIndex = (index + 1) % points.length;
-    const next = points[nextIndex]!;
-    // Imported curves can legitimately contain stations closer than the authoring minimum.
-    // Keep that resolution while still preventing a move that collapses existing stations.
-    const source = sampledSource?.[index];
-    const nextSource = sampledSource?.[nextIndex];
-    const sourceLength =
-      source && nextSource
-        ? Math.hypot(nextSource.x - source.x, nextSource.y - source.y)
-        : Infinity;
-    const minimum = Math.min(0.05, sourceLength * 0.5);
-    const gap = Math.hypot(next.x - point.x, next.y - point.y);
-    if (gap < Math.max(1e-8, minimum)) throw new OutlineSpacingError(index, gap);
-  }
 }
 
 export function editWorkspaceOutline(
@@ -916,6 +889,7 @@ function applyWorkspaceOutlines(
   if (!state.pieces.length && !state.removed.length && !state.layerGuides?.length)
     return applyBoundaryEdits(fixture, state.boundaryEdits);
   const removed = new Set(state.removed);
+  const stitchOnly = new Set([...(fixture.stitchOnly ?? [])].filter((id) => !removed.has(id)));
   const unverifiedStitchContours = new Set(
     [...fixture.unverifiedStitchContours].filter((id) => !removed.has(id)),
   );
@@ -934,6 +908,7 @@ function applyWorkspaceOutlines(
   );
   const newPieces = state.pieces.map((entry) => {
     const { id, name, outline, outlineVertexIds, sewing, features } = entry;
+    if (entry.stitchOnly) stitchOnly.add(id);
     if (entry.unverifiedStitchContour) unverifiedStitchContours.add(id);
     if (entry.grades) {
       const entries = [
@@ -1013,6 +988,7 @@ function applyWorkspaceOutlines(
       ...fixture,
       pieces,
       unverifiedStitchContours,
+      stitchOnly,
       pieceFeatures,
       pieceDisplayNames,
       gradeContours,

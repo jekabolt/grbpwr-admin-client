@@ -1,4 +1,14 @@
-import {recoverRange, reverseGrade} from './contour-storage';
+import { FlatDrawingIssue } from './loose-pattern';
+import { FlatPreview } from './flat-preview';
+import { NativeReview } from './native-review';
+import { archiveOutlineChanges } from './archive-outlines';
+import { openingWarning, checkChangedPieces } from './studio-check';
+import { downloadFile } from 'lib/pattern-export/download';
+import { ArchiveOutlines, previewOnly, type ArchivePreview } from './archive-preview';
+import { reuseSeams } from './reuse-seams';
+import { importReview } from './import-review';
+import { ZodError } from 'zod';
+import { recoverRange, reverseGrade } from './contour-storage';
 import { v4 as uuidv4 } from 'uuid';
 import { captureRange } from './grading/range-storage';
 import { captureGradeSource } from './grading/source-guard';
@@ -133,7 +143,12 @@ import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
-import { captureSizeRange, installArchiveEntries } from './grading/size-archive';
+import {
+  captureSizeRange,
+  installArchiveEntries,
+  activeSizeEntries,
+  colorwaysStorageKey,
+} from './grading/size-archive';
 import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import {
   makeShirtProjectDownload,
@@ -176,6 +191,7 @@ import {
 } from './fixture';
 import {
   applyShirtPieceEdits,
+  withEdgeFinishes,
   grainAtAngle,
   mapShirtPiece,
   mapShirtPieceFeatures,
@@ -505,7 +521,6 @@ import {
 import { capturePomTorsoSection } from './pom-torso-section';
 import { formatPatternImportDxfPhaseEMeasurementValueV1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
 import {
-  emptyMeasurementSpec,
   evaluateShirtPom,
   evaluateShirtPomPin,
   moveShirtPom,
@@ -1318,8 +1333,6 @@ function ShapeToolIcon({ shape }: { shape: CanvasShape | 'pen' }) {
 }
 
 const designStorageKey = (fixture: ShirtFixture) => `lekalo:shirt-design:1:${fixture.sha256}`;
-const colorwaysStorageKey = (fixture: ShirtFixture) =>
-  `lekalo:shirt-colorways:1:${fixture.sha256}` + (fixture.archiveId ? ':' + fixture.archiveId : '');
 const drapeFabrics = new Map([
   ['visual-light-woven', { id: 'cotton', label: 'Light woven cotton' }],
   ['visual-medium-woven', { id: 'linen', label: 'Linen' }],
@@ -3235,6 +3248,8 @@ function ShirtWorkbench({
   }, []);
   const [error, setError] = useState(false);
   const [fileIssue, setFileIssue] = useState('');
+  const [flatIssue, setFlatIssue] = useState<FlatDrawingIssue>();
+  const [previewArchive, setPreviewArchive] = useState<ArchivePreview>();
   const [doneRefusal, setDoneRefusal] = useState('');
   const hasDraftPieces = workspacePattern.pieces.length > 0;
   useEffect(() => {
@@ -4336,6 +4351,9 @@ function ShirtWorkbench({
     (pieceEdits[originalFocusedPiece.pieceId] ??
       defaultPieceEdit(originalFocusedPiece, selectedPieceLabel ?? originalFocusedPiece.pieceId));
   const focusedFeatures = focusedPiece && shirtConstructionFeatures(fixture, focusedPiece.pieceId);
+  const review = useMemo(() => focusedPiece && !fixture.canonicalShirt && !fixture.gradedShirt && !source.draft
+      ? importReview(fixture, focusedPiece.pieceId, workspacePattern.symmetryLinks)
+      : undefined, [fixture, focusedPiece, source.draft, workspacePattern.symmetryLinks]);
   const focusedCut = useMemo(
     () =>
       focusedPiece &&
@@ -5294,7 +5312,9 @@ function ShirtWorkbench({
         seams: customSeams,
       },
       gradingRules: sourceFiles?.rul,
-      collectSizeRange: sourceFiles?.rul ? () => collectSizeRange(sourceFiles, sourceFixture) : undefined,
+      collectSizeRange: sourceFixture.gradingOrigin && sourceFiles?.rul
+        ? () => collectSizeRange(sourceFiles, sourceFixture)
+        : undefined,
       skippedSeamIds: skippedSeams.size ? [...skippedSeams] : undefined,
     }),
     [
@@ -5526,15 +5546,16 @@ function ShirtWorkbench({
       setFileIssue('');
       const stored = await getPatternProjectArchive(adminService, id);
       const archive = await readShirtProjectArchive(stored.archive);
-      if (!(await openDocument(archive.document, archive, true))) return false;
+      if (!(await openDocument(archive.document, archive, true, stored.archive))) return false;
       acceptServerProject(stored.project);
       documentOnServer.current = true;
       setServerState('idle');
       return true;
-    } catch {
+    } catch (reason) {
+      const message = projectOpenMessage(reason);
       setError(true);
-      setMessage('open failed');
-      setFileIssue('open failed');
+      setMessage(message);
+      setFileIssue(message);
       return false;
     } finally {
       setImporting(false);
@@ -5572,7 +5593,7 @@ function ShirtWorkbench({
       console.error('Lekalo seams not mapped', prepared.issues);
       setError(true);
       setMessage('seams not mapped');
-      setFileIssue('seams unmatched');
+      setFileIssue([fixture.projection.sizeToken, 'Check seam bindings', ...prepared.issues.map((v) => v.detail)].join(' · '));
       return;
     }
     const preparedFolds = prepareTechCardFolds(fixture, source, patternMarks, techCardFoldContext);
@@ -5580,7 +5601,7 @@ function ShirtWorkbench({
       console.error('Lekalo folds not mapped', preparedFolds.issues);
       setError(true);
       setMessage('folds not mapped');
-      setFileIssue('folds unmatched');
+      setFileIssue([fixture.projection.sizeToken, 'Check folds', ...preparedFolds.issues.map((v) => v.detail)].join(' · '));
       return;
     }
     if (!project.editable) {
@@ -5602,19 +5623,21 @@ function ShirtWorkbench({
         sizeSnapshot,
         techCardId: techCardEntry.techCardId,
         scope: lekaloEntryScope(techCardEntry),
+        explainIncomplete: true,
         fileName: lekaloDoneFileName(techCardEntry),
       });
       if (!candidate) {
         setError(true);
-        setMessage('sizes missing');
-        setFileIssue('sizes missing');
+        const issue = fixture.projection.sizeToken + ' · Check missing pieces and size mappings before export.';
+        setMessage(issue);
+        setFileIssue(issue);
         return;
       }
       exported = candidate;
     } catch (reason) {
       setError(true);
-      const detail = reason instanceof Error ? reason.message.split('; ')[0] : '';
-      const failure = detail ? 'export failed · ' + detail.slice(0, 180) : 'export failed';
+      const detail = reason instanceof Error ? reason.message : '';
+      const failure = detail ? 'export failed · ' + detail : 'export failed';
       setMessage(failure);
       setFileIssue(failure);
       return;
@@ -5629,6 +5652,8 @@ function ShirtWorkbench({
         techCardId: techCardEntry.techCardId,
         scopeKey: techCardEntry.scopeKey,
         targetRowId: techCardEntry.targetRowId,
+        sourceUrl: techCardEntry.sourceUrl,
+        sourceVersion: techCardEntry.sourceVersion,
         file,
         project: saved,
         seamSync: prepared.sync,
@@ -7640,6 +7665,13 @@ function ShirtWorkbench({
 
   function savePieceEdit(...args: Parameters<typeof preparePieceEdit>) {
     const { next, stableMarks } = preparePieceEdit(...args);
+    const changed = new Set(baseFixture.pieces.map(p => p.pieceId)
+      .filter(id => next[id] !== pieceEdits[id]));
+    if (changed.size) {
+      const prior = applyShirtPieceEdits(baseFixture, pieceEdits);
+      const after = applyShirtPieceEdits(baseFixture, next);
+      checkChangedPieces(prior, after, changed);
+    }
     if (stableMarks) {
       updateWorkspacePattern(
         workspacePattern,
@@ -7689,6 +7721,7 @@ function ShirtWorkbench({
       if ('patternSlot' in changes || 'layerOrder' in changes) {
         commitPieceEdits(next);
       } else if (
+        ('importStamp' in changes && !('nativeMarks' in changes || 'zeroAllowance' in changes)) ||
         'lockMovement' in changes ||
         'hiddenIn3d' in changes ||
         'cutQuantity' in changes ||
@@ -7811,6 +7844,31 @@ function ShirtWorkbench({
       setFasteners(value);
       discardFitting();
     });
+  }
+
+  const seamArchive = useRef<HTMLInputElement>(null);
+  const bindingState = useRef({ baseFixture, pieceEdits, customSeams });
+  useEffect(() => {
+    bindingState.current = { baseFixture, pieceEdits, customSeams };
+  }, [baseFixture, pieceEdits, customSeams]);
+
+  async function restoreConfirmedSeams(file: File) {
+    try {
+      const { document, editable } = await readShirtProjectArchive(file);
+      const { fixture: original } = isShirtDraftProject(document)
+        ? await readShirtDraftProject(document)
+        : await readShirtPatternSource(document, document.size);
+      const current = bindingState.current;
+      if (current.baseFixture !== baseFixture || current.pieceEdits !== pieceEdits || current.customSeams !== customSeams)
+        throw Error('The pattern changed. Select the project again.');
+      const archived = applyShirtPieceEdits(applyWorkspacePattern(original, editable.geometry), editable.edits);
+      const next = reuseSeams(archived, editable.seams, applyShirtPieceEdits(baseFixture, pieceEdits), customSeams);
+      updateCustomSeams(next, 0);
+      setSewingMenuOpen(false);
+      useSnackBarStore.getState().showMessage('Confirmed seams restored', 'success');
+    } catch (reason) {
+      reportOpenError(reason);
+    }
   }
 
   function updateCustomSeams(
@@ -9765,7 +9823,7 @@ function ShirtWorkbench({
         });
         next.push(...additions);
       }
-      savePieceEdit(edge.pieceId, { ...edits, edgeFinishes: next });
+      savePieceEdit(edge.pieceId, withEdgeFinishes(baseFixture, source, edits, next));
       setFinishError(false);
       setFinishMessage(value ? edgeFinishLabels[value.kind] + ' applied' : 'Edge finish removed');
       return true;
@@ -9927,6 +9985,7 @@ function ShirtWorkbench({
     change: Partial<
       Pick<
         ShirtCustomSeam,
+        | 'constructionRole'
         | 'plannedRatio'
         | 'equalLength'
         | 'direction'
@@ -9945,6 +10004,7 @@ function ShirtWorkbench({
           id: seam.id,
           name: seam.name,
           direction: seam.direction,
+          constructionRole: seam.constructionRole,
           plannedRatio: seam.plannedRatio,
           equalLength: seam.equalLength,
           zipper: seam.zipper,
@@ -13527,12 +13587,12 @@ function ShirtWorkbench({
     return true;
   }
 
-  async function openArchive(file: File) {
+  async function openArchive(file: File, acceptReplay = false) {
     if (blockedByGrading()) return;
     setImporting(true);
     try {
       const archive = await readShirtProjectArchive(file);
-      await openDocument(archive.document, archive);
+      await openDocument(archive.document, archive, false, file, acceptReplay);
     } catch (reason) {
       reportOpenError(reason);
     } finally {
@@ -13544,6 +13604,8 @@ function ShirtWorkbench({
     next: ActivePatternSource,
     archive?: Awaited<ReturnType<typeof readShirtProjectArchive>>,
     fromServer = false,
+    archiveFile?: File,
+    acceptReplay = false,
   ) {
     if (blockedByGrading()) return false;
     setImporting(true);
@@ -13572,7 +13634,15 @@ function ShirtWorkbench({
           : restoredPieceOrders(replacement, archive.editable.edits);
       if (archive) {
         const { project: snapshot } = archive;
-        const edited = applyShirtPieceEdits(replacement, edits);
+        let edited: ShirtFixture;
+        try {
+          edited = applyShirtPieceEdits(replacement, edits);
+        } catch (reason) {
+          const preview = archiveFile && previewOnly(archiveFile, snapshot);
+          if (!preview) throw reason;
+          setPreviewArchive(preview);
+          return false;
+        }
         const authored = applyShirtCustomSeams(edited, archive.editable.seams);
         const pieces = new Set(authored.pieces.map(({ pieceId }) => pieceId));
         if (
@@ -13581,31 +13651,22 @@ function ShirtWorkbench({
         )
           throw new Error('The archived pattern pieces could not be rebuilt.');
         applyShirtFasteners(authored, snapshot.fasteners ?? []);
+        if (archiveFile && !acceptReplay) {
+          const changes = archiveOutlineChanges(snapshot, authored);
+          if (changes.length) {
+            setPreviewArchive({ file: archiveFile, project: snapshot, changes, affected: [] });
+            return false;
+          }
+        }
         await restoreShirtArtwork(authored, archive.artwork);
-        const identity = shirtWorkspaceIdentity(imported);
-        const entries: [string, unknown][] = [
-          [workspacePatternKey(imported), savedGeometry],
-          [shirtPieceStorageKey(replacement), edits],
-          [shirtSeamStorageKey(replacement), archive.editable.seams],
-          [patternMarksKey(replacement), snapshot.patternMarks ?? []],
-          [patternMarksKey(replacement) + ':seam-turns', snapshot.seamTurns ?? false],
-          [skippedSeamIdsKey(imported), snapshot.skippedSeamIds ?? []],
-          [fastenersKey(replacement), snapshot.fasteners ?? []],
-          [storageKey(replacement), snapshot.placements],
-          [tableLayoutStorageKey(replacement), snapshot.tablePlacements ?? []],
-          [draftSheetsKey(identity), snapshot.draftSheets ?? []],
-          [shirtDartsKey(identity), snapshot.darts ?? []],
-          [elasticKey(identity), snapshot.elastic ?? []],
-          [surfaceMeasurementsKey(replacement), snapshot.surfaceMeasurements ?? []],
-          [shirtReferenceKey(replacement), snapshot.shirtReference],
+        installArchiveEntries([
+          ...activeSizeEntries(replacement, snapshot, edits),
           [colorwaysStorageKey(replacement), snapshot.colorways],
-          [shirtPomsKey(replacement), snapshot.pointsOfMeasure ?? []],
-          [shirtMeasurementSpecKey(replacement), snapshot.measurementSpec ?? emptyMeasurementSpec],
-          [shirtCalloutsKey(replacement), snapshot.callouts],
-        ];
-        if (archive.editable.gradingOrigin && 'originKey' in loaded && typeof loaded.originKey === 'string')
-          entries.push([loaded.originKey, archive.editable.gradingOrigin.geometry]);
-        installArchiveEntries([...entries, ...archive.rangeEntries]);
+          ...(archive.editable.gradingOrigin && 'originKey' in loaded && typeof loaded.originKey === 'string'
+            ? [[loaded.originKey, archive.editable.gradingOrigin.geometry] satisfies [string, unknown]]
+            : []),
+          ...archive.rangeEntries,
+        ]);
       }
       const edited = applyShirtPieceEdits(replacement, edits);
       const construction = readShirtConstructionEdits(edited);
@@ -13737,9 +13798,12 @@ function ShirtWorkbench({
       designHistory.clear();
       setError(Boolean(seamMessage));
       setMessage(seamMessage);
+      const warning = openingWarning(edited);
+      if (warning) useSnackBarStore.getState().showMessage(warning, 'error');
       return true;
     } catch (reason) {
-      reportOpenError(reason);
+      if (reason instanceof FlatDrawingIssue) setFlatIssue(reason);
+      else reportOpenError(reason);
       return false;
     } finally {
       setImporting(false);
@@ -17340,6 +17404,19 @@ function ShirtWorkbench({
               <Text component='p' size='micro' className='text-labelColor'>
                 Assembly
               </Text>
+              <input ref={seamArchive} type='file' accept='.zip' className='sr-only'
+                aria-label='Confirmed seam project' onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void restoreConfirmedSeams(file);
+                }} />
+              {sewingMenuCommand(
+                'Reuse confirmed seams',
+                <SewIcon mode='whole' />,
+                'Import confirmed seam roles from a matching project ZIP.',
+                () => seamArchive.current?.click(),
+                running || importing || !fixture.pieces.length,
+              )}
               {sewingMenuCommand(
                 'Join layers',
                 <SewIcon mode='whole' />,
@@ -18470,7 +18547,7 @@ function ShirtWorkbench({
     >
       {fileIssue && (
         <div className='flex shrink-0 items-center justify-between gap-2 border-b px-3' role='alert'>
-          <Text component='span' variant='errorLabel' className='min-w-0 break-words'>
+          <Text component='span' variant='errorLabel' className='max-h-24 min-w-0 overflow-y-auto break-words'>
             {fileIssue}
           </Text>
           <Button type='button' variant='underline' size='xs' onClick={() => setFileIssue('')}>
@@ -18578,6 +18655,42 @@ function ShirtWorkbench({
           if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, gradingBase: undefined, size: undefined });
         }}
       />
+      {flatIssue && (
+        <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
+          open title='Read-only DXF' hideCancel confirmLabel='Back to pattern'
+          onOpenChange={(open) => { if (!open) setFlatIssue(undefined); }}
+          onConfirm={() => setFlatIssue(undefined)}
+        >
+          <FlatPreview issue={flatIssue} />
+        </ConfirmationModal>
+      )}
+      {previewArchive && (
+        <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
+          open
+          title={previewArchive.changes ? 'Check outlines' : 'Read-only project'}
+          confirmLabel={previewArchive.changes ? 'Open editable version' : 'Download original ZIP'}
+          onCancel={() => setPreviewArchive(undefined)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewArchive(undefined);
+          }}
+          onConfirm={() => {
+            if (previewArchive.changes) void openArchive(previewArchive.file, true);
+            else downloadFile(previewArchive.file, previewArchive.file.name);
+          }}
+        >
+          <ArchiveOutlines preview={previewArchive} />
+          {previewArchive.changes && (
+            <Button
+              variant='secondary'
+              onClick={() => downloadFile(previewArchive.file, previewArchive.file.name)}
+            >
+              Download original ZIP
+            </Button>
+          )}
+        </ConfirmationModal>
+      )}
       {newProjectFields && (
         <ConfirmationModal
           contentData={{ 'data-cad-dialog': '' }}
@@ -20107,6 +20220,23 @@ function ShirtWorkbench({
                     canvasLabel={focusedFeatures?.pieceLabel ?? focusedEdit.name}
                     grain={focusedFeatures?.grain?.angleDeg}
                     quantity={focusedCutQuantity}
+                    review={review && (
+                      <div className='grid gap-1 text-small'>
+                        <span>{review.description}</span>
+                        <NativeReview base={baseFixture} id={focusedPiece.pieceId} edit={focusedEdit}
+                          change={changeFocusedPiece} disabled={toolUnavailable} />
+                        {review.reason ? <span>{review.reason}</span> : (
+                          <Button type='button' size='xs' variant='secondary'
+                            disabled={toolUnavailable}
+                            aria-pressed={review.stamp === focusedEdit.importStamp}
+                            onClick={() => changeFocusedPiece({
+                              importStamp: review.stamp === focusedEdit.importStamp ? undefined : review.stamp,
+                            })}>
+                            {review.stamp === focusedEdit.importStamp ? 'Confirmed · undo' : 'Confirm scale and cutting'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     slot={fixture.patternSlots?.get(focusedPiece.pieceId)}
                     weightGsm={fixture.fabricByPiece?.get(focusedPiece.pieceId)?.weightGsm}
                     unresolvedSeams={unresolvedSheetSeams(
@@ -20482,7 +20612,7 @@ function ShirtWorkbench({
                       finishes={focusedEdit.edgeFinishes ?? []}
                       disabled={running || importing}
                       onChange={(edgeFinishes) =>
-                        savePieceEdit(focusedPiece.pieceId, { ...focusedEdit, edgeFinishes })
+                        savePieceEdit(focusedPiece.pieceId, withEdgeFinishes(baseFixture, baseFixture.pieces.find(p => p.pieceId === focusedPiece.pieceId) ?? focusedPiece, focusedEdit, edgeFinishes))
                       }
                     />
                   )}
@@ -22134,6 +22264,12 @@ function ShirtWorkbench({
                           ) : undefined
                         }
                         dismiss={clearSeamFocus}
+                        pieceName={(id) => fixture.pieceDisplayNames.get(id) ?? id}
+                        changeRole={
+                          toolUnavailable
+                            ? undefined
+                            : (constructionRole) => writeSeamReview({ constructionRole })
+                        }
                         changeRatio={(plannedRatio) =>
                           writeSeamReview({
                             plannedRatio,
@@ -25201,6 +25337,17 @@ async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<L
 }
 
 function projectOpenMessage(reason: unknown) {
+  if (reason instanceof ZodError) {
+    const first = reason.issues[0];
+    const field = first?.path.join('.') || 'project';
+    return (
+      'Cannot open ' +
+      field +
+      ' · ' +
+      (first?.message ?? 'unknown format') +
+      '. Keep the original ZIP and check the project version.'
+    );
+  }
   if (reason instanceof Error && !(reason instanceof TypeError) && reason.message.trim()) {
     if (/^invalid zip data$/i.test(reason.message)) {
       return 'Could not open the ZIP archive. Check the file and try again.';

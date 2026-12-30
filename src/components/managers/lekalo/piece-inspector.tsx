@@ -39,8 +39,7 @@ export function InspectorIcon({ kind }: { kind: Icon }) {
 
 export const pieceActionGrid =
   'grid min-h-8 w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_1rem] items-center gap-x-2 px-1!';
-export const pieceActionRow =
-  pieceActionGrid + ' text-left text-control! hover:bg-pageBg';
+export const pieceActionRow = pieceActionGrid + ' text-left text-control! hover:bg-pageBg';
 
 function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key === 'Enter') event.currentTarget.blur();
@@ -77,6 +76,7 @@ export function ShirtPieceInspector({
   onCanvasLabel,
   onGrain,
   onQuantity,
+  review,
   onSlot,
   onToggleVisibility,
   onToggleLock,
@@ -114,6 +114,7 @@ export function ShirtPieceInspector({
   onCanvasLabel: (label: string) => void;
   onGrain: (angle: number) => void;
   onQuantity: (quantity: number) => void;
+  review?: ReactNode;
   onSlot: (slot: PatternSlotKey) => void;
   onToggleVisibility: () => void;
   onToggleLock: () => void;
@@ -235,6 +236,7 @@ export function ShirtPieceInspector({
           <Text component='h4' size='micro' className='font-bold'>
             Cutting &amp; materials
           </Text>
+          {review}
           <div className='flex items-center justify-between gap-2 text-control'>
             <label htmlFor='shirt-inspector-quantity'>Cut quantity</label>
             <div className='flex items-center gap-1'>

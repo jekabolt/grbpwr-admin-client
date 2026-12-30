@@ -1,3 +1,5 @@
+import { classifyMarks, type MarkDecision } from './native-marks';
+import { finishesOnStations, freeHemEdges, projectHemmedAllowance } from './hem-allowance';
 import { stationDisplacement, validOffsets, type Offset } from './contour-geometry';
 import { anchorNotch, stitchStations } from './contour-stitch';
 import { recoverContour } from './contour-storage';
@@ -45,6 +47,10 @@ export type ShirtPieceEdit = Readonly<{
   allowanceProfile?: AllowanceProfile;
   cutQuantity?: number;
   grainAngleDeg?: number;
+  importStamp?: string;
+  nativeMarks?: readonly MarkDecision[];
+  zeroAllowance?: true;
+  fabricId?: string;
   patternSlot?: PatternSlotKey;
   layerOrder?: number;
   hiddenIn3d?: boolean;
@@ -219,6 +225,12 @@ export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
   if (!value || typeof value !== 'object') return false;
   const edit = value as ShirtPieceEdit;
   return (
+    (edit.zeroAllowance === undefined || edit.zeroAllowance===true) &&
+    (edit.nativeMarks===undefined || (Array.isArray(edit.nativeMarks) &&
+     edit.nativeMarks.every(v=>v && typeof v.key==='string' && /^[a-f0-9]{64}$/.test(v.key) && (v.action==='edge'||v.action==='internal')) &&
+     new Set(edit.nativeMarks.map(v=>v.key)).size===edit.nativeMarks.length)) &&
+    (edit.importStamp === undefined ||
+      (typeof edit.importStamp === 'string' && /^[a-f0-9]{64}$/.test(edit.importStamp))) &&
     typeof edit.name === 'string' &&
     edit.name.trim().length > 0 &&
     edit.name.length <= 80 &&
@@ -227,6 +239,8 @@ export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
         edit.canvasLabel.trim().length > 0 &&
         edit.canvasLabel.length <= 80)) &&
     [edit.widthMm, edit.heightMm].every((n) => Number.isFinite(n) && n >= 1 && n <= 2000) &&
+    (edit.fabricId === undefined ||
+      (typeof edit.fabricId === 'string' && edit.fabricId.length > 0)) &&
     (edit.patternSlot === undefined || isPatternSlotKey(edit.patternSlot)) &&
     (edit.layerOrder === undefined || Number.isSafeInteger(edit.layerOrder)) &&
     (edit.hiddenIn3d === undefined || typeof edit.hiddenIn3d === 'boolean') &&
@@ -609,6 +623,7 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
   const pieceFeatures = new Map(fixture.pieceFeatures);
   const pieceDisplayNames = new Map(fixture.pieceDisplayNames);
   const patternSlots = new Map(fixture.patternSlots);
+  const confirmedZero = new Set(fixture.confirmedZero);
   const authoredAllowances = new Map(fixture.authoredAllowances);
   const allowanceProfiles = new Map(fixture.allowanceProfiles);
   const authoredFinishes = new Map(fixture.authoredFinishes);
@@ -616,6 +631,18 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
   const authoredHemShells = new Map(fixture.authoredHemShells);
   const authoredEdgeStitches = new Map(fixture.authoredEdgeStitches);
   const authoredInterfacings = new Map(fixture.authoredInterfacings);
+  const keepFinish = (
+    pieceId: string,
+    finishes: readonly ShirtEdgeFinish[],
+    { hems, hemShell, strokes }: ReturnType<typeof projectEdgeFinishes>,
+    shell?: readonly ShirtPoint[],
+  ) => {
+    authoredFinishes.set(pieceId, finishes);
+    if (hems.length) authoredHems.set(pieceId, hems);
+    const outline = hemShell ?? (hems.length ? shell : undefined);
+    if (outline) authoredHemShells.set(pieceId, outline);
+    if (strokes.length) authoredEdgeStitches.set(pieceId, strokes);
+  };
   const pieces = fixture.pieces.map((piece) => {
     const map = maps.get(piece.pieceId);
     if (!map) return piece;
@@ -627,8 +654,14 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     const xs = vertices.map(({ pointMm }) => pointMm.x);
     const ys = vertices.map(({ pointMm }) => pointMm.y);
     const key = patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey);
-    const features = pieceFeatures.get(key);
+    const raw = pieceFeatures.get(key);
     const edit = edits[piece.pieceId]!;
+    const sourceSeam=fixture.tableProjection.pieces.find(p=>p.pieceId===piece.pieceId)?.contours.find(c=>c.role==='sewing-boundary');
+    if (edit.zeroAllowance && !edit.allowanceMm && !edit.allowanceProfile && !edit.edgeFinishes?.length &&
+        ((!sourceSeam && !raw?.seamAllowance) || fixture.stitchOnly?.has(piece.pieceId)))
+      confirmedZero.add(piece.pieceId);
+    const features=raw && edit.nativeMarks?.length ? classifyMarks(raw,edit.nativeMarks,
+       piece.contours[0].vertices.map(v=>v.pointMm),sourceSeam?.vertices.map(v=>v.pointMm)??null) :raw;
     pieceDisplayNames.set(piece.pieceId, edit.name);
     if (edit.patternSlot) patternSlots.set(piece.pieceId, edit.patternSlot);
     if (features) {
@@ -649,10 +682,6 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
             );
       const mapped = { ...transformed, grain, quantity: edit.cutQuantity ?? features.quantity };
       if (edit.allowanceProfile) {
-        if (edit.edgeFinishes?.length)
-          throw new Error(
-            'Restore the original allowance before adding an edge finish to this piece.',
-          );
         const tablePiece = fixture.tableProjection.pieces.find(
           ({ pieceId }) => pieceId === piece.pieceId,
         );
@@ -662,11 +691,16 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
           mapped.seamAllowance?.sewing,
           map.sewing ?? map,
         );
-        const { cut, sewing } = projectAllowance(
-          stations,
-          edit.allowanceProfile,
-          mapped.fold ?? undefined,
-        );
+        const finished = edit.edgeFinishes?.length
+          ? projectHemmedAllowance(
+              stations,
+              edit.allowanceProfile,
+              finishesOnStations(vertices, stations, edit.edgeFinishes),
+              mapped.fold ?? undefined,
+            )
+          : undefined;
+        const { cut, sewing } =
+          finished ?? projectAllowance(stations, edit.allowanceProfile, mapped.fold ?? undefined);
         const oldCut = mapped.seamAllowance?.cut ?? vertices.map(({ pointMm }) => pointMm);
         if (
           tablePiece?.contours.some(
@@ -682,11 +716,27 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         pieceFeatures.set(key, {
           ...mapped,
           notches: mapped.notches.map((notch) => moveAllowanceNotch(notch, oldCut, sewing, cut)),
+          internal: finished ? [...mapped.internal, ...finishFeatures(finished)] : mapped.internal,
           seamAllowance: { cut, sewing, cutPathId: 1, sewingPathId: 14 },
         });
         allowanceProfiles.set(piece.pieceId, edit.allowanceProfile);
+        // The fitted cloth ends on the stitch line wherever a turned hem carries on from it.
+        if (finished)
+          keepFinish(
+            piece.pieceId,
+            edit.edgeFinishes!,
+            finished,
+            sewing.length === vertices.length &&
+              sewing.every(
+                (point, i) =>
+                  Math.hypot(point.x - vertices[i]!.pointMm.x, point.y - vertices[i]!.pointMm.y) <
+                  1e-6,
+              )
+              ? undefined
+              : sewing,
+          );
       } else if (edit.edgeFinishes?.length) {
-        const { cut, sewing, folds, hems, strokes, hemShell } = projectEdgeFinishes(
+        const finished = projectEdgeFinishes(
           vertices,
           edit.allowanceMm ?? 0,
           edit.edgeFinishes,
@@ -694,30 +744,15 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         );
         pieceFeatures.set(key, {
           ...mapped,
-          internal: [
-            ...mapped.internal,
-            ...folds,
-            ...strokes.map(({ kind, points }) => ({
-              kind: 'internal' as const,
-              label: EDGE_FINISH_STITCH_PREFIX + edgeFinishLabels[kind],
-              pts: points,
-              closed: false,
-              origin: 'operator' as const,
-              ranges: [],
-              confidence: 1,
-            })),
-          ],
+          internal: [...mapped.internal, ...finishFeatures(finished)],
           seamAllowance: {
-            cut,
-            sewing: mapped.seamAllowance?.sewing ?? sewing,
+            cut: finished.cut,
+            sewing: mapped.seamAllowance?.sewing ?? finished.sewing,
             cutPathId: 1,
             sewingPathId: 14,
           },
         });
-        authoredFinishes.set(piece.pieceId, edit.edgeFinishes);
-        if (hems.length) authoredHems.set(piece.pieceId, hems);
-        if (hemShell) authoredHemShells.set(piece.pieceId, hemShell);
-        if (strokes.length) authoredEdgeStitches.set(piece.pieceId, strokes);
+        keepFinish(piece.pieceId, edit.edgeFinishes, finished);
       } else if (edit.allowanceMm) {
         const importedSewing = fixture.tableProjection.pieces
           .find(({ pieceId }) => pieceId === piece.pieceId)
@@ -834,6 +869,7 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     patternSlots,
     ...layerSettings(pieces, patternSlots, fixture.sheetLayers, edits),
     authoredAllowances,
+    confirmedZero,
     allowanceProfiles,
     authoredFinishes,
     authoredHems,
@@ -868,5 +904,49 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
       sideATail: seam.sideATail?.map(mapSide),
       sideBTail: seam.sideBTail?.map(mapSide),
     })),
+  };
+}
+
+const finishFeatures = ({
+  folds,
+  strokes,
+}: ReturnType<typeof projectEdgeFinishes>): CadTablePieceFeatures['internal'] => [
+  ...folds,
+  ...strokes.map(({ kind, points }) => ({
+    kind: 'internal' as const,
+    label: EDGE_FINISH_STITCH_PREFIX + edgeFinishLabels[kind],
+    pts: points,
+    closed: false,
+    origin: 'operator' as const,
+    ranges: [],
+    confidence: 1,
+  })),
+];
+
+export function withEdgeFinishes(
+  fixture: ShirtFixture,
+  piece: Piece,
+  edit: ShirtPieceEdit,
+  edgeFinishes: readonly ShirtEdgeFinish[],
+): ShirtPieceEdit {
+  const next = { ...edit, edgeFinishes: edgeFinishes.length ? edgeFinishes : undefined };
+  if (!edit.allowanceProfile) return next;
+  const key = patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey);
+  const vertices = piece.contours[0].vertices;
+  const stations = allowanceStations(
+    fixture.tableProjection.pieces.find(({ pieceId }) => pieceId === piece.pieceId),
+    vertices,
+    fixture.pieceFeatures.get(key)?.seamAllowance?.sewing,
+  );
+  const added = edgeFinishes.filter(
+    ({ from }) => !edit.edgeFinishes?.some((finish) => finish.from === from),
+  );
+  return {
+    ...next,
+    allowanceProfile: freeHemEdges(
+      stations,
+      edit.allowanceProfile,
+      finishesOnStations(vertices, stations, added),
+    ),
   };
 }

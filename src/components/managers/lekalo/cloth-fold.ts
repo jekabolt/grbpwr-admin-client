@@ -1,3 +1,5 @@
+import { turnUpFolds } from './edge-finishing';
+import { shirtStitchingContour } from './sewing';
 import { z } from 'zod';
 import { distanceToPolyline, pointInRing, signedArea } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -155,22 +157,48 @@ export function sampleFoldLine(path: readonly ShirtPoint[], distanceMm = 18) {
     .concat(path.at(-1)!);
 }
 
-export function savedClothFolds(
-  fixture: ShirtFixture,
-  marks: readonly PatternMark[] = fixture.authoredPatternMarks ?? [],
-) {
-  const collar = collarFallGeometry(fixture);
-  return marks.flatMap((mark): ClothFoldLine[] => {
-    const fold = clothFoldSchema.safeParse(mark.clothFold);
-    if (!fold.success) return [];
-    // the collar fall is the pattern's roll stitch (moved by the tool's offset), read anew from the pattern
-    const onStitch =
-      collar && isCollarFall(mark) && mark.pieceId === collar.pieceId && mark.offsetMm !== undefined
-        ? collarFallPath(collar, collarFallMarkOffset(collar, mark)!)
-        : undefined;
-    const path = onStitch && onStitch.length > 1 ? onStitch : markPath(fixture, mark);
-    return [{ id: mark.id, pieceId: mark.pieceId, path, fold: fold.data }];
+/** The turn-ups of the garment as folds: the hem turned right over to the outside. */
+export function turnUpClothFolds(fixture: ShirtFixture): ClothFoldLine[] {
+  return [...(fixture.authoredHems ?? [])].flatMap(([pieceId, hems]) => {
+    const piece =
+      hems.some(({ turnUpMm }) => turnUpMm) &&
+      fixture.pieces.find((item) => item.pieceId === pieceId);
+    if (!piece) return [];
+    const ring =
+      shirtStitchingContour(fixture, pieceId) ??
+      piece.contours[0].vertices.map(({ pointMm }) => pointMm);
+    return turnUpFolds(hems, ring).map(
+      ({ path, side }, i): ClothFoldLine => ({
+        id: 'turn-up:' + pieceId + ':' + i,
+        pieceId,
+        path,
+        fold: { side, toward: 'outside', angle: 180 },
+      }),
+    );
   });
+}
+
+/** Every fold set by hand, and the turn-ups; given marks, the folds of those alone. */
+export function savedClothFolds(fixture: ShirtFixture, given?: readonly PatternMark[]) {
+  const collar = collarFallGeometry(fixture);
+  const marks = given ?? fixture.authoredPatternMarks ?? [];
+  return [
+    ...marks.flatMap((mark): ClothFoldLine[] => {
+      const fold = clothFoldSchema.safeParse(mark.clothFold);
+      if (!fold.success) return [];
+      // the collar fall is the pattern's roll stitch (moved by the tool's offset), read anew from the pattern
+      const onStitch =
+        collar &&
+        isCollarFall(mark) &&
+        mark.pieceId === collar.pieceId &&
+        mark.offsetMm !== undefined
+          ? collarFallPath(collar, collarFallMarkOffset(collar, mark)!)
+          : undefined;
+      const path = onStitch && onStitch.length > 1 ? onStitch : markPath(fixture, mark);
+      return [{ id: mark.id, pieceId: mark.pieceId, path, fold: fold.data }];
+    }),
+    ...(given ? [] : turnUpClothFolds(fixture)),
+  ];
 }
 
 /** A pleat's turn: the folded cloth lies flat but for a hair, so its layers do not start in each other. */

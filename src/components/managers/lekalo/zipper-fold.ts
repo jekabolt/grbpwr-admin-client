@@ -77,7 +77,15 @@ export function zipperFoldConstruction(
   if (!strips.length) return { outline, folds: [] };
   const result = Clipper.Union([clipperEdgePath(outline), ...strips], [], FillRule.NonZero);
   if (result.length !== 1 || result[0]!.length < 3) return { outline, folds: [] };
-  const cut = result[0]!.map(({ x, y }) => ({
+  // A union can return a shared strip endpoint twice. Remove zero-length
+  // edges only on the generated integer path, never on the source stations.
+  const path = result[0]!;
+  const unique = path.filter(({ x, y }, i) => {
+    const next = path[(i + 1) % path.length]!;
+    return x !== next.x || y !== next.y;
+  });
+  if (unique.length < 3) throw Error('The zipper fold has no usable cut outline.');
+  const cut = unique.map(({ x, y }) => ({
     x: Number(x) / OFFSET_SCALE,
     y: Number(y) / OFFSET_SCALE,
   }));
