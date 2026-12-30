@@ -460,6 +460,7 @@ export function ContourDesk({
   const [backup] = useState(() =>
     contourBackup(shirtWorkspaceIdentity(current) + ':' + current.projection.sizeToken),
   );
+  const [follow, setFollow] = useState<import('./contour-review').ConstructionRequest>();
   const [panel, setPanel] = useState<
     | 'fitting'
     | 'sizes'
@@ -472,6 +473,13 @@ export function ContourDesk({
     | 'forget'
     | undefined
   >(() => (backup.read() ? 'restore' : undefined));
+  useLayoutEffect(() => {
+    if (panel !== 'warnings') setFollow(undefined);
+  }, [panel]);
+  const [constructionStart, setConstructionStart] = useState<{
+    mode: 'spread' | 'dart' | 'pivot';
+    dart?: string;
+  }>();
   const [fitMode, setFitMode] = useState<FitMode | 'Construct' | 'Check'>('Shape');
   const board = panel === 'sizes' || panel === 'fitting';
   const [selection, setRange] = useState<RangeSelection>();
@@ -588,7 +596,8 @@ export function ContourDesk({
   const restoring = restoringPreview(panel);
   useContourSurface(canvas);
   if (!ids.includes(active)) ids.unshift(active);
-  const name = (id: string) => labels.find((p) => p.id === id)?.label ?? id;
+  const name = (id: string) =>
+    labels.find((p) => p.id === id)?.label ?? state.plan.candidate.pieceDisplayNames.get(id) ?? id;
   const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
   const stack = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -882,6 +891,7 @@ export function ContourDesk({
       const next = withInput();
       if (!next) return;
       if (!session || next !== state) save(next);
+      setConstructionStart(undefined);
       setFitMode(mode);
       setPanel('fitting');
     });
@@ -896,7 +906,7 @@ export function ContourDesk({
     });
   }
   const [cutWarnings, setCutWarnings] = useState<string[]>([]);
-  function applyDesk(confirm = false) {
+  function applyDesk(confirm = false, launch?: import('./contour-review').ConstructionRequest) {
     guard(() => {
       const next = withInput();
       if (!next) return;
@@ -921,6 +931,8 @@ export function ContourDesk({
         report.seams.some((s) => !seamWithinTolerance(s, tolerance)) ||
         report.notices.some((n) => n.status === 'Not measured' || n.status === 'Removed');
       if (risk && (!confirm || next !== state)) {
+        setFollow(launch);
+        setInternal(false);
         setPanel('warnings');
         return;
       }
@@ -932,6 +944,10 @@ export function ContourDesk({
         range?.rows.length ? gradeCommit(next.plan.geometry!, range.rows) : undefined,
       );
       close();
+      if (launch) {
+        exit();
+        root.construction?.(launch);
+      }
     });
   }
   const drawing = state.plan.internal;
@@ -962,6 +978,38 @@ export function ContourDesk({
           exit();
         }}
         desk={{
+          construction: root.construction
+            ? (request) => {
+                if (
+                  request.kind === 'transfer' ||
+                  request.kind === 'spread' ||
+                  request.kind === 'pivot'
+                ) {
+                  save(state, active, null, pins, false);
+                  setInternal(false);
+                  setConstructionStart(
+                    request.kind === 'transfer'
+                      ? { mode: 'dart', dart: request.dartId }
+                      : { mode: request.kind },
+                  );
+                  setFitMode('Construct');
+                  setPanel('fitting');
+                  return;
+                }
+                if (state.past.length) applyDesk(false, request);
+                else {
+                  close();
+                  exit();
+                  root.construction?.(request);
+                }
+              }
+            : undefined,
+          extract: (operation) => {
+            const next = stageDesk(state, [{ pieceId: active, operation }]);
+            save(next, active, null, pins, false);
+            setInternal(false);
+            setPanel('changes');
+          },
           changePiece: (id, focus, context) => {
             setStartTool(context);
             setShared(true);
@@ -1076,6 +1124,7 @@ export function ContourDesk({
       )}
       {panel === 'fitting' && fitMode === 'Construct' && (
         <StudioBoard
+          start={constructionStart}
           cancelFitting={cancelFitting}
           state={state}
           active={active}
@@ -1495,8 +1544,12 @@ export function ContourDesk({
               <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
               <div className='flex flex-wrap justify-end'>
                 <Command onClick={() => setPanel(undefined)}>Cancel</Command>
-                <Command onClick={() => applyDesk(true)}>
-                  {range?.rows.length ? 'Confirm sizes' : 'Apply anyway'}
+                <Command onClick={() => applyDesk(true, follow)}>
+                  {follow
+                    ? 'Apply & open tool'
+                    : range?.rows.length
+                      ? 'Confirm sizes'
+                      : 'Apply anyway'}
                 </Command>
                 <Command main onClick={() => setPanel('changes')}>
                   Review draft

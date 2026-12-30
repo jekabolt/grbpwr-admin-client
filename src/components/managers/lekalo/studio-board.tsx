@@ -23,6 +23,7 @@ const prompt: Record<Operation, [string, string]> = {
   dart: ['Tap the new dart opening', ''],
 };
 export function StudioBoard({
+  start,
   cancelFitting,
   state,
   active: id,
@@ -33,15 +34,17 @@ export function StudioBoard({
   close,
   keep,
   message,
-}: Omit<FitProps, 'initial'>) {
-  const [mode, choose] = useState<Operation>('spread');
+}: Omit<FitProps, 'initial'> & { start?: { mode: Operation; dart?: string } }) {
+  const [mode, choose] = useState<Operation>(start?.mode ?? 'spread');
   const [pins, setPins] = useState<{ keys: string[]; steps: FitStep[]; state: DeskState }>({
     keys: [],
     steps: [],
     state,
   });
   const [reverse, flip] = useState(false),
-    [amount, enter] = useState('30');
+    [amount, enter] = useState(
+      start?.mode === 'dart' ? '100' : start?.mode === 'pivot' ? '5' : '30',
+    );
   const [pad, keypad] = useState<number>(),
     [right, side] = useState(false);
   const [group, revert] = useState<{ prior: DeskState; changes: string[] }>();
@@ -50,7 +53,7 @@ export function StudioBoard({
     [error, warn] = useState('');
   const [fit, reset] = useState(0),
     [cameras] = useState(() => new Map());
-  const [dart, pickDart] = useState('');
+  const [dart, pickDart] = useState(start?.dart ?? '');
   const touch = useMediaQuery('(any-pointer: coarse)');
   const original = state.plan.candidate,
     base = pins.state.plan.candidate;

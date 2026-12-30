@@ -1,3 +1,4 @@
+import { extractOperation, type ExtractOperation } from './desk-extract';
 import { pathNodes } from './desk-path';
 import { shirtDartsSchema } from './darts';
 import { internalPatchSchema, type InternalPatch } from './internal-desk';
@@ -13,6 +14,7 @@ import type { ContourPlan, PairStep, Proposal } from './contour-review';
 import type { ShirtFixture } from './fixture';
 
 export type ContourOperation =
+  | ExtractOperation
   | {
       kind: 'dart';
       seed: string;
@@ -202,6 +204,7 @@ const allowance = z.object({
   profile: allowanceProfileSchema.optional(),
 });
 const operation = z.discriminatedUnion('kind', [
+  extractOperation,
   reshape,
   z.object({
     kind: z.literal('dart'),
