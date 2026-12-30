@@ -199,7 +199,7 @@ describe('Shirt M internal geometry', () => {
       linkedMirror: { sourceId: parent.id, axisId: axis.id },
     };
     const batch = validateInternal(f, [], [axis, parent, mirror]);
-    const rendered = (changes: PatternMark[]) => markPath(internalFrame(f, changes), mirror);
+    const rendered = (changes: readonly PatternMark[]) => markPath(internalFrame(f, changes), mirror);
     expect(rendered(batch)[0]!.x).toBeCloseTo(200);
     const changed = shift(f, axis, { kind: 'whole' }, { x: 10, y: 0 });
     expect(rendered(put(batch, changed))[0]!.x).toBeCloseTo(220);
