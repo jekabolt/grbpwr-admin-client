@@ -1,3 +1,5 @@
+import { gradeDrawings } from './desk-grade-lines';
+import { markPath } from './pattern-marks';
 import { checkChangedPieces } from './studio-check';
 import { rebuildTopology, gradedNotches } from './studio-grade';
 import { syncSymmetryEdits } from './symmetry';
@@ -35,6 +37,7 @@ type Shape = {
   overlay: Point[];
   allowance?: Point[];
   notches?: Point[][];
+  drawings?: Point[][];
   sewing: boolean;
 };
 export type GradeRow = {
@@ -198,8 +201,8 @@ export async function inspectGrade(
       throw Error(reason || 'No verified grade assembly. View only.');
     if (!review.changedIds.size) throw Error('Keep a contour change in the draft to transfer it.');
     if (row.shapes.length !== ids.length) throw Error('A changed piece has no matching grade.');
-    if (state.past.some((s) => 'internal' in s))
-      throw Error('Grade internal paths separately to preserve their bindings.');
+    if (state.past.some((s) => 'internal' in s && s.internal.darts !== undefined))
+      throw Error('Grade dart changes with their own construction.');
     if (!geometry) throw Error('Missing pattern geometry.');
     if (state.past.some((step) => 'operation' in step && step.operation.kind === 'dart'))
       throw Error('Dart transfer needs a graded dart reference.');
@@ -333,21 +336,36 @@ export async function inspectGrade(
       }
       edits = syncSymmetryEdits(base, structure?.symmetryLinks ?? [], doc.edits, edits);
       let next = doc.rebuild(base, edits);
+      let drawings = new Set<string>();
       if (review.marked.size) {
         if (
           grade.marksBefore === undefined ||
           (grade.marksBefore !== null && !same(JSON.parse(grade.marksBefore), doc.marks))
         )
           throw Error('Unresolved construction marks.');
-        const marks = gradedNotches(
-          source.authoredPatternMarks ?? [],
-          plan.candidate.authoredPatternMarks ?? [],
+        const notches = (f: ShirtFixture) =>
+          f.authoredPatternMarks?.filter((m) => m.mode === 'notch') ?? [];
+        const before = notches(source),
+          after = notches(plan.candidate);
+        const mapped = gradedNotches(
+          before,
+          after,
           next,
           readConstructionMarks(next, { original: doc.raw }),
         );
+        const { marks, changed } = gradeDrawings(
+          source,
+          plan.candidate,
+          target,
+          next,
+          mapped,
+          proportional,
+        );
+        drawings = changed;
+        if (changed.size) row.notes.push('Internal changes · ' + changed.size);
+        if (!same(before, after)) row.notes.push('Notches mapped to matching edges');
         columns.push({ index: 1, before: grade.marksBefore, after: JSON.stringify(marks) });
         next = doc.rebuild(base, edits, marks);
-        row.notes.push('Notches mapped to matching edges');
       }
       for (const s of row.shapes) {
         const ring = ringAt(next, s.id, s.sewing);
@@ -367,6 +385,9 @@ export async function inspectGrade(
           b = box(s.base);
         const translate = (v: Point) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy });
         if (s.sewing) s.allowance = points(ringAt(next, s.id, false)!).map(translate);
+        s.drawings = next.authoredPatternMarks
+          ?.filter((m) => m.pieceId === s.id && drawings.has(m.id))
+          .map((m) => markPath(next, m).map(translate));
         s.notches = shirtConstructionFeatures(next, s.id)?.notches.map((n) => n.seg.map(translate));
       }
       row.warnings.push(...checkChangedPieces(target, next, review.changedIds));
@@ -485,6 +506,7 @@ export async function inspectGrade(
       delete s.after;
       delete s.allowance;
       delete s.notches;
+      delete s.drawings;
     }
   }
   return row;

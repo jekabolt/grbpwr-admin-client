@@ -113,7 +113,7 @@ export function DeskHeader({
       <Command
         main
         disabled={!canApply}
-        label={lines ? 'Apply' : desk.applyLabel}
+        label={lines && desk.applyLabel === 'Apply all' ? 'Apply' : desk.applyLabel}
         onClick={apply ?? desk.apply}
       >
         <span className='normal-case'>

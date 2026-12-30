@@ -1,6 +1,8 @@
 import { bendPath, linePath } from './hand-geometry';
 import { insertContourStations } from './contour-insert';
 import { stitchPiece } from './contour-stitch';
+import { gradeDrawings } from './desk-grade-lines';
+import { markPath, type PatternMark } from './pattern-marks';
 import { gradedNotches } from './studio-grade';
 import { it, expect, vi, afterEach } from 'vitest';
 import { readFile } from 'node:fs/promises';
@@ -231,6 +233,54 @@ it.skipIf(!original)(
     const row = await inspectGrade('L', state, review, id, async () => data, []);
     expect(row.blocked).toBeUndefined();
     expect(row.shapes[0]!.sewing).toBe(true);
+    const line: PatternMark = {
+      id: 'chest-line',
+      pieceId: id,
+      mode: 'line',
+      points: [
+        { x: 0.4, y: 0.45 },
+        { x: 0.56, y: 0.45 },
+      ],
+      selectionGroup: 'pair',
+    };
+    const second = {
+      ...line,
+      id: 'paired-line',
+      points: line.points.map((p) => ({ ...p, y: p.y + 0.07 })),
+    };
+    const drawn = {
+      ...candidate,
+      authoredPatternMarks: [...(source.authoredPatternMarks ?? []), line, second],
+    };
+    const drawingState = {
+      ...state,
+      plan: { ...state.plan, candidate: drawn },
+      past: [...state.past, { pieceId: id, internal: { put: [line, second], remove: [] } }],
+    };
+    const graded = await inspectGrade(
+      'L',
+      drawingState,
+      reviewContour(source, drawn, id, new Set()),
+      id,
+      async () => ({ ...data, marksBefore: null }),
+      [],
+    );
+    expect(graded.blocked).toBeUndefined();
+    const gradedMarks: PatternMark[] = JSON.parse(
+      graded.change!.columns!.find((c) => c.index === 1)!.after!,
+    );
+    const stored = gradedMarks.find((m) => m.id === line.id)!;
+    expect(stored.selectionGroup).toBe('pair');
+    const paths = graded.shapes[0]!.drawings!;
+    expect(paths[1]![0]!.y - paths[0]![0]!.y).toBeCloseTo(
+      markPath(drawn, second)[0]!.y - markPath(drawn, line)[0]!.y,
+      5,
+    );
+    const width = (pts: readonly { x: number }[]) => pts.at(-1)!.x - pts[0]!.x;
+    expect(width(graded.shapes[0]!.drawings![0]!)).toBeCloseTo(width(markPath(drawn, line)), 5);
+    expect(() =>
+      gradeDrawings(source, drawn, document.fixture, document.fixture, gradedMarks, false),
+    ).toThrow(/independent/i);
     const saved = gradeCommit(root.geometry!, [row]).range![0]!;
     expect(JSON.parse(saved.after!)[id].moves[0].stitch.offsets.length).toBeGreaterThan(0);
     const inserted = insertContourStations(

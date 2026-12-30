@@ -226,8 +226,21 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await desk.locator('[data-session-bar]').waitFor({ timeout: 12000 });
   assert.deepEqual((await draft()).past, saved.past);
   await main(/^apply all$/i);
-  if (await desk.locator('[data-desk-panel="warnings"]').isVisible())
+  if (await desk.locator('[data-desk-panel="warnings"]').isVisible()) {
+    const panel = desk.locator('[data-desk-panel="warnings"]');
+    const apply = desk.getByRole('button', { name: /^apply anyway$/i });
+    await apply.scrollIntoViewIfNeeded();
+    const box = await panel.boundingBox(),
+      action = await apply.boundingBox();
+    assert.ok(
+      box.height >= action.height &&
+        action.y >= box.y - 1 &&
+        action.y + action.height <= box.y + box.height + 1,
+      'Confirmation must fit inside the review',
+    );
+    await snap('review');
     await table(/^apply anyway$/i);
+  }
   await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 9000 });
   assert.equal(await draft(), null);
   await main(/^undo$/i);

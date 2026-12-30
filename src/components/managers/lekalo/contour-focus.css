@@ -1241,7 +1241,8 @@
   top: auto;
   bottom: 0;
   width: 100%;
-  height: var(--reserve-end);
+  /* Confirmation must remain reachable even if a nested tool reserves zero space. */
+  height: min(100%, max(5rem, var(--reserve-end, 11rem)));
   border-width: 1px 0 0;
 }
 

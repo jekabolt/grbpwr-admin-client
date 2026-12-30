@@ -185,7 +185,24 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   else await page.mouse.click(p.x, p.y);
   await tools.locator('footer input').first().fill('8');
   await main(/^keep in draft$/i);
-  await ctl(/^draft changes$/i);
+  const joint = process.argv.includes('--grade-lines');
+  let lineId;
+  if (joint) {
+    await press(page.locator('[data-path-tool=select]'));
+    await press(page.locator('[data-internal-editor] [data-path-tool=pen]'));
+    const canvas = page.locator('[data-internal-canvas]');
+    const box = await canvas.locator('polygon').first().boundingBox();
+    for (const x of [0.35, 0.61]) {
+      const px = box.x + x * box.width,
+        py = box.y + 0.44 * box.height;
+      if (touch) await page.touchscreen.tap(px, py);
+      else await page.mouse.click(px, py);
+    }
+    await press(page.locator('[data-internal-editor]').getByRole('button', { name: /^finish$/i }));
+    lineId = await canvas.locator('[data-selected]').first().getAttribute('data-internal-id');
+    assert.ok(lineId);
+  }
+  await press(page.getByRole('button', { name: /^(draft changes|review draft)$/i }));
   await ctl(/^size range/i);
   for (const size of ['XS', 'S', 'L', 'XL']) {
     await ctl(new RegExp('^inspect ' + size + '$', 'i'));
@@ -194,6 +211,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     const report = await row.innerText();
     console.log('Grade', size, report.slice(0, 450));
     assert.doesNotMatch(report, /unavailable|no verified|anchors differ/i);
+    if (joint) assert.ok(await screen.locator('[data-grade-drawing]').count(), report);
     assert.ok(await screen.locator('[data-grade-shift]').count());
     assert.equal(await screen.getByRole('dialog').count(), 0);
     if (size === 'L') {
@@ -240,13 +258,24 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   await ctl(/^apply 3 sizes$/i);
   await ctl(/^confirm sizes$/i);
   await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
+  const drawn = () =>
+    page.evaluate(
+      (id) =>
+        Object.entries(localStorage).filter(
+          ([k, v]) => k.includes('shirt-pattern-marks:') && JSON.parse(v).some((m) => m.id === id),
+        ).length,
+      lineId,
+    );
+  if (joint) assert.equal(await drawn(), 3);
   const saved = await moved();
   assert.equal(saved.length, 3);
   assert.ok(saved.includes('S') && saved.includes('L'));
-  await main(/^undo$/i);
+  await ctl(/^undo$/i);
   assert.deepEqual(await moved(), []);
-  assert.equal(await outline(), before);
-  await main(/^redo$/i);
+  if (joint) assert.equal(await drawn(), 0);
+  if (!joint) assert.equal(await outline(), before);
+  await ctl(/^redo$/i);
+  if (joint) assert.equal(await drawn(), 3);
   assert.deepEqual(await moved(), saved);
   console.log('RUL atomic transfer', width);
   await page.close();
