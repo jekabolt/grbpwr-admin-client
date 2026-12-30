@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { GradeInk } from './desk-sizes';
 import { useContext } from 'react';
 import { RulerContext, watchName } from './desk-ruler';
@@ -49,7 +50,7 @@ export function Constraints({
       <Command
         label={title}
         onClick={() =>
-          update([...rules, { id: crypto.randomUUID(), pieceId: id, spec, values, label }])
+          update([...rules, { id: uuidv4(), pieceId: id, spec, values, label }])
         }
       >
         Keep {label}

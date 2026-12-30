@@ -1,3 +1,7 @@
+import { CheckBoard } from './studio-check-view';
+import { StudioBoard } from './studio-board';
+import { useLayoutTable, LayoutBar, TableInk } from './desk-layout';
+import { FitBoard, type FitMode } from './desk-fit-view';
 import { DeskState, Surface } from './desk-surface';
 import type { DeskTool } from './desk-tools';
 import type { ShirtPoint as DeskPoint } from './fixture';
@@ -30,7 +34,7 @@ import { CadTablePieceFeatureMarks } from './vendor/components/managers/tech-car
 import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
 import { shownPrecisionCut } from './precision-pattern-preview';
 import { DraftImpact } from './contour-impact';
-import { seamLabel, namedSeam, seamHeadline } from './contour-pair';
+import { seamBrief, seamLabel, namedSeam, seamHeadline } from './contour-pair';
 import { seamWithinTolerance } from './contour-seams';
 import { Command, useContourSurface } from './contour-controls';
 import {
@@ -59,6 +63,7 @@ export type Entry = {
   steps: DeskCommand[];
 };
 export type DeskBinding = {
+  shared?: boolean;
   seamId?: string;
   aligned?: boolean;
   peerPreview?: (next?: ShirtFixture) => void;
@@ -69,7 +74,9 @@ export type DeskBinding = {
   interrupt: { current: (() => void) | undefined };
 };
 type Camera = { x: number; y: number; zoom: number };
-type PaneProps = {
+export type PaneProps = {
+  field?: { frame: XY[]; render: (unit: number) => ReactNode };
+  pick?: (point: XY, unit: number) => void;
   lines?: boolean;
   id: string;
   source: ShirtFixture;
@@ -89,8 +96,88 @@ type PaneProps = {
 type XY = { x: number; y: number };
 const middle = (a: XY, b: XY) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const span = (a: XY, b: XY) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+export function PieceInk({
+  id,
+  source,
+  fixture,
+  active,
+  unit,
+  inspect,
+  change,
+}: Pick<PaneProps, 'id' | 'source' | 'fixture' | 'active' | 'inspect' | 'change'> & {
+  unit: number;
+}) {
+  const piece = fixture.pieces.find((p) => p.pieceId === id)!;
+  const cut = shownPrecisionCut(fixture, piece);
+  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id)!);
+  const sewing = shirtStitchingContour(fixture, id);
+  const features = shirtConstructionFeatures(fixture, id);
+  const rings = [
+    cut,
+    ...(fixture.tableProjection.pieces
+      .find((p) => p.pieceId === id)
+      ?.contours.filter((c) => c.role === 'hole')
+      .map((c) => c.vertices.map((v) => v.pointMm)) ?? []),
+  ];
+  return (
+    <g pointerEvents='none' fill='none'>
+      <path
+        d={rings.map((r) => 'M' + coords(r) + 'Z').join(' ')}
+        fillRule='evenodd'
+        fill='var(--color-pageBg)'
+        stroke='var(--color-textColor)'
+        vectorEffect='non-scaling-stroke'
+      />
+      <polygon
+        points={coords(before)}
+        stroke='var(--color-labelColor)'
+        strokeDasharray='4 4'
+        vectorEffect='non-scaling-stroke'
+      />
+      {features && (
+        <CadTablePieceFeatureMarks
+          features={features}
+          materialRings={rings}
+          unit={unit}
+          hiddenLayers={
+            new Set([
+              'pieceLabel',
+              'materialLabel',
+              'textMarks',
+              ...(active && !inspect ? (['notches'] as const) : []),
+            ])
+          }
+          notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
+        />
+      )}
+      {sewing && (
+        <polygon
+          points={coords(sewing)}
+          stroke='var(--color-labelColor)'
+          strokeDasharray='3 3'
+          vectorEffect='non-scaling-stroke'
+        />
+      )}
+      {(change?.row?.sides ?? change?.sides ?? [])
+        .flat()
+        .filter((p) => p.pieceId === id)
+        .map((part, i) => (
+          <polyline
+            key={i}
+            points={coords(part.samples)}
+            stroke='var(--color-highlightColor)'
+            strokeOpacity={0.6}
+            strokeWidth={4}
+            vectorEffect='non-scaling-stroke'
+          />
+        ))}
+    </g>
+  );
+}
 function Pane({
+  field,
   lines,
+  pick,
   id,
   source,
   fixture,
@@ -114,30 +201,23 @@ function Pane({
   const piece = fixture.pieces.find((p) => p.pieceId === id)!;
   const cut = shownPrecisionCut(fixture, piece);
   const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id)!);
-  const sewing = shirtStitchingContour(fixture, id);
-  const features = shirtConstructionFeatures(fixture, id);
-  const rings = [
-    cut,
-    ...(fixture.tableProjection.pieces
-      .find((p) => p.pieceId === id)
-      ?.contours.filter((c) => c.role === 'hole')
-      .map((c) => c.vertices.map((v) => v.pointMm)) ?? []),
-  ];
   const [size, setSize] = useState({ w: 1, h: 1 });
-  const [normal, setNormal] = useState<Camera | undefined>(() => cameras.get(id));
+  const viewId = field ? '@table' : id;
+  const [normal, setNormal] = useState<Camera | undefined>(() => cameras.get(viewId));
   const [detail, setDetail] = useState<Camera>();
   const camera = aligned || inspection ? detail : normal;
   const setCamera = aligned || inspection ? setDetail : setNormal;
   useLayoutEffect(() => setDetail(undefined), [!!aligned, aligned?.progress, inspection]);
   const lastFit = useRef(fit);
   useLayoutEffect(() => {
-    if (normal) cameras.set(id, normal);
-    else cameras.delete(id);
-  }, [normal, cameras, id]);
+    if (normal) cameras.set(viewId, normal);
+    else cameras.delete(viewId);
+  }, [normal, cameras, viewId]);
   const touches = useRef(new Map<number, XY>());
   const moving = useRef(false);
   const tap = useRef<XY | undefined>(undefined);
   const reset = () => {
+    tap.current = undefined;
     contact.current = undefined;
     touches.current.clear();
     moving.current = false;
@@ -168,7 +248,10 @@ function Pane({
     lastFit.current = fit;
   }, [fit, setCamera]);
   const { w, h } = size;
-  const box = bboxOf(inspection ? [...inspection] : [...cut, ...before, ...(inspect ?? [])]);
+  const box = bboxOf(
+    field?.frame.map((p) => ({ x: p.x, y: -p.y })) ??
+      (inspection ? [...inspection] : [...cut, ...before, ...(inspect ?? [])]),
+  );
   const base = aligned
     ? 150 / Math.min(w, h)
     : Math.max(
@@ -242,6 +325,19 @@ function Pane({
   }
   function end(e: PointerEvent) {
     const t = touches.current;
+    if (
+      pick &&
+      tap.current &&
+      t.size === 1 &&
+      e.type === 'pointerup' &&
+      span(tap.current, point(e)) < 6
+    ) {
+      const matrix = view.current?.getScreenCTM();
+      if (matrix) {
+        const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+        pick({ x: p.x, y: -p.y }, unit);
+      }
+    }
     if (contact.current?.pointerId === e.pointerId) contact.current = undefined;
     t.delete(e.pointerId);
     if (!t.size) moving.current = false;
@@ -263,58 +359,7 @@ function Pane({
         if (!active && tap.current) activate();
       }}
     >
-      <g pointerEvents='none' fill='none' visibility={lines ? 'hidden' : undefined}>
-        <path
-          d={rings.map((r) => 'M' + coords(r) + 'Z').join(' ')}
-          fillRule='evenodd'
-          fill='var(--color-pageBg)'
-          stroke='var(--color-textColor)'
-          vectorEffect='non-scaling-stroke'
-        />
-        <polygon
-          points={coords(before)}
-          stroke='var(--color-labelColor)'
-          strokeDasharray='4 4'
-          vectorEffect='non-scaling-stroke'
-        />
-        {features && (
-          <CadTablePieceFeatureMarks
-            features={features}
-            materialRings={rings}
-            unit={unit}
-            hiddenLayers={
-              new Set([
-                'pieceLabel',
-                'materialLabel',
-                'textMarks',
-                ...(active && !inspect ? (['notches'] as const) : []),
-              ])
-            }
-            notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
-          />
-        )}
-        {sewing && (
-          <polygon
-            points={coords(sewing)}
-            stroke='var(--color-labelColor)'
-            strokeDasharray='3 3'
-            vectorEffect='non-scaling-stroke'
-          />
-        )}
-        {(change?.row?.sides ?? change?.sides ?? [])
-          .flat()
-          .filter((p) => p.pieceId === id)
-          .map((part, i) => (
-            <polyline
-              key={i}
-              points={coords(part.samples)}
-              stroke='var(--color-highlightColor)'
-              strokeOpacity={0.6}
-              strokeWidth={4}
-              vectorEffect='non-scaling-stroke'
-            />
-          ))}
-      </g>
+      {!field && !lines && <PieceInk {...{ source, fixture, id, active, unit, inspect, change }} />}
       {aligned && <AlignedPiece aligned={aligned} source={source} unit={unit} measure={measure} />}
       {!active && <MeasureInk reading={measure} id={id} unit={unit} />}
       <g ref={setLayer} data-pattern-layer='' />
@@ -334,7 +379,7 @@ function Pane({
             inspect: inspectCut,
           }}
         >
-          {handles(unit)}
+          {field ? field.render(unit) : handles(unit)}
         </Surface.Provider>
       )}
       {aligned && <JointGuide aligned={aligned} unit={unit} />}
@@ -361,6 +406,7 @@ type Binding = DeskBinding & {
   redo?: () => void;
 };
 type Props = {
+  dxfSource?: import('./export-project').ShirtDxfSource;
   initialInternal?: boolean;
   first: string;
   canvas: HTMLDivElement;
@@ -390,6 +436,7 @@ export function ContourDesk({
   labels,
   exit,
   grades,
+  dxfSource,
   poms,
   editor,
 }: Props) {
@@ -412,7 +459,9 @@ export function ContourDesk({
   const [backup] = useState(() =>
     contourBackup(shirtWorkspaceIdentity(current) + ':' + current.projection.sizeToken),
   );
+  const [follow, setFollow] = useState<import('./contour-review').ConstructionRequest>();
   const [panel, setPanel] = useState<
+    | 'fitting'
     | 'sizes'
     | 'confirmDiscard'
     | 'warnings'
@@ -423,6 +472,11 @@ export function ContourDesk({
     | 'forget'
     | undefined
   >(() => (backup.read() ? 'restore' : undefined));
+  useLayoutEffect(() => {
+    if (panel !== 'warnings') setFollow(undefined);
+  }, [panel]);
+  const [fitMode, setFitMode] = useState<FitMode | 'Construct' | 'Check'>('Shape');
+  const board = panel === 'sizes' || panel === 'fitting';
   const [selection, setRange] = useState<RangeSelection>();
   const [gradeCameras] = useState(() => new Map<string, Camera>());
   const range = selection?.plan === state.plan ? selection : undefined;
@@ -475,12 +529,20 @@ export function ContourDesk({
   const conflict = useRef(false);
   const [abandon, setAbandon] = useState(false);
   const attention = issues.length > 0 || unknown.length > 0;
-  const dialog = useRef<HTMLDivElement>(null);
+  const reviewRegion = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!panel || !dialog.current || panel === 'sizes') return;
+    if (!panel || !reviewRegion.current || panel === 'sizes') return;
     const previous = document.activeElement;
-    const surface = dialog.current;
-    const lock = restoringPreview(panel) || panel === 'confirmDiscard';
+    const surface = reviewRegion.current;
+    const lock = restoringPreview(panel);
+    // A new interaction outside the confirmation abandons discard, never the draft.
+    const resume = (event: Event) => {
+      if (event.target instanceof Node && !surface.contains(event.target)) setPanel(undefined);
+    };
+    if (panel === 'confirmDiscard') {
+      document.addEventListener('pointerdown', resume, true);
+      document.addEventListener('focusin', resume, true);
+    }
     const blocked = lock
       ? Array.from(
           canvas.querySelectorAll<HTMLElement>(
@@ -491,6 +553,8 @@ export function ContourDesk({
     for (const element of blocked) element.inert = true;
     surface.focus({ preventScroll: true });
     return () => {
+      document.removeEventListener('pointerdown', resume, true);
+      document.removeEventListener('focusin', resume, true);
       for (const element of blocked) element.inert = false;
       if (
         previous instanceof HTMLElement &&
@@ -504,14 +568,22 @@ export function ContourDesk({
     [...new Set(s.sides.flat().map((part) => part.pieceId))].filter(
       (id) => labels.some((p) => p.id === id) && source.pieces.some((p) => p.pieceId === id),
     );
-  const ids = change
+  const [layoutIds, showTable] = useState<string[]>();
+  const related = change
     ? members(change)
     : shared || internal
       ? [active]
       : [...new Set([shared ? active : first, ...state.past.map((p) => p.pieceId)])].filter((id) =>
           labels.some((l) => l.id === id),
         );
-  const solo = !root.internal && !shared && !selected && active === first;
+  const ids = layoutIds && !internal ? [...new Set([...layoutIds, active])] : related;
+  const solo = !root.internal && !shared && !selected && active === first && !layoutIds;
+  const [refit, setRefit] = useState(0);
+  const [tableCameras] = useState(() => new Map<string, Camera>());
+  const table = useLayoutTable(source, ids, active, () => {
+    tableCameras.clear();
+    setRefit((r) => r + 1);
+  });
   const tabs = [...new Set([first, ...ids, active, ...review.changedIds])].filter((id) =>
     labels.some((p) => p.id === id),
   );
@@ -519,7 +591,8 @@ export function ContourDesk({
   const restoring = restoringPreview(panel);
   useContourSurface(canvas);
   if (!ids.includes(active)) ids.unshift(active);
-  const name = (id: string) => labels.find((p) => p.id === id)?.label ?? id;
+  const name = (id: string) =>
+    labels.find((p) => p.id === id)?.label ?? state.plan.candidate.pieceDisplayNames.get(id) ?? id;
   const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
   const stack = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -533,7 +606,7 @@ export function ContourDesk({
       observer.disconnect();
       canvas.style.removeProperty('--desk-rows');
     };
-  }, [canvas, session, restoring, internal, panel === 'sizes', change, ids.length]);
+  }, [canvas, session, restoring, board, internal, !!change, ids.length, !!layoutIds]);
   function guard(fn: () => void) {
     try {
       setMessage('');
@@ -568,11 +641,13 @@ export function ContourDesk({
       const outlines = [
         ...new Set(
           next.past.flatMap((step) =>
-            'pair' in step
-              ? step.pair.map((s) => s.pieceId)
-              : 'internal' in step
-                ? [step.pieceId, ...step.internal.put.map((m) => m.pieceId)]
-                : [step.pieceId],
+            'fitting' in step
+              ? step.steps.map((p) => p.pieceId)
+              : 'pair' in step
+                ? step.pair.map((s) => s.pieceId)
+                : 'internal' in step
+                  ? [step.pieceId, ...step.internal.put.map((m) => m.pieceId)]
+                  : [step.pieceId],
           ),
         ),
       ].flatMap((id) => {
@@ -648,6 +723,8 @@ export function ContourDesk({
     setShared(false);
     setInternal(false);
     setMarkId(undefined);
+    showTable(undefined);
+    table.clear();
     if (alignment.on) alignment.toggle();
   }
   function stage(steps: DeskCommand[], peer?: string) {
@@ -669,6 +746,7 @@ export function ContourDesk({
     guard(() => {
       const next = withInput();
       if (!next) return;
+      if (layoutIds) showTable([...new Set([...layoutIds, id, ...(seam ? members(seam) : [])])]);
       save(next, id, seam?.id ?? (change && !members(change).includes(id) ? null : selected));
     });
   }
@@ -676,6 +754,7 @@ export function ContourDesk({
     guard(() => {
       save(travelDesk(state, redo));
     });
+  const cancelFitting = useRef<(() => boolean) | undefined>(undefined);
   const leave = () => {
     if (restoring || !session) exit();
     else if (panel) setPanel(undefined);
@@ -689,7 +768,7 @@ export function ContourDesk({
   useEffect(() => {
     function switchPiece(e: KeyboardEvent) {
       if (internal && !panel) return;
-      if (panel === 'sizes' && (e.metaKey || e.ctrlKey) && ['KeyZ', 'KeyY'].includes(e.code)) {
+      if (board && (e.metaKey || e.ctrlKey) && ['KeyZ', 'KeyY'].includes(e.code)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -697,6 +776,7 @@ export function ContourDesk({
       if (panel && e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
+        if (panel === 'fitting' && cancelFitting.current?.()) return;
         if (panel === 'forget') setPanel(conflict.current ? 'conflict' : 'restore');
         else if (restoring) exit();
         else if (panel === 'confirmDiscard') setPanel('discard');
@@ -731,6 +811,7 @@ export function ContourDesk({
     return () => document.removeEventListener('pointerdown', dismiss, true);
   }, [panel]);
   const binding: Binding = {
+    shared: !!layoutIds,
     nativeIds,
     enterEdge,
     covered: !!panel,
@@ -768,10 +849,52 @@ export function ContourDesk({
     interrupt,
     select,
     leave,
-    fit: () => setFit({ ...fit, [active]: (fit[active] ?? 0) + 1 }),
+    fit:
+      layoutIds && !internal && !alignment.on
+        ? table.fit
+        : () => setFit({ ...fit, [active]: (fit[active] ?? 0) + 1 }),
     undo: state.past.length ? () => travel(false) : undefined,
     redo: state.future.length ? () => travel(true) : undefined,
   };
+  function linkedIds(seam: ShirtFixture['seams'][number]) {
+    return [
+      ...new Set(
+        [seam.sideA, ...(seam.sideATail ?? []), seam.sideB, ...(seam.sideBTail ?? [])].map(
+          (side) => side.pieceId,
+        ),
+      ),
+    ].filter(
+      (id) => labels.some((l) => l.id === id) && source.pieces.some((p) => p.pieceId === id),
+    );
+  }
+  function toggleTable() {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      const seam = change ?? review.seams.find((s) => members(s).includes(active));
+      save(next, active, seam?.id);
+      if (alignment.on) alignment.toggle();
+      showTable(
+        layoutIds ? undefined : [...new Set([active, ...tabs, ...(seam ? members(seam) : [])])],
+      );
+      table.move(false);
+      table.fit();
+    });
+  }
+  const [constructionStart, setConstructionStart] = useState<{
+    mode: 'spread' | 'dart' | 'pivot';
+    dart?: string;
+  }>();
+  function openFit(mode: FitMode | 'Construct' | 'Check') {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      if (!session || next !== state) save(next);
+      setConstructionStart(undefined);
+      setFitMode(mode);
+      setPanel('fitting');
+    });
+  }
   function openSizes() {
     guard(() => {
       const next = withInput();
@@ -781,7 +904,7 @@ export function ContourDesk({
       setPanel('sizes');
     });
   }
-  function applyDesk(confirm = false) {
+  function applyDesk(confirm = false, launch?: import('./contour-review').ConstructionRequest) {
     guard(() => {
       const next = withInput();
       if (!next) return;
@@ -803,6 +926,8 @@ export function ContourDesk({
         report.seams.some((s) => !seamWithinTolerance(s, tolerance)) ||
         report.notices.some((n) => n.status === 'Not measured' || n.status === 'Removed');
       if (risk && (!confirm || next !== state)) {
+        setFollow(launch);
+        setInternal(false);
         setPanel('warnings');
         return;
       }
@@ -814,6 +939,10 @@ export function ContourDesk({
         range?.rows.length ? gradeCommit(next.plan.geometry!, range.rows) : undefined,
       );
       close();
+      if (launch) {
+        exit();
+        root.construction?.(launch);
+      }
     });
   }
   const drawing = state.plan.internal;
@@ -842,6 +971,38 @@ export function ContourDesk({
           exit();
         }}
         desk={{
+          construction: root.construction
+            ? (request) => {
+                if (
+                  request.kind === 'transfer' ||
+                  request.kind === 'spread' ||
+                  request.kind === 'pivot'
+                ) {
+                  save(state, active, null, pins, false);
+                  setInternal(false);
+                  setConstructionStart(
+                    request.kind === 'transfer'
+                      ? { mode: 'dart', dart: request.dartId }
+                      : { mode: request.kind },
+                  );
+                  setFitMode('Construct');
+                  setPanel('fitting');
+                  return;
+                }
+                if (state.past.length) applyDesk(false, request);
+                else {
+                  close();
+                  exit();
+                  root.construction?.(request);
+                }
+              }
+            : undefined,
+          extract: (operation) => {
+            const next = stageDesk(state, [{ pieceId: active, operation }]);
+            save(next, active, null, pins, false);
+            setInternal(false);
+            setPanel('changes');
+          },
           changePiece: (id, focus, context) => {
             setStartTool(context);
             setShared(true);
@@ -919,14 +1080,73 @@ export function ContourDesk({
   const overlay = (
     <div
       data-desk-session={session || undefined}
-      data-contour-desk={
-        restoring ? 'recover' : panel === 'sizes' ? 'sizes' : solo ? 'solo' : 'linked'
-      }
+      data-contour-desk={restoring ? 'recover' : board ? panel : solo ? 'solo' : 'linked'}
       className='absolute inset-x-0 z-10 flex min-h-0 flex-col bg-bgColor text-small'
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
+      {panel === 'fitting' && fitMode === 'Check' && (
+        <CheckBoard
+          source={dxfSource}
+          grades={sizes.length ? openSizes : undefined}
+          cancelFitting={cancelFitting}
+          state={state}
+          active={active}
+          selected={selected}
+          name={name}
+          skipped={skipped}
+          tolerance={tolerance}
+          close={() => setPanel(undefined)}
+          message={message}
+          keep={(next, id, seam) =>
+            guard(() => {
+              save(next, id, seam ?? null);
+              if (seam) {
+                const item = next.plan.candidate.seams.find((v) => v.id === seam);
+                if (item) {
+                  showTable(linkedIds(item));
+                  table.fit();
+                  table.move(false);
+                }
+              }
+            })
+          }
+          canvas={(props) => <Pane key={props.id} {...props} />}
+        />
+      )}
+      {panel === 'fitting' && fitMode === 'Construct' && (
+        <StudioBoard
+          start={constructionStart}
+          cancelFitting={cancelFitting}
+          state={state}
+          active={active}
+          selected={selected}
+          name={name}
+          skipped={skipped}
+          tolerance={tolerance}
+          close={() => setPanel(undefined)}
+          message={message}
+          keep={(next, id, seam) => guard(() => save(next, id, seam ?? null))}
+          canvas={(props) => <Pane key={props.id} {...props} />}
+        />
+      )}
+      {panel === 'fitting' && fitMode !== 'Construct' && fitMode !== 'Check' && (
+        <FitBoard
+          cancelFitting={cancelFitting}
+          state={state}
+          active={active}
+          initial={fitMode}
+          selected={selected}
+          name={name}
+          skipped={skipped}
+          tolerance={tolerance}
+          close={() => setPanel(undefined)}
+          message={message}
+          keep={(next, id, seam) => guard(() => save(next, id, seam ?? null))}
+          canvas={(props) => <Pane key={props.id} {...props} />}
+        />
+      )}
       {panel === 'sizes' && (
         <Sizes
           state={state}
@@ -972,7 +1192,7 @@ export function ContourDesk({
           }}
         />
       )}
-      {!restoring && !lines && panel !== 'sizes' && (change || ids.length > 1) && (
+      {!restoring && !lines && !board && (layoutIds || change || ids.length > 1) && (
         <div
           ref={stack}
           className='shrink-0'
@@ -981,7 +1201,7 @@ export function ContourDesk({
         >
           <div
             data-session-bar=''
-            inert={restoring || panel === 'confirmDiscard'}
+            inert={restoring}
             className='flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor px-1'
           >
             <div data-desk-tabs='' className='flex min-w-0 flex-1 overflow-x-auto'>
@@ -1002,6 +1222,44 @@ export function ContourDesk({
               </Command>
             )}
           </div>
+          {layoutIds && !alignment.on && (
+            <LayoutBar
+              selected={selected}
+              seams={state.plan.candidate.seams.filter(
+                (s) => !skipped.has(s.id) && linkedIds(s).includes(active),
+              )}
+              join={(key) =>
+                guard(() => {
+                  const next = withInput();
+                  if (!next) return;
+                  const seam = next.plan.candidate.seams.find((v) => v.id === key);
+                  save(next, active, key || null);
+                  if (seam) {
+                    showTable([...new Set([...ids, ...linkedIds(seam)])]);
+                    table.fit();
+                  }
+                })
+              }
+              table={table}
+              active={active}
+              labels={labels.filter((l) => source.pieces.some((p) => p.pieceId === l.id))}
+              add={(id) => {
+                select(id);
+                table.fit();
+              }}
+              remove={() =>
+                guard(() => {
+                  const next = withInput();
+                  if (!next) return;
+                  const keep = ids.filter((id) => id !== active);
+                  save(next, keep[0]!, null);
+                  showTable(keep);
+                  table.fit();
+                })
+              }
+              exit={toggleTable}
+            />
+          )}
           {alignment.bar}
         </div>
       )}
@@ -1020,61 +1278,107 @@ export function ContourDesk({
           {message && !restoring && <Command onClick={() => setMessage('')}>Dismiss</Command>}
         </div>
       )}
-      {!solo && panel !== 'sizes' && !restoring && (
+      {!solo && !board && !restoring && (
         <div
           data-desk-panes=''
+          data-shared-table={layoutIds && !lines && !alignment.on ? '' : undefined}
           data-aligned={alignment.aligned ? '' : undefined}
-          inert={restoring || panel === 'confirmDiscard'}
+          inert={restoring}
           className='flex min-h-0 flex-1'
         >
-          {ids.map((id) => (
+          {layoutIds && !lines && !alignment.on ? (
             <Pane
-              key={id}
-              id={id}
+              id={active}
+              key='table'
               source={source}
-              fixture={active !== id && peer ? peer : state.plan.candidate}
-              change={active !== id && peer ? live : change}
-              active={active === id}
-              fit={fit[id] ?? 0}
-              cameras={cameras}
-              activate={() => select(id)}
-              interrupt={() => interrupt.current?.()}
-              aligned={active === id && !lines ? alignment.aligned : undefined}
-              focus={alignment.focus}
-              measure={
-                inspection ??
-                (pins[0] && (active !== id || alignment.aligned)
-                  ? readWatch(peer ?? state.plan.candidate, pins[0], poms)
-                  : undefined)
-              }
-              lines={active === id && !!lines}
-              handles={(unit) => lines ?? editor(binding, unit)}
+              fixture={state.plan.candidate}
+              active
+              fit={refit}
+              cameras={tableCameras}
+              activate={() => {}}
+              interrupt={() => {
+                table.abort();
+                interrupt.current?.();
+              }}
+              handles={() => null}
+              field={{
+                frame: table.frame,
+                render: (unit) => (
+                  <TableInk
+                    table={table}
+                    active={active}
+                    source={state.plan.candidate}
+                    unit={unit}
+                    name={name}
+                    select={select}
+                    seam={selected}
+                    brief={live && seamBrief(namedSeam(live, name))}
+                    render={(id) => (
+                      <>
+                        <PieceInk
+                          id={id}
+                          source={source}
+                          fixture={id !== active && peer ? peer : state.plan.candidate}
+                          active={id === active && !table.moving}
+                          change={live}
+                          unit={unit}
+                        />
+                        {id !== active && pins[0] && (
+                          <MeasureInk
+                            reading={readWatch(peer ?? state.plan.candidate, pins[0], poms)}
+                            id={id}
+                            unit={unit}
+                          />
+                        )}
+                        {id === active && (
+                          <g
+                            style={
+                              table.moving ? { pointerEvents: 'none', opacity: 0.25 } : undefined
+                            }
+                          >
+                            {editor(binding, unit)}
+                          </g>
+                        )}
+                      </>
+                    )}
+                  />
+                ),
+              }}
             />
-          ))}
+          ) : (
+            ids.map((id) => (
+              <Pane
+                key={id}
+                id={id}
+                source={source}
+                fixture={active !== id && peer ? peer : state.plan.candidate}
+                change={active !== id && peer ? live : change}
+                active={active === id}
+                fit={fit[id] ?? 0}
+                cameras={cameras}
+                activate={() => select(id)}
+                interrupt={() => interrupt.current?.()}
+                aligned={active === id && !lines ? alignment.aligned : undefined}
+                focus={alignment.focus}
+                measure={
+                  inspection ??
+                  (pins[0] && (active !== id || alignment.aligned)
+                    ? readWatch(peer ?? state.plan.candidate, pins[0], poms)
+                    : undefined)
+                }
+                lines={active === id && !!lines}
+                handles={(unit) => lines ?? editor(binding, unit)}
+              />
+            ))
+          )}
         </div>
       )}
-      {panel && panel !== 'sizes' && (
+      {panel && !board && (
         <div
           data-desk-panel={panel}
-          ref={dialog}
+          ref={reviewRegion}
           tabIndex={-1}
-          aria-modal={panel === 'confirmDiscard' || undefined}
-          onKeyDown={(e) => {
-            if (panel !== 'confirmDiscard' || e.key !== 'Tab') return;
-            const elements =
-              e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-            const first = elements[0],
-              last = elements[elements.length - 1];
-            if (!first || !last) return;
-            if (e.shiftKey && (e.target === first || e.target === e.currentTarget)) {
-              e.preventDefault();
-              last.focus();
-            } else if (!e.shiftKey && e.target === last) {
-              e.preventDefault();
-              first.focus();
-            }
-          }}
-          role={panel === 'confirmDiscard' ? 'dialog' : 'region'}
+          role='region'
           aria-label={
             restoring
               ? 'Local draft'
@@ -1225,8 +1529,12 @@ export function ContourDesk({
               <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
               <div className='flex flex-wrap justify-end'>
                 <Command onClick={() => setPanel(undefined)}>Cancel</Command>
-                <Command onClick={() => applyDesk(true)}>
-                  {range?.rows.length ? 'Confirm sizes' : 'Apply anyway'}
+                <Command onClick={() => applyDesk(true, follow)}>
+                  {follow
+                    ? 'Apply & open tool'
+                    : range?.rows.length
+                      ? 'Confirm sizes'
+                      : 'Apply anyway'}
                 </Command>
                 <Command main onClick={() => setPanel('changes')}>
                   Review draft
@@ -1326,6 +1634,12 @@ export function ContourDesk({
               )}
               <GradeChecks review={review} base={source} now={state.plan.candidate} load={grades} />
               <ReviewNotes review={review} hideSizes />
+              {review.seams.length > 0 && (
+                <div className='flex border-y border-borderColor'>
+                  <Command onClick={() => openFit('Balance')}>Balance seam</Command>
+                  <Command onClick={() => openFit('Join')}>True seam</Command>
+                </div>
+              )}
               <DraftImpact
                 source={source}
                 plan={state.plan}
@@ -1417,6 +1731,9 @@ export function ContourDesk({
           inspection,
           rules: state.plan.rules,
           overlay: range?.overlay,
+          table: toggleTable,
+          fitting: openFit,
+          fullscreen: board,
           sizes: sizes.length ? openSizes : undefined,
           session,
           update: (list) => {

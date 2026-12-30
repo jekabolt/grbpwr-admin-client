@@ -1,3 +1,6 @@
+import { seamTransfer } from './desk-transfer';
+import { unfoldPath, type ExtractOperation } from './desk-extract';
+import { breakPath, joinPaths, meetGuide, divideEdge, fillet } from './desk-operations';
 import {
   translateSelection,
   duplicateSelection,
@@ -19,7 +22,7 @@ import { syncStations, unlinkGroup } from './internal-pairs';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { v4 as uuid } from 'uuid';
-import { Button, Select } from 'ui';
+import { Button, Input, Select } from 'ui';
 import { dist, pathOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import {
@@ -88,6 +91,8 @@ type Props = {
     startTool?: DeskTool | 'row' | 'links';
     ids: Map<string, string>;
     edgeStart?: import('./point-line-binding').BoundaryReference;
+    construction?: (request: import('./contour-review').ConstructionRequest) => void;
+    extract: (operation: ExtractOperation) => void;
     changePiece: (piece: string, focus?: string, panel?: 'row' | 'links') => void;
     unsaved: boolean;
     stage: (snap: Snap, beforeId?: string, replace?: boolean) => void;
@@ -112,6 +117,9 @@ type Panel =
   | 'objects'
   | 'trace'
   | 'pick'
+  | 'extract'
+  | 'transfer'
+  | 'geometry'
   | 'nodes'
   | 'arrange'
   | 'move'
@@ -216,6 +224,7 @@ export function InternalEditor({
   const [picks, setPicks] = useState<string[]>([]);
   const [copiesCount, setCopiesCount] = useState('1');
   const [rail, setRail] = useState<Rail>();
+  const [partName, setPartName] = useState('');
   const [gap, setGap] = useState('10');
   const [moved, setMoved] = useState<{
     before: Marks;
@@ -1086,6 +1095,169 @@ export function InternalEditor({
             />
           </>
         );
+      case 'extract': {
+        const ring = markPath(f, mark).slice(0, -1);
+        const create = (v: string, unfold = false) =>
+          guard(() => {
+            desk.extract({
+              kind: 'extract',
+              id: uuid(),
+              name: partName.trim(),
+              sewing: unfold ? unfoldPath(ring, index) : ring,
+              allowance: numberOf(v),
+            });
+            choosePanel();
+          });
+        return (
+          <>
+            <p>
+              New independent piece · this outline becomes the stitch line. The original stays in
+              place.
+            </p>
+            <Input
+              aria-label='Piece name'
+              value={partName}
+              maxLength={100}
+              onChange={(e) => setPartName(e.target.value)}
+            />
+            <PairFields
+              labels={['Allowance mm']}
+              values={[10]}
+              action='Extract'
+              run={(v) => create(v)}
+            />
+            {edge && ring.length === nodes.length && (
+              <PairFields
+                labels={['Fold allowance mm']}
+                values={[10]}
+                action='Unfold at edge'
+                run={(v) => create(v, true)}
+              />
+            )}
+          </>
+        );
+      }
+      case 'transfer': {
+        const choices = f.seams
+          .flatMap((seam) => {
+            try {
+              const transfer = seamTransfer(f, mark, seam.id, index);
+              return [{ ...transfer, seam }];
+            } catch {
+              return [];
+            }
+          })
+          .sort((a, b) => a.gap - b.gap);
+        return (
+          <>
+            <p>
+              Copy from point {index + 1} to the matching panel. Placement follows the notch
+              interval. The copy is independent.
+            </p>
+            {!choices.length && (
+              <p>No matched seam available. Check the seam and planned ease in Walk.</p>
+            )}
+            {choices.map(({ copy, gap, seam }) => (
+              <Action
+                key={seam.id}
+                run={() =>
+                  guard(() => {
+                    const next = validateInternal(source, marks, put(marks, copy));
+                    desk.stage({ ...snap, marks: next, id: copy.id, pieceId: copy.pieceId });
+                    clear();
+                    setSelection({ pieceId: copy.pieceId, id: copy.id });
+                  })
+                }
+              >
+                {seam.name} → {labels.get(copy.pieceId) ?? copy.pieceId} · {fmt(gap)} mm
+              </Action>
+            ))}
+          </>
+        );
+      }
+      case 'geometry': {
+        const batch = selected.filter((o) => o.mark.id !== mark.id);
+        return (
+          <>
+            {selected.length === 2 ? (
+              <>
+                <p>Trim or extend the nearest straight end. Join connects the closest ends.</p>
+                {[active, ...batch].map((o) => {
+                  const other = selected.find((i) => i.mark.id !== o.mark.id)!;
+                  return (
+                    <div key={o.mark.id}>
+                      <p>
+                        {o.name} → {other.name}
+                      </p>
+                      <div className='flex flex-wrap gap-1'>
+                        {!closed(o.mark) && (
+                          <>
+                            <Action
+                              run={() => keep(() => [meetGuide(f, o.mark, other.mark, false)])}
+                            >
+                              Trim
+                            </Action>
+                            <Action
+                              run={() => keep(() => [meetGuide(f, o.mark, other.mark, true)])}
+                            >
+                              Extend
+                            </Action>
+                            {!closed(other.mark) && (
+                              <Action
+                                run={() =>
+                                  guard(() => {
+                                    const next = joinPaths(
+                                      f,
+                                      put(marks, ...movable(selected)),
+                                      o.mark,
+                                      other.mark,
+                                    );
+                                    commit(next, o.mark.id);
+                                    setMulti(false);
+                                    setGroup([]);
+                                  })
+                                }
+                              >
+                                Join
+                              </Action>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            ) : (
+              <>
+                {edge && (
+                  <PairFields
+                    labels={['Equal parts']}
+                    values={[2]}
+                    action='Divide'
+                    run={(v) => keep(() => [divideEdge(f, mark, index, numberOf(v))])}
+                  />
+                )}
+                {isPoint && (
+                  <>
+                    <PairFields
+                      labels={['Radius mm']}
+                      values={[10]}
+                      action='Fillet'
+                      run={(v) => keep(() => [fillet(f, mark, index, numberOf(v))])}
+                    />
+                    {!closed(mark) && index > 0 && index < nodes.length - 1 && (
+                      <Action run={() => guard(() => commit(breakPath(f, marks, mark, index)))}>
+                        Split at point
+                      </Action>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </>
+        );
+      }
       case 'nodes':
         return (
           <>
@@ -1242,6 +1414,9 @@ export function InternalEditor({
               >
                 Parallel
               </Action>
+            )}
+            {ready && selected.length === 1 && isPath && !mark.stationPair && (
+              <Action run={() => choosePanel('transfer')}>Copy across seam</Action>
             )}
             {ready && <Action run={() => choosePanel('move')}>Precision</Action>}
             <Action run={() => start('line', true)}>New pen line</Action>
@@ -1696,6 +1871,8 @@ export function InternalEditor({
       />
       {tools ? (
         <InternalTools
+          launch={desk.construction}
+          changed={!!past.length}
           resize={sync}
           edgeStart={edgeStart}
           inspectRecipe={panel === 'recipe'}
@@ -2134,6 +2311,38 @@ export function InternalEditor({
                         </Action>
                       </>
                     )}
+                    {ready && selected.length === 1 && closed(mark) && (
+                      <Action
+                        run={() => {
+                          setPartName(
+                            (mark.internalRecipe?.kind === 'pocket' ? 'Pocket' : active.name) +
+                              ' · ' +
+                              (labels.get(pieceId) ?? pieceId),
+                          );
+                          choosePanel('extract');
+                        }}
+                      >
+                        Extract piece
+                      </Action>
+                    )}
+                    {ready &&
+                      selected.every(
+                        (o) =>
+                          !o.lock &&
+                          !o.mark.internalRecipe &&
+                          !o.mark.stationPair &&
+                          canReferencePatternLine(o.mark),
+                      ) &&
+                      ((selected.length === 2 && selected.some((o) => !closed(o.mark))) ||
+                        (selected.length === 1 && (isPoint || edge))) && (
+                        <Action active={panel === 'geometry'} run={() => choosePanel('geometry')}>
+                          {selected.length === 2
+                            ? 'Trim / Join'
+                            : edge
+                              ? 'Divide edge'
+                              : 'Corner / Split'}
+                        </Action>
+                      )}
                     {ready && selected.length > 0 && (
                       <>
                         {(selected.length > 1 || grouped) && (

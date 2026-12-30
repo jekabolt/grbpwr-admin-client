@@ -1,3 +1,4 @@
+import {reverseGrade} from './contour-storage';
 import { v4 as uuidv4 } from 'uuid';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { wsLocal } from 'lib/workspace/storage';
@@ -757,6 +758,7 @@ import { readShirtPatternSource, type PatternSourceFiles } from './pattern-sourc
 import { ShirtMannequinSilhouette } from './mannequin-silhouette';
 import { assertInternalGeometry, useInternalDrawing } from './internal-drawing';
 import { validateInternal } from './internal-model';
+import { extractPiece } from './desk-extract';
 import { replayInternal, rebaseInternal } from './internal-desk';
 import { ShirtInternalLineEditor } from './internal-line-editor';
 import {
@@ -2821,6 +2823,7 @@ function ShirtWorkbench({
   const lastViewport = useRef<'pattern' | 'fitting'>('pattern');
   const [startInternal, setStartInternal] = useState(false);
   const [selectedMarkId, setSelectedMarkId] = useState<string>();
+  const [constructionRequest, requestConstruction] = useState<import('./contour-review').ConstructionRequest>();
   const [notchLinkId, setNotchLinkId] = useState<string>();
   const canvasNotches = useMemo(() => shirtCanvasNotches(fixture), [fixture]);
   const selectedNotch = selectedMarkId ? canvasNotches.get(selectedMarkId) : undefined;
@@ -6523,6 +6526,7 @@ function ShirtWorkbench({
   }
 
   type ContourContext = {
+    draftDarts?:typeof darts;
     baseFixture: ShirtFixture;
     workspacePattern: WorkspacePatternGeometry;
     customSeams: typeof customSeams;
@@ -10141,13 +10145,20 @@ function ShirtWorkbench({
     });
   }
 
+  function getCurrentDarts(){return darts}
+  function getCurrentContour(){return fixture}
   function prepareDartRotation(
     source: Extract<ShirtDart, { kind: 'edge' }>,
     destination: ShirtPoint | string,
     settings: DartRotationSettings,
     operationId: string,
     save = false,
+    draft?:ContourContext & {current:ShirtFixture},
   ) {
+    const {workspacePattern,baseFixture,customSeams,pieceEdits,patternMarks}=draft??contourContext();
+    const darts=draft?.draftDarts??getCurrentDarts();
+    const fixture=draft?.current??getCurrentContour();
+    const dartBaseFixture=applyShirtFasteners(applyShirtDrawnMarks(applyShirtCustomSeams(applyShirtPieceEdits(baseFixture,pieceEdits),customSeams),patternMarks),fasteners);
     const dartPointDistance = (a: ShirtPoint, b: ShirtPoint) => Math.hypot(a.x - b.x, a.y - b.y);
     const pieceId = source.pieceId;
     if (linkedPartner(workspacePattern.symmetryLinks ?? [], pieceId))
@@ -10459,6 +10470,7 @@ function ShirtWorkbench({
     }
     return {
       result,
+      rotation:{updated:geometry,edited:nextBase,geometry:next,edits:nextEdits,marks:movedMarks,seams:nextSeams,darts:accepted},
       outline: prepared.authoredDartCuts?.get(pieceId) ?? result.outline,
       id: newId,
       darts:
@@ -10802,6 +10814,20 @@ function ShirtWorkbench({
       const piece = candidate.pieces.find((p) => p.pieceId === id);
       if (!piece) throw new Error('Piece unavailable.');
       const edit = currentEdit(id);
+      if (op.kind === 'extract') {
+        const derived = extractPiece(candidate, id, op);
+        const workspace = { ...geometry, pieces: [...geometry.pieces, derived] };
+        const rebuilt = applyWorkspacePattern(sourceFixture, workspace);
+        return contourPlan(applyShirtPieceEdits(rebuilt, next), next, marks, id, undefined, write,
+          { ...snapshot, workspacePattern: workspace, baseFixture: rebuilt }, draftDarts, source);
+      }
+      if(op.kind==='dart'){
+        if(shirtWorkspaceIdentity(baseFixture)!==shirtWorkspaceIdentity(sourceFixture))throw Error('Use the base size for dart transfer.');
+        const dart=(draftDarts).find(d=>d.pieceId===id&&d.id===op.dartId);
+        if(dart?.kind!=='edge')throw Error('Choose an edge dart.');
+        const data=prepareDartRotation(dart,op.at,{fraction:op.fraction,fixed:op.fixed},op.seed,false,{...snapshot,draftDarts,current:candidate}).rotation;
+        return contourPlan(data.edited,data.edits,data.marks,id,undefined,write,{...snapshot,baseFixture:data.updated,workspacePattern:data.geometry,customSeams:data.seams},data.darts);
+      }
       if (op.kind === 'notch' || op.kind === 'remove-notch') {
         let updated: typeof marks;
         if (op.kind === 'notch') {
@@ -10898,6 +10924,7 @@ function ShirtWorkbench({
       );
     };
     return {
+      construction: requestConstruction,
       internal: {
         source,
         marks,
@@ -10929,7 +10956,7 @@ function ShirtWorkbench({
         const committed =
           rules === workspacePattern.contourRules ? updated : { ...updated, contourRules: rules };
         const range = options?.range;
-        const reverse = range?.map((g) => ({ ...g, before: g.after, after: g.before }));
+        const reverse = range?.map(reverseGrade);
         const includeMarks = marks !== patternMarks;
         const structure = committed !== workspacePattern;
         const links = seams !== customSeams;
@@ -14996,6 +15023,22 @@ function ShirtWorkbench({
     if (viewMode === 'mannequin-only') setViewMode('desktop-only');
     elastic.begin(mode);
   }
+
+  // Resolve the guide from the newly committed fixture, including any moved seam.
+  useEffect(() => {
+    if (!constructionRequest || toolUnavailable) return;
+    const request = constructionRequest;
+    requestConstruction(undefined);
+    const id = request.pieceId;
+    if (!fixture.pieces.some((p) => p.pieceId === id)) return;
+    selectPiece(id);
+    if (request.kind === 'facing') beginFacingTool(id);
+    if (request.kind === 'cut') {
+      beginCut('cut');
+      const guide = cutGuidesFor(id).find((g) => request.markId && g.markId === request.markId);
+      if (guide) cutTool.useGuide(guide);
+    }
+  }, [constructionRequest, toolUnavailable]);
 
   function beginCut(mode: CutMode) {
     selectCanvasTool();
@@ -22649,6 +22692,7 @@ function ShirtWorkbench({
                             !canvasSpecs.mode &&
                             !arranging ? (
                               <ShirtPieceHandles
+                                dxfSource={source}
                                 initialInternal={startInternal}
                                 poms={pointsOfMeasure}
                                 grades={async(size)=>{
@@ -22663,8 +22707,8 @@ function ShirtWorkbench({
                                     skippedSeamIdsKey(source),sizeRangeKey(sourceFixture),'lekalo:contour-draft:1:'+identity+':'+size];
                                   const snapshot=keys.map(key=>wsLocal.getItem(key));
                                   const independent=!!readSizeRangeEdits(sourceFixture)[size]?.independent||snapshot.at(-1)!=null;
-                                  return {fixture:document.fixture,independent,document,before:wsLocal.getItem(shirtPieceStorageKey(source)),check:()=>{
-                                    if(keys.some((key,i)=>wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
+                                  return {fixture:document.fixture,independent,document,geometryBefore:snapshot[0],marksBefore:snapshot[2],before:wsLocal.getItem(shirtPieceStorageKey(source)),check:(columns)=>{
+                                    if(keys.some((key,i)=>!(i===0&&columns?.includes(2)||i===2&&columns?.includes(1))&&wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
                                   }};
                                 }}
                                 projectName={documentTitle}

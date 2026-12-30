@@ -66,9 +66,9 @@ export function readShirtSizeState(raw: ShirtFixture) {
   const workspace = shirtWorkspaceIdentity(raw);
   const darts = readShirtDarts(workspace);
   const elastic = readElastic(workspace, before);
-  const rebuild = (base: ShirtFixture, nextEdits: typeof edits) => {
+  const rebuild = (base: ShirtFixture, nextEdits: typeof edits,override?:typeof independentMarks) => {
     const edited = applyShirtPieceEdits(base, nextEdits);
-    const marks = readConstructionMarks(edited, { original: raw });
+    const marks = override??readConstructionMarks(edited, { original: raw });
     const withSeams = applyShirtCustomSeams(edited, seams);
     const withMarks = applyShirtDrawnMarks(withSeams, marks);
     const withDarts = applyShirtDarts(applyShirtFasteners(withMarks, fasteners), darts);

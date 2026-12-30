@@ -13,7 +13,7 @@ export type GradeReader = (size: string) => Promise<{
   independent: boolean;
   document?: ReturnType<typeof import('./size-range').readShirtSizeState>;
   before?: string | null;
-  check?: () => void;
+  geometryBefore?:string|null;marksBefore?:string|null;check?: (columns?:number[]) => void;
 }>;
 function perimeter(f: ShirtFixture, id: string) {
   const p = f.pieces.find((v) => v.pieceId === id);
@@ -175,17 +175,17 @@ export function GradeChecks({
   return (
     <div data-contour-size={review.size} className='border-b border-borderColor py-1'>
       <div className='flex items-center justify-between gap-1'>
-        <span>Editing {review.size} only</span>
+        <span>Compare {review.size} with saved sizes</span>
         <Command disabled={busy} onClick={() => (rows ? set(undefined) : void check())}>
           {busy ? 'checking…' : rows ? 'hide sizes' : 'check sizes'}
         </Command>
       </div>
       {!rows ? (
-        <div className='text-labelColor'>{[...review.otherSizes].join(', ')} not checked</div>
+        <div className='text-labelColor'>{[...review.otherSizes].join(', ')} · before transfer</div>
       ) : (
         <>
           <div className='py-1 text-labelColor'>
-            Draft compared with saved sizes · no changes copied
+            Saved sizes before transfer
           </div>
           {rows.map((r) => (
             <details key={r.size} data-grade-row={r.size} className='border-t border-borderColor'>

@@ -32,7 +32,7 @@ export function prepareWalk(f: ShirtFixture, id: string) {
     };
   }
 }
-function frame(f: ShirtFixture, c: Contact) {
+export function contactFrame(f: ShirtFixture, c: Contact) {
   const id = c.run.pieceId;
   const ring =
     shirtStitchingContour(f, id) ??
@@ -98,8 +98,8 @@ export function alignSeam(
     b = seamWalkContact(section.b, fraction);
   if (!a || !b || a.run.pieceId === b.run.pieceId)
     throw Error('Choose a seam between two separate pieces.');
-  const left = frame(f, a),
-    right = frame(f, b);
+  const left = contactFrame(f, a),
+    right = contactFrame(f, b);
   const [fixed, other] = left.id === active ? [left, right] : [right, left];
   if (fixed.id !== active)
     throw Error(

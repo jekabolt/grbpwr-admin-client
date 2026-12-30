@@ -120,7 +120,7 @@ export async function hand({ editor, center, useWebKit, width }) {
     // Exercise independent replacements in the same session. Undo must
     // restore both the path and its station IDs, including the first armhole.
     const reenter = async () => {
-      await main(/^shape by hand$/i);
+      await main(/^bend$/i);
       await tap(centerBefore);
       await span.waitFor();
     };
@@ -159,16 +159,70 @@ export async function hand({ editor, center, useWebKit, width }) {
     await page.mouse.up();
     await commit('reverse-stroke');
     centerBefore = await center(page.locator('[data-contour-index="14"]').first());
-    await main(/^shape by hand$/i);
+    await main(/^bend$/i);
     await drag(centerBefore, { x: centerBefore.x - 4, y: centerBefore.y + 2 });
     await commit('armhole');
     await page.close();
     return;
   }
   await tap(await center(edge));
-  await main(/^shape by hand$/i);
+  await main(/^bend$/i);
   await span.waitFor({ timeout: 5000 });
   await snap('entry');
+  const rail = page.locator('[data-tool-rail]');
+  const command = (key) => press(rail.locator('[data-rail-tool=' + key + ']'));
+  const anchor = await pos(0.5);
+  await command('flip');
+  assert.equal(await rail.getAttribute('data-tool-rail'), 'right');
+  await command('comb');
+  await page.locator('[data-contour-comb]').first().waitFor({ state: 'attached', timeout: 3000 });
+  await snap('curvature');
+  await command('comb');
+  await command('flip');
+  await command('snap');
+  await command('snap');
+  assert.ok(Math.hypot((await pos(0.5)).x - anchor.x, (await pos(0.5)).y - anchor.y) < 2);
+  assert.equal(await page.locator('[role=dialog]:visible').count(), 0);
+  if (process.argv.includes('--rail')) {
+    const pin = await pos(0);
+    await drag(pin, await pos(0.17));
+    const saved = await pos(0);
+    const closeEnough = async (p) => {
+      const q = await pos(0);
+      assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 2, 'Changing tools should preserve the pin');
+    };
+    await command('pen');
+    await closeEnough(saved);
+    await command('trace');
+    await closeEnough(saved);
+    await command('measure');
+    const live = page.locator('[data-contour-panel=ruler]');
+    await live.waitFor({ timeout: 4000 });
+    await command('measure');
+    await live.waitFor({ state: 'hidden', timeout: 4000 });
+    await closeEnough(saved);
+    await command('multi');
+    assert.equal(await button(/^multi$/i).getAttribute('aria-pressed'), 'true');
+    await main(/^points$/i);
+    await snap('rail-nodes');
+    await main(/^draw notch$/i);
+    assert.equal(await page.locator('[data-hand-tool=notch]').count(), 1);
+    await command('nodes');
+    if (touch) {
+      await page.setViewportSize({ width: 740, height: 360 });
+      await page.waitForTimeout(300);
+      await command('flip');
+      await command('pen');
+      await snap('rail-landscape');
+      await command('nodes');
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 820 });
+      await page.waitForTimeout(300);
+    }
+    assert.equal(await outline(), shape);
+    await page.close();
+    console.log('Rail transition, pins, measures, cancellation and rotation', width);
+    return;
+  }
   const startPin = await pos(0);
   await drag(startPin, await pos(0.16));
   const movedPin = await pos(0);
@@ -195,6 +249,27 @@ export async function hand({ editor, center, useWebKit, width }) {
   await drag({ x: knot.x + 6, y: knot.y + 4, id: 1 }, { x: knot.x + 6, y: knot.y - 18 });
   await ready('pen');
   assert.equal(await page.locator('[data-hand-tangent]').count(), 1);
+  const control = async (part) => ({
+    ...(await center(page.locator('[data-pen-part=' + part + ']'))),
+    id: 1,
+  });
+  const before = await control('in'),
+    out = await control('out');
+  await drag(out, { x: out.x + 6, y: out.y + 1 }, true);
+  assert.deepEqual(await control('out'), out);
+  await main(/^independent handles$/i);
+  await drag(out, { x: out.x + 5, y: out.y });
+  assert.deepEqual(await control('in'), before);
+  assert.ok((await control('out')).x > out.x + 3);
+  await ready('handles');
+  await main(/^independent handles$/i);
+  const right = await control('out');
+  await drag(right, { x: right.x + 6, y: right.y });
+  assert.ok((await control('in')).x < before.x - 3);
+  const at = await control('anchor');
+  await drag(at, { x: at.x + 6, y: at.y + 2 });
+  assert.ok((await control('anchor')).x > at.x + 4);
+  await ready('anchor');
   await main(/^cancel$/i);
   await main(/^freehand$/i);
   const a = await pos(0),
@@ -213,6 +288,8 @@ export async function hand({ editor, center, useWebKit, width }) {
   if (cdp) await send('touchEnd');
   else await page.mouse.up();
   await ready('trace');
+  for (let i = 0; i < 3; i++) await main(/^stroke smoothing$/i);
+  await ready('smoothed');
   await main(/^cancel$/i);
   await main(/^notch$/i);
   await tap(await pos(0.5));
@@ -309,7 +386,7 @@ export async function together({ editor, center, useWebKit, width }) {
   await main(/^redo$/i);
   assert.equal((await saved()).past.length, 2);
   await main(/^undo$/i);
-  await main(/^shape by hand$/i);
+  await main(/^bend$/i);
   await snap('linked-entry');
   await main(/^shape both edges$/i);
   await main(/^exact hand input$/i);

@@ -39,7 +39,7 @@ export async function mobile({ editor, center, useWebKit }) {
         if (middle?.closest('[data-contour-keypad]') && !node.closest('[data-contour-keypad]'))
           continue;
         const scroll = node.closest(
-          '[data-contour-panel],.pair-sheet-body,[data-contour-keypad],.pair-narrow',
+          '[data-contour-panel],.draft-pieces,.draft-seams,.pair-sheet-body,[data-tool-rail],[data-contour-keypad],.pair-narrow',
         );
         if (scroll) {
           const box = scroll.getBoundingClientRect();
@@ -243,6 +243,21 @@ export async function mobile({ editor, center, useWebKit }) {
       return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
     });
     await audit('expanded', review);
+    if (size[0] === 360) {
+      const last = review.locator('[data-draft-piece]').last().locator('button').first();
+      await last.scrollIntoViewIfNeeded();
+      await page.waitForFunction(
+        () => {
+          const el = [...document.querySelectorAll('[data-draft-piece]')]
+            .at(-1)
+            ?.querySelector('button');
+          const b = el?.getBoundingClientRect();
+          return b && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+        },
+        null,
+        { timeout: 4000 },
+      );
+    }
     await tap(/^back to seam$/i);
     assert.equal(await table.locator('[data-pair-result]').innerText(), after);
     if (!useWebKit && [1180, 360].includes(size[0])) await panTable(page, table);

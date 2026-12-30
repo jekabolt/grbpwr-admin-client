@@ -142,7 +142,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (width < 48rem) {
+/* Reserve both rows from entry so fit, pinch and selection keep the same camera. */
+@media (max-width: 47.99rem) {
   [data-contour-focus] {
     --contour-bar: 3.25rem;
     --contour-footer: 5.5rem;
@@ -643,7 +644,8 @@
   > :is([data-contour-tools], [data-cad-zero-connect-canvas-v1]) {
   visibility: hidden;
 }
-[data-contour-desk='sizes'] {
+[data-contour-desk='sizes'],
+[data-contour-desk='fitting'] {
   top: env(safe-area-inset-top);
   bottom: env(safe-area-inset-bottom);
   z-index: 40;
@@ -916,6 +918,431 @@
   [data-desk-panel] [data-impact-measure] button {
     min-width: 0;
   }
+}
+
+[data-contour-focus]:has([data-fit-board])
+  > :is([data-contour-tools], [data-cad-zero-connect-canvas-v1]) {
+  visibility: hidden;
+}
+[data-fit-board] button {
+  text-transform: none;
+}
+[data-fit-board] select {
+  min-height: var(--hit, 2.75rem);
+  background-color: var(--color-bgColor);
+}
+[data-fit-board] > header,
+[data-fit-board] > footer {
+  min-height: var(--contour-bar);
+}
+[data-fit-controls] {
+  width: min(24rem, 40%);
+  border-left: 1px solid var(--color-borderColor);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+[data-fit-controls] > * {
+  flex-shrink: 0;
+}
+[data-fit-controls] > div:first-child {
+  padding-block: var(--spacing-stack);
+  background: var(--color-pageBg);
+}
+[data-fit-options] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+[data-fit-options] button {
+  white-space: normal;
+  min-width: 0;
+  padding: var(--spacing-stack) 0;
+}
+[data-fit-pad]:empty {
+  display: none;
+}
+[data-fit-pad] {
+  overflow: auto;
+  width: min(21rem, 36%);
+  border-left: 1px solid var(--color-borderColor);
+}
+[data-fit-pad] [data-contour-keypad] {
+  position: static;
+  max-height: none;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  border: 0;
+}
+[data-fit-pad]:has([data-contour-keypad='left']) {
+  order: -1;
+}
+@media (max-width: 62rem) {
+  [data-fit-work]:has([data-contour-keypad]) [data-fit-controls] {
+    display: none;
+  }
+}
+@media (max-width: 51.99rem) and (min-height: 31.26rem) {
+  [data-fit-work] {
+    flex-direction: column;
+  }
+  [data-fit-work] > div:first-child {
+    min-height: 0;
+  }
+  [data-fit-controls],
+  [data-fit-pad] {
+    width: 100%;
+    max-height: 36dvh;
+    border: 0;
+    border-top: 1px solid var(--color-borderColor);
+  }
+  [data-fit-work] [data-fit-pad]:not(:empty) {
+    order: 1;
+  }
+  [data-fit-pad] [data-contour-keypad] > div {
+    max-width: 22rem;
+  }
+  [data-fit-pad] [data-contour-keypad='right'] > div {
+    margin-left: auto;
+  }
+}
+@media (max-width: 51.99rem) and (min-height: 31.26rem) {
+  [data-fit-work]:has([data-contour-keypad]) [data-fit-controls] {
+    display: flex;
+    order: 2;
+  }
+  [data-fit-work]:has([data-contour-keypad]) [data-fit-controls] > :not([data-fit-input]) {
+    display: none;
+  }
+}
+[data-fit-pair='both'] > button {
+  width: 50%;
+  overflow: hidden;
+}
+[data-fit-paper] > svg + svg {
+  border-left: 1px solid var(--color-borderColor);
+}
+[data-fit-options] button > span > span:last-child {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The tool strip has its own gutter. Flipping sides must leave the drawing scale alone. */
+[data-contour-focus] {
+  --rail: 7.5rem;
+  --rail-hit: 2.5rem;
+}
+@media (any-pointer: coarse) {
+  [data-contour-focus] {
+    --rail-hit: 2.75rem;
+  }
+}
+[data-tool-rail] {
+  top: calc(var(--contour-bar) + var(--desk-rows, 0px) + env(safe-area-inset-top) + 0.5rem);
+  max-height: calc(
+    100% - var(--contour-bar) - var(--desk-rows, 0px) - var(--contour-footer) -
+      env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--reserve-end, 0px) - 1rem
+  );
+  width: calc(var(--rail) - 1rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+[data-tool-rail='left'] {
+  left: calc(var(--reserve-left, 0px) + 0.5rem + env(safe-area-inset-left));
+}
+[data-tool-rail='right'] {
+  right: calc(var(--reserve-side, 0px) + 0.5rem + env(safe-area-inset-right));
+}
+[data-tool-rail] button {
+  justify-content: flex-start;
+  min-height: var(--rail-hit);
+  width: 100%;
+  border-radius: 0;
+}
+[data-tool-rail] button[aria-pressed='true'] {
+  color: var(--color-bgColor);
+  background: var(--color-textColor);
+  opacity: 1;
+}
+[data-tool-rail] button:is([data-rail-tool='snap'], [data-rail-tool='comb'])[aria-pressed='true'] {
+  color: var(--color-highlightColor);
+  background: color-mix(in srgb, var(--color-highlightColor) 8%, var(--color-bgColor));
+}
+[data-tool-rail] button[data-rail-tool='flip'] {
+  justify-content: center;
+}
+[data-tool-rail] button:not([aria-pressed='true']):enabled:hover {
+  background: var(--color-pageBg);
+}
+[data-contour-focus]:has([data-tool-rail='left']) {
+  --rail-left: var(--rail);
+}
+[data-contour-focus]:has([data-tool-rail='right']) {
+  --rail-right: var(--rail);
+}
+[data-contour-focus]:has([data-tool-rail]) > [data-cad-zero-connect-canvas-v1],
+[data-contour-focus]:has([data-tool-rail]) [data-contour-desk='linked'] [data-desk-panes] {
+  margin-inline: calc(var(--reserve-left, 0px) + var(--rail-left, 0px))
+    calc(var(--reserve-side, 0px) + var(--rail-right, 0px));
+}
+@media (max-width: 48rem), (max-height: 37rem) {
+  [data-contour-focus] {
+    --rail: 3.875rem;
+  }
+  [data-tool-rail] button {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  [data-tool-rail] button span {
+    display: none;
+  }
+}
+@media (max-height: 31.25rem) {
+  [data-contour-focus] {
+    --rail: 6.75rem;
+  }
+  [data-tool-rail] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-tool-rail] button:nth-child(odd) {
+    border-right: 1px solid var(--color-borderColor);
+  }
+}
+
+/* The draft is a view of the table. Keep the edit camera mounted underneath. */
+[data-contour-focus]:has([data-desk-panel='changes']) {
+  --reserve-side: 0px;
+  --reserve-end: 0px;
+}
+[data-contour-focus]:has([data-desk-panel='changes']) [data-contour-desk] {
+  bottom: env(safe-area-inset-bottom);
+}
+[data-contour-focus]:has([data-desk-panel='changes']) [data-contour-tools] > footer,
+[data-contour-focus]:has([data-desk-panel='changes']) [data-tool-rail] {
+  display: none;
+}
+[data-contour-focus] [data-desk-panel='changes'][role='region'] {
+  inset: var(--desk-rows, 3rem) 0 0;
+  width: 100%;
+  height: auto;
+  border-width: 1px 0 0;
+}
+[data-impact-paper],
+[data-impact-links] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(23%, min(18rem, 49%))), 1fr));
+}
+[data-impact-links] button {
+  min-width: 0;
+  border-block-start: 1px solid var(--color-borderColor);
+}
+[data-impact-paper],
+[data-impact-measure] > .grid.py-1 {
+  --line: color-mix(in srgb, var(--color-hairline) 45%, transparent);
+  background-image: linear-gradient(to right, var(--line) 0.6px, transparent 0.6px),
+    linear-gradient(to bottom, var(--line) 0.6px, transparent 0.6px);
+  background-size: 32px 32px;
+}
+[data-impact-paper] > *,
+[data-impact-measure] > .grid > button {
+  min-width: 0;
+}
+[data-impact-paper] [data-draft-effects] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+[data-impact-paper] [data-draft-effects] > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--spacing-stack);
+  background: var(--color-bgColor);
+}
+[data-contour-focus] [data-desk-panel='changes'] [data-draft-shape] {
+  height: clamp(8rem, 36dvh, 26rem);
+}
+@media (min-width: 48rem) {
+  [data-contour-focus] [data-desk-panel='changes'] [data-draft-shape] {
+    height: clamp(10rem, 49dvh, 40rem);
+  }
+}
+@media (min-width: 52rem) and (min-height: 31.26rem) {
+  [data-fit-work]:not(:has([data-contour-keypad])) {
+    flex-direction: column;
+  }
+  [data-fit-work] > div:first-child {
+    min-height: 0;
+  }
+  [data-fit-work]:not(:has([data-contour-keypad])) [data-fit-controls] {
+    width: 100%;
+    max-height: 30dvh;
+    border: 0;
+    border-top: 1px solid var(--color-borderColor);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+  }
+  [data-fit-controls] > :is([role='status'], [data-fit-options]) {
+    grid-column: 1/-1;
+  }
+}
+
+@media (max-width: 48rem) and (max-height: 61rem) {
+  [data-contour-focus]:has([data-contour-panel]) {
+    --rail: 6.75rem;
+  }
+  [data-contour-focus]:has([data-contour-panel]) [data-tool-rail] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-contour-focus]:has([data-contour-panel]) [data-tool-rail] button:nth-child(odd) {
+    border-right: 1px solid var(--color-borderColor);
+  }
+}
+
+/* Put short contextual commands and seam comparison below the drawing. */
+@media (min-width: 48.01rem) and (min-height: 31.26rem) {
+  [data-contour-focus]:has(
+      [data-contour-panel]:is(
+          [data-contour-panel='seams'],
+          [data-contour-panel='select'],
+          [data-contour-panel='mode'],
+          [data-contour-panel='motion'],
+          [data-contour-panel='actions'],
+          [data-contour-panel='linked']
+        )
+    ) {
+    --reserve-side: 0px;
+    --reserve-end: min(23dvh, 12rem);
+  }
+  [data-contour-focus]
+    [data-contour-tools]
+    [data-contour-panel]:is(
+      [data-contour-panel='seams'],
+      [data-contour-panel='select'],
+      [data-contour-panel='mode'],
+      [data-contour-panel='motion'],
+      [data-contour-panel='actions'],
+      [data-contour-panel='linked']
+    ) {
+    top: auto;
+    width: 100%;
+    height: var(--reserve-end);
+    border-width: 1px 0 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 30%), 1fr));
+    align-content: start;
+    align-items: start;
+  }
+  [data-contour-focus] [data-contour-tools] [data-contour-panel='seams'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  [data-contour-panel='seams'] [data-seam-comparison] {
+    grid-column: 1;
+    grid-row: 1/6;
+  }
+  [data-seam-comparison] button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  [data-seam-comparison] button > svg {
+    grid-row: 1/3;
+    height: min(16dvh, 8rem);
+  }
+  [data-seam-comparison] button > span {
+    margin: 0;
+  }
+}
+
+[data-contour-focus]:has(
+    [data-desk-panel]:is(
+        [data-desk-panel='discard'],
+        [data-desk-panel='confirmDiscard'],
+        [data-desk-panel='warnings']
+      )
+  ) {
+  --reserve-end: min(35dvh, 11rem);
+  --reserve-side: 0px;
+}
+[data-contour-focus]
+  [data-desk-panel][role='region']:is(
+    [data-desk-panel='discard'],
+    [data-desk-panel='confirmDiscard'],
+    [data-desk-panel='warnings']
+  ) {
+  top: auto;
+  bottom: 0;
+  width: 100%;
+  height: var(--reserve-end);
+  border-width: 1px 0 0;
+}
+
+@media (min-width: 36rem) and (max-height: 31.25rem) {
+  [data-contour-focus]:has([data-hand-tools]) {
+    --contour-footer: 3.375rem;
+  }
+  [data-hand-tools] > footer {
+    flex-wrap: nowrap;
+  }
+  [data-hand-tools] > footer > div:first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-right: 0;
+    flex-wrap: nowrap;
+  }
+  [data-hand-tools] > footer [data-hand-status] {
+    position: static;
+    max-height: 3rem;
+    margin: 0;
+  }
+}
+
+/* Keep the keypad on one side of the piece, including in landscape.
+   The focused field below already displays the live value. */
+@media (height <= 26rem) and (width >= 30rem) {
+  [data-contour-keypad] {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+      'd7 d8 d9 erase plus side'
+      'd4 d5 d6 sign minus hide'
+      'd1 d2 d3 d0 dot next';
+    width: 18rem;
+    padding: 0.1875rem;
+    gap: 0.125rem;
+  }
+  [data-contour-keypad] > div {
+    display: contents;
+  }
+  [data-contour-keypad] strong {
+    display: none;
+  }
+  [data-contour-keypad] > div:first-child > button:first-of-type {
+    grid-area: side;
+  }
+  [data-contour-keypad] > div:first-child > button:last-of-type {
+    grid-area: hide;
+  }
+  [data-contour-keypad] > div:last-child button {
+    grid-area: var(--key);
+  }
+}
+[data-hand-tools] > header {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+[data-layout-bar] > button,
+[data-hand-tools] > header button {
+  flex-shrink: 0;
+}
+@media (any-pointer: coarse) {
+ [data-contour-focus] [data-layout-bar] :is(button,select) {
+  min-height: 44px;
+ }
 }
 
 /* Draft review is transient. Opening it must never move the pattern. */

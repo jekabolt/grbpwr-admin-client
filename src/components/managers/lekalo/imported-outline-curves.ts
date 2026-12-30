@@ -220,11 +220,11 @@ export function displayedOutlineCurves(
     const stations = boundaryStations(original, a, b);
     if (!stations) return [];
     const result = curveBetween(
-      stations.map((p, i) => ({ ...p, t: i / (stations.length - 1) })),
+      stations.map((p, i) => ({ ...p, t: curve.parameters?.[i] ?? i / (stations.length - 1) })),
       positions,
       true,
     );
-    return result ? [result] : [];
+    return result ? [{ ...result, parameters: curve.parameters }] : [];
   });
 }
 

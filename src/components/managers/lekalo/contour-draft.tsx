@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, CheckIcon, ChevronDownIcon } from 'ui';
 import { bboxOf, dist, distanceToPolyline } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -64,11 +64,15 @@ export function DraftShape({
   edits,
   focus,
   editedPoint,
+  detail = false,
+  compare = false,
 }: {
   original: ShirtFixture;
   fixture: ShirtFixture;
   id: string;
   edits: Edit[];
+  detail?: boolean;
+  compare?: boolean;
   focus?: readonly (readonly ShirtPoint[])[];
   editedPoint?: string;
 }) {
@@ -85,12 +89,13 @@ export function DraftShape({
       .map(({ vertices }) => vertices.map(({ pointMm }) => pointMm)) ?? []),
   ];
   const features = shirtConstructionFeatures(fixture, id);
+  const shownFeatures = compare ? shirtConstructionFeatures(original, id) : features;
   const sewing = shirtStitchingContour(fixture, id);
   const box = bboxOf([...before, ...cut, ...(focus?.flat() ?? [])]);
   const w = box.maxX - box.minX,
     h = box.maxY - box.minY;
-  const unit = Math.max(1, w, h) / 156;
-  const pad = 10 * unit;
+  const unit = Math.max(1, w, h) / (detail ? 650 : 260);
+  const pad = 14 * unit;
   const oldStitch = shirtStitchingContour(original, id);
   const stitchChange = sewing && oldStitch && changedEdges(sewing, oldStitch);
   const previous =
@@ -111,41 +116,86 @@ export function DraftShape({
         features?.notches.find((n) => n.markId === repair.id)?.seg[0] ?? repair.at,
       );
   }
+  const previousMarks = new Map<string, ShirtPoint>();
+  if (editedPoint && landmarks.has('edit')) {
+    const prior = (
+      stitchStations(original, old)?.find((v) => v.vertexId === editedPoint) ??
+      old.contours[0].vertices.find((v) => v.vertexId === editedPoint)
+    )?.pointMm;
+    if (prior) previousMarks.set('edit', prior);
+  }
+  for (const { repair } of edits) {
+    if (!repair) continue;
+    const mark = shirtConstructionFeatures(original, id)?.notches.find(
+      (n) => n.markId === repair.id,
+    );
+    if (mark) previousMarks.set('notch:' + repair.id, mark.seg[0]!);
+  }
+  // Use the same centre and scale while comparing. For an edge edit
+  // without a selected vertex, focus the largest displacement.
+  let center = landmarks.values().next().value;
+  if (detail && !center) {
+    const current = stitchChange && sewing ? sewing : cut;
+    const source = stitchChange && oldStitch ? oldStitch : before;
+    let max = 0;
+    current.forEach((v, i) => {
+      const d =
+        current.length === source.length
+          ? dist(v, source[i]!)
+          : distanceToPolyline(v, source, true);
+      if (d > max) {
+        max = d;
+        center = v;
+      }
+    });
+  }
+  const span = Math.max(
+    Math.max(w, h, 1) / 4,
+    ...[...previousMarks.values()].map((v) => (center ? dist(v, center) * 2.5 : 0)),
+  );
+  const frame =
+    detail && center
+      ? [center.x - span / 2, -center.y - span / 2, span, span]
+      : [box.minX - pad, -box.maxY - pad, w + 2 * pad, h + 2 * pad];
   return (
     <svg
       data-draft-shape={id}
       aria-hidden='true'
       className='pointer-events-none w-full'
-      viewBox={[box.minX - pad, -box.maxY - pad, w + 2 * pad, h + 2 * pad].join(' ')}
+      viewBox={frame.join(' ')}
+      data-detail={detail && center ? 'true' : undefined}
+      data-original={compare ? 'true' : undefined}
       fill='none'
     >
       <path
         data-draft-cut={id}
-        d={material.map((r) => 'M' + coords(r) + 'Z').join(' ')}
+        d={(compare ? [before, ...material.slice(1)] : material)
+          .map((r) => 'M' + coords(r) + 'Z')
+          .join(' ')}
         fillRule='evenodd'
         fill='var(--color-pageBg)'
         stroke='var(--color-textColor)'
         vectorEffect='non-scaling-stroke'
       />
-      {features && !focus && (
+      {shownFeatures && !focus && (
         <CadTablePieceFeatureMarks
-          features={features}
+          features={shownFeatures}
           materialRings={material}
           unit={unit * 0.74}
           hiddenLayers={new Set(['pieceLabel', 'materialLabel', 'textMarks'])}
           notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
         />
       )}
-      {sewing && (
+      {(compare ? oldStitch : sewing) && (
         <polygon
-          points={coords(sewing)}
+          points={coords((compare ? oldStitch : sewing)!)}
           stroke='var(--color-labelColor)'
           strokeOpacity={0.65}
           strokeDasharray='2 3'
           vectorEffect='non-scaling-stroke'
         />
       )}
-      {!focus && previous && (
+      {!compare && !focus && previous && (
         <path
           data-draft-before=''
           d={previous}
@@ -154,7 +204,7 @@ export function DraftShape({
           vectorEffect='non-scaling-stroke'
         />
       )}
-      {!focus && changed && (
+      {!compare && !focus && changed && (
         <path
           data-draft-after={stitchChange ? 'sewing' : 'cut'}
           d={changed}
@@ -196,18 +246,40 @@ export function DraftShape({
             </g>
           ),
       )}
-      {[...landmarks].map(([key, p]) => (
-        <circle
-          key={key}
-          data-draft-mark={key}
-          cx={p.x}
-          cy={-p.y}
-          r={3.5 * unit}
-          stroke='var(--color-bgColor)'
-          fill='var(--color-highlightColor)'
-          vectorEffect='non-scaling-stroke'
-        />
-      ))}
+      {!compare &&
+        [...previousMarks].map(([key, p]) => {
+          const to = landmarks.get(key);
+          if (!to || dist(p, to) < unit) return null;
+          return (
+            <g key={key} data-draft-shift={key} stroke='var(--color-textColor)'>
+              <path
+                d={'M' + coords([p, to])}
+                vectorEffect='non-scaling-stroke'
+                strokeDasharray='2 2'
+              />
+              <circle
+                cx={p.x}
+                cy={-p.y}
+                r={2.2 * unit}
+                fill='var(--color-bgColor)'
+                vectorEffect='non-scaling-stroke'
+              />
+            </g>
+          );
+        })}
+      {!compare &&
+        [...landmarks].map(([key, p]) => (
+          <circle
+            key={key}
+            data-draft-mark={key}
+            cx={p.x}
+            cy={-p.y}
+            r={3.5 * unit}
+            stroke='var(--color-bgColor)'
+            fill='var(--color-highlightColor)'
+            vectorEffect='non-scaling-stroke'
+          />
+        ))}
     </svg>
   );
 }
@@ -225,6 +297,8 @@ export function DraftReview(props: Props) {
     navigate,
     renderSeam,
   } = props;
+  const [detail, zoom] = useState(false);
+  const [compare, showOriginal] = useState(false);
   const { seams, tolerance } = snapshot.review;
   const fixture = snapshot.plan.candidate;
   const ok = seams.filter((s) => seamWithinTolerance(s, tolerance));
@@ -279,8 +353,34 @@ export function DraftReview(props: Props) {
   }
   return (
     <>
-      <ReviewNotes review={snapshot.review} />
-      <div className='draft-pieces'>
+      <div className='draft-view-tools'>
+        <Button
+          type='button'
+          variant='surface'
+          aria-pressed={compare}
+          onClick={() => showOriginal(true)}
+        >
+          Before
+        </Button>
+        <Button
+          type='button'
+          variant='surface'
+          aria-pressed={!compare}
+          onClick={() => showOriginal(false)}
+        >
+          Draft
+        </Button>
+        <Button
+          type='button'
+          variant='surface'
+          aria-label='Zoom to changes'
+          aria-pressed={detail}
+          onClick={() => zoom(!detail)}
+        >
+          {detail ? 'Fit pieces' : 'Zoom to edit'}
+        </Button>
+      </div>
+      <div className='draft-pieces' data-piece-count={groups.size}>
         {[...groups].map(([id, edits]) => {
           const title = name(id);
           return (
@@ -304,47 +404,54 @@ export function DraftReview(props: Props) {
                         fixture={fixture}
                         id={id}
                         edits={edits}
+                        compare={compare}
+                        detail={detail}
                         editedPoint={id === active ? props.editedPoint : undefined}
                       />
                     </>
                   )}
                   <span className='text-labelColor'>{label}</span>
-                  <span className='text-highlightColor'>{value}</span>
+                  <span className={compare ? 'text-labelColor' : 'text-highlightColor'}>
+                    {compare ? 'Before edit' : value}
+                  </span>
                 </Button>
               ))}
             </div>
           );
         })}
       </div>
-      {issues.length > 0 && (
-        <div className='flex items-center justify-between border-t border-borderColor px-1 py-stack'>
-          <span>
-            Check {issues.length} {issues.length === 1 ? 'seam' : 'seams'}
-          </span>
-          <span className='text-labelColor'>
-            Tolerance ±{tolerance.limit} {tolerance.unit}
-          </span>
-        </div>
-      )}
-      {issues.map(renderSeam)}
-      {ok.length > 0 && (
-        <details
-          onToggle={({ currentTarget }) => {
-            if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest' });
-          }}
-        >
-          <summary className='pair-line draft-check cursor-pointer'>
-            <span className='flex items-center gap-2 text-success'>
-              <CheckIcon /> {ok.length} of {seams.length} {seams.length === 1 ? 'seam' : 'seams'}{' '}
-              within tolerance
+      <div className='draft-seams'>
+        <ReviewNotes review={snapshot.review} />
+        {issues.length > 0 && (
+          <div className='flex items-center justify-between border-t border-borderColor px-1 py-stack'>
+            <span>
+              Check {issues.length} {issues.length === 1 ? 'seam' : 'seams'}
             </span>
-            <span className='flex items-center gap-2 whitespace-nowrap text-labelColor'>
-              ±{tolerance.limit} {tolerance.unit} <ChevronDownIcon />
+            <span className='text-labelColor'>
+              Tolerance ±{tolerance.limit} {tolerance.unit}
             </span>
-          </summary>
-          {ok.map(renderSeam)}
-        </details>
-      )}
+          </div>
+        )}
+        {issues.map(renderSeam)}
+        {ok.length > 0 && (
+          <details
+            onToggle={({ currentTarget }) => {
+              if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest' });
+            }}
+          >
+            <summary className='pair-line draft-check cursor-pointer'>
+              <span className='flex items-center gap-2 text-success'>
+                <CheckIcon /> {ok.length} of {seams.length} {seams.length === 1 ? 'seam' : 'seams'}{' '}
+                within tolerance
+              </span>
+              <span className='flex items-center gap-2 whitespace-nowrap text-labelColor'>
+                ±{tolerance.limit} {tolerance.unit} <ChevronDownIcon />
+              </span>
+            </summary>
+            {ok.map(renderSeam)}
+          </details>
+        )}
+      </div>
     </>
   );
 }

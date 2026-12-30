@@ -357,3 +357,16 @@
     display: none;
   }
 }
+@media (any-pointer: coarse) {
+  [data-contour-focus] [data-contour-tools] > footer button,
+  [data-contour-focus] [data-desk-panel] button,
+  [data-contour-focus] [data-internal-editor] footer button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (any-pointer: coarse) and (max-width: 767px) {
+  [data-contour-focus]:has([data-contour-tools] > footer[data-editing]) {
+    --contour-footer: 100px;
+  }
+}

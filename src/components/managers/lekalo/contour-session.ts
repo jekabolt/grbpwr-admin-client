@@ -1,3 +1,4 @@
+import { extractOperation, type ExtractOperation } from './desk-extract';
 import { pathNodes } from './desk-path';
 import { shirtDartsSchema } from './darts';
 import { internalPatchSchema, type InternalPatch } from './internal-desk';
@@ -13,6 +14,15 @@ import type { ContourPlan, PairStep, Proposal } from './contour-review';
 import type { ShirtFixture } from './fixture';
 
 export type ContourOperation =
+  | ExtractOperation
+  | {
+      kind: 'dart';
+      seed: string;
+      dartId: string;
+      at: import('./fixture').ShirtPoint;
+      fraction: number;
+      fixed: 'before' | 'after';
+    }
   | import('./hand-geometry').ShapeEdit
   | { kind: 'split'; start: string; ratio: number; sewing: boolean; seed: string }
   | { kind: 'smooth'; start: string; sewing: boolean; seed: string }
@@ -34,7 +44,16 @@ export type HandPair = {
     },
   ];
 };
+export type FitStep =
+  | PairStep
+  | { pieceId: string; proposal: Proposal }
+  | {
+      pieceId: string;
+      operation: Extract<ContourOperation, { kind: 'reshape' | 'split' | 'allowance' }>;
+    };
+export type FitCommand = { pieceId: string; fitting: string; steps: FitStep[] };
 export type DeskCommand =
+  | FitCommand
   | { pieceId: string; internal: InternalPatch }
   | { pieceId: string; rules: Rule[] }
   | HandPair
@@ -61,11 +80,19 @@ export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
     );
     return { ...parent, rules };
   }
-  const next = runGeometry(parent, step);
+  // One fitting operation can touch several pieces. Check the finished assembly
+  // before making any part of it visible in the history.
+  const next =
+    'fitting' in step
+      ? step.steps.reduce<ContourPlan>((plan, part) => runGeometry(plan, part), parent)
+      : runGeometry(parent, step);
   assertRules(next.candidate, parent.rules, parent.poms);
   return { ...next, rules: parent.rules };
 }
-function runGeometry(parent: ContourPlan, step: Exclude<DeskCommand, { rules: Rule[] }>) {
+function runGeometry(
+  parent: ContourPlan,
+  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand>,
+) {
   if ('internal' in step) {
     if (!parent.internal) throw Error('Internal geometry unavailable.');
     return parent.internal.update(step.internal);
@@ -166,20 +193,49 @@ const reshape = z.object({
   points: z.array(point).min(2).max(32768),
   keepLength: z.boolean().optional(),
   nativeBend: z.boolean().optional(),
+  sourceMm: z.array(z.number().finite().nonnegative()).min(2).max(32768).optional(),
   nodes: pathNodes.optional(),
 });
 const newNotch = z.object({ kind: z.literal('notch'), at: point, id: z.string().uuid() });
 const side = z.object({ pieceId: key, operation: z.union([reshape, newNotch]) });
+const split = z.object({ kind: z.literal('split'), ...station, ratio: z.number().gt(0).lt(1) });
+const allowance = z.object({
+  kind: z.literal('allowance'),
+  profile: allowanceProfileSchema.optional(),
+});
 const operation = z.discriminatedUnion('kind', [
+  extractOperation,
   reshape,
-  z.object({ kind: z.literal('split'), ...station, ratio: z.number().gt(0).lt(1) }),
+  z.object({
+    kind: z.literal('dart'),
+    seed: z.string().uuid(),
+    dartId: key,
+    at: point,
+    fraction: z.number().gt(0).lte(1),
+    fixed: z.enum(['before', 'after']),
+  }),
+  split,
   z.object({ kind: z.literal('smooth'), ...station }),
   z.object({ kind: z.literal('delete'), key }),
   newNotch,
   z.object({ kind: z.literal('remove-notch'), id: key }),
-  z.object({ kind: z.literal('allowance'), profile: allowanceProfileSchema.optional() }),
+  allowance,
+]);
+const fitStep = z.union([
+  z.object({ pieceId: key, operation: z.union([reshape, split, allowance]) }).strict(),
+  z
+    .object({
+      pieceId: key,
+      proposal: z.object({ move, target: target.optional(), repair: repair.optional() }),
+    })
+    .strict(),
+  z.object({ pieceId: key, move, target }).strict(),
+  z.object({ pieceId: key, repair }).strict(),
 ]);
 const command = z.union([
+  z
+    .object({ pieceId: key, fitting: key.max(160), steps: z.array(fitStep).min(1).max(16) })
+    .strict(),
   z.object({ pieceId: key, internal: internalPatchSchema }).strict(),
   z.object({ pieceId: key, rules: z.array(ruleSchema) }).strict(),
   z.object({ pieceId: key, seamId: key, pair: z.tuple([side, side]) }).strict(),

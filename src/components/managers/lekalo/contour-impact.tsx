@@ -9,6 +9,7 @@ import type { Consequence } from './contour-dependencies';
 import type { ShirtFixture } from './fixture';
 
 function action(step: DeskCommand) {
+  if ('fitting' in step) return step.fitting;
   if ('internal' in step) {
     const patch = step.internal;
     if (patch.darts) return 'Dart changed';
@@ -22,6 +23,8 @@ function action(step: DeskCommand) {
       : 'Curves shaped together';
   if ('operation' in step)
     return {
+      extract: 'Piece extracted',
+      dart: 'Dart transferred',
       reshape: 'Edge reshaped',
       split: 'Point added',
       smooth: 'Curve smoothed',
@@ -86,6 +89,19 @@ export function DraftImpact({
     return () => highlight(undefined);
   }, [current, measure, highlight]);
   function piece(id: string, focus?: Consequence['paths'], width?: number) {
+    if (!source.pieces.some((p) => p.pieceId === id))
+      return (
+        <div key={id} className='flex flex-col items-center'>
+          <DraftShape
+            original={plan.candidate}
+            fixture={plan.candidate}
+            id={id}
+            edits={[]}
+            focus={focus}
+          />
+          <span>{name(id)} · new</span>
+        </div>
+      );
     return (
       <Command key={id} label={'Edit ' + name(id) + ' on the desk'} onClick={() => onPiece(id)}>
         <span className='flex w-full min-w-0 flex-col items-center whitespace-normal normal-case'>
@@ -119,9 +135,9 @@ export function DraftImpact({
       )}
       {current === 'Seams' && (
         <>
+          <div data-impact-paper=''>{ids.map((id) => piece(id))}</div>
           <div className='py-stack text-labelColor'>Select a seam to compare both sides</div>
-          {children}
-          <div className='grid grid-cols-2 gap-1 py-stack'>{ids.map((id) => piece(id))}</div>
+          <div data-impact-links=''>{children}</div>
         </>
       )}
       {current === 'Measures' && measure && (
@@ -175,102 +191,110 @@ export function DraftImpact({
           ))}
         </div>
       )}
-      {current === 'Edits' &&
-        ids.map((id) => {
-          const updated = new Set(
-            steps.flatMap((s) => ('internal' in s ? s.internal.put.map((m) => m.id) : [])),
-          );
-          const drawings =
-            plan.internal?.marks.filter((m) => m.pieceId === id && updated.has(m.id)) ?? [];
-          // Describe the final drawing once, even if it was resized several times.
-          const details = new Map<string, string>();
-          for (const m of drawings) {
-            const r = m.internalRecipe;
-            if (r?.kind === 'pocket')
-              details.set(m.id, 'Pocket · ' + r.width + ' × ' + mm(r.height));
-            else if (r?.kind === 'topstitch') {
-              const count = drawings.filter(
-                (d) => d.internalRecipe?.kind === 'topstitch' && d.internalRecipe.group === r.group,
-              ).length;
-              details.set(r.group, 'Topstitch · ' + count + (count === 1 ? ' row' : ' rows'));
-            } else if (r?.kind === 'pleat') details.set(r.group, 'Pleat · ' + mm(r.depth));
-            else if (m.stationPair) details.set(m.stationPair.group, 'Matched marks changed');
-          }
-          const notes = effects.filter((e) => e.pieceId === id && !e.measurement);
-          const actions = steps
-            .filter(
-              (step) =>
-                step.pieceId === id ||
-                ('internal' in step && step.internal.put.some((m) => m.pieceId === id)) ||
-                ('pair' in step && step.pair[1].pieceId === id),
-            )
-            .filter((step) => {
-              if (!('operation' in step)) return true;
-              if (step.operation.kind === 'allowance')
-                return !notes.some((e) => /allowance/i.test(e.label));
-              if (step.operation.kind === 'notch' || step.operation.kind === 'remove-notch')
-                return !notes.some((e) => /notch/i.test(e.label));
-              return true;
-            })
-            .map(action);
-          const highlighted =
-            focusRow?.id === id
-              ? notes.filter((n) => n.label === focusRow.label && n.paths?.length)
-              : [];
-          const paths = (highlighted.length ? highlighted : notes).flatMap((e) => e.paths ?? []);
-          if (!highlighted.length)
-            for (const m of drawings) paths.push(markPath(plan.candidate, m));
-          const rows = [
-            ...new Set([
-              ...details.values(),
-              ...actions.filter(Boolean),
-              ...notes.map((e) => e.label),
-            ]),
-          ];
-          return (
-            <div
-              key={id}
-              data-draft-effects={id}
-              className='grid grid-cols-[36%_1fr] items-center gap-2 border-b border-borderColor py-stack'
-            >
-              {piece(id, paths.length ? paths : undefined)}
-              <div>
-                {!!drawings.length && (
-                  <Command onClick={() => onDrawing(id, drawings.at(-1)!.id)}>
-                    Edit lines · {drawings.length}
-                  </Command>
-                )}
-                {rows.length
-                  ? rows.map((label) =>
-                      notes.some((n) => n.label === label && n.paths?.length) ? (
-                        <Command
-                          key={label}
-                          pressed={highlighted.some((n) => n.label === label)}
-                          onClick={() =>
-                            setFocusRow(
-                              highlighted.some((n) => n.label === label)
-                                ? undefined
-                                : { id, label },
-                            )
-                          }
-                        >
-                          <span className='whitespace-normal text-left normal-case underline underline-offset-2'>
+      {current === 'Edits' && (
+        <div data-impact-paper=''>
+          {ids.map((id) => {
+            const updated = new Set(
+              steps.flatMap((s) => ('internal' in s ? s.internal.put.map((m) => m.id) : [])),
+            );
+            const drawings =
+              plan.internal?.marks.filter((m) => m.pieceId === id && updated.has(m.id)) ?? [];
+            // Describe the final drawing once, even if it was resized several times.
+            const details = new Map<string, string>();
+            for (const m of drawings) {
+              const r = m.internalRecipe;
+              if (r?.kind === 'pocket')
+                details.set(m.id, 'Pocket · ' + r.width + ' × ' + mm(r.height));
+              else if (r?.kind === 'topstitch') {
+                const count = drawings.filter(
+                  (d) =>
+                    d.internalRecipe?.kind === 'topstitch' && d.internalRecipe.group === r.group,
+                ).length;
+                details.set(r.group, 'Topstitch · ' + count + (count === 1 ? ' row' : ' rows'));
+              } else if (r?.kind === 'pleat') details.set(r.group, 'Pleat · ' + mm(r.depth));
+              else if (m.stationPair) details.set(m.stationPair.group, 'Matched marks changed');
+            }
+            const notes = effects.filter((e) => e.pieceId === id && !e.measurement);
+            const actions = steps
+              .filter(
+                (step) =>
+                  step.pieceId === id ||
+                  ('fitting' in step && step.steps.some((p) => p.pieceId === id)) ||
+                  ('operation' in step &&
+                    step.operation.kind === 'extract' &&
+                    step.operation.id === id) ||
+                  ('internal' in step && step.internal.put.some((m) => m.pieceId === id)) ||
+                  ('pair' in step && step.pair[1].pieceId === id),
+              )
+              .filter((step) => {
+                if (!('operation' in step)) return true;
+                if (step.operation.kind === 'allowance')
+                  return !notes.some((e) => /allowance/i.test(e.label));
+                if (step.operation.kind === 'notch' || step.operation.kind === 'remove-notch')
+                  return !notes.some((e) => /notch/i.test(e.label));
+                return true;
+              })
+              .map(action);
+            const highlighted =
+              focusRow?.id === id
+                ? notes.filter((n) => n.label === focusRow.label && n.paths?.length)
+                : [];
+            const paths = (highlighted.length ? highlighted : notes).flatMap((e) => e.paths ?? []);
+            if (!highlighted.length)
+              for (const m of drawings) paths.push(markPath(plan.candidate, m));
+            const rows = [
+              ...new Set([
+                ...details.values(),
+                ...actions.filter(Boolean),
+                ...notes.map((e) => e.label),
+              ]),
+            ];
+            return (
+              <div
+                key={id}
+                data-draft-effects={id}
+                className='grid grid-cols-[36%_1fr] items-center gap-2 border-b border-borderColor py-stack'
+              >
+                {piece(id, paths.length ? paths : undefined)}
+                <div>
+                  {!!drawings.length && (
+                    <Command onClick={() => onDrawing(id, drawings.at(-1)!.id)}>
+                      Edit lines · {drawings.length}
+                    </Command>
+                  )}
+                  {rows.length
+                    ? rows.map((label) =>
+                        notes.some((n) => n.label === label && n.paths?.length) ? (
+                          <Command
+                            key={label}
+                            pressed={highlighted.some((n) => n.label === label)}
+                            onClick={() =>
+                              setFocusRow(
+                                highlighted.some((n) => n.label === label)
+                                  ? undefined
+                                  : { id, label },
+                              )
+                            }
+                          >
+                            <span className='whitespace-normal text-left normal-case underline underline-offset-2'>
+                              {label}
+                            </span>
+                          </Command>
+                        ) : (
+                          <div key={label} className='py-1'>
                             {label}
-                          </span>
-                        </Command>
-                      ) : (
-                        <div key={label} className='py-1'>
-                          {label}
-                        </div>
-                      ),
-                    )
-                  : drawings.length
-                    ? null
-                    : 'Contour changed'}
+                          </div>
+                        ),
+                      )
+                    : drawings.length
+                      ? null
+                      : 'Contour changed'}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

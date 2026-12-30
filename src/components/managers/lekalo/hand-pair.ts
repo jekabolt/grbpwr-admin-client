@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import type { ShirtFixture } from './fixture';
 import {
   planSeamWalk,
@@ -33,7 +34,7 @@ export function pairedNotch(plan: SeamWalkPlan, progress: number, seamId: string
     if (!contact) throw new Error('Select a position on both edges.');
     return {
       pieceId: contact.run.pieceId,
-      operation: { kind: 'notch' as const, id: crypto.randomUUID(), at: contact.at },
+      operation: { kind: 'notch' as const, id: uuidv4(), at: contact.at },
     };
   }
   const a = mark('a'),
@@ -144,7 +145,7 @@ export function pairedBend(
     end: b.end,
     lo,
     hi,
-    seed: crypto.randomUUID(),
+    seed: uuidv4(),
     points,
   };
   return {
