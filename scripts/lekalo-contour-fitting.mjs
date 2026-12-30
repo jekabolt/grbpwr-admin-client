@@ -119,12 +119,26 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await page.mouse.up();
   await result();
   await page.keyboard.press('Escape');
-  const fixed = await center(board.locator('[data-fit-dimension] circle').first());
+  await board.locator('[data-fit-result]').waitFor({ state: 'hidden', timeout: 5000 });
+  // Store material stations, not pixels from the resized preview footer.
+  const stations = await board
+    .locator('[data-fit-dimension] circle')
+    .evaluateAll((nodes) => nodes.map((c) => [c.cx.baseVal.value, c.cy.baseVal.value]));
+  assert.equal(stations.length, 2);
   await ctl(/^choose reference points$/i);
-  const tap = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
-  await tap(fixed);
-  await tap(origin);
-  assert.ok((await grip.count()) === 1, 'manual reference');
+  for (const entry of stations) {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    const [x, y] = await svg.evaluate((el, [x, y]) => {
+      const p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM());
+      return [p.x, p.y];
+    }, entry);
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+  }
+  await grip.waitFor({ state: 'attached', timeout: 5000 });
+  assert.equal(await grip.count(), 1, 'manual reference');
   await ctl(/^choose reference points$/i);
   if (!touch) {
     await board.getByRole('textbox').first().fill('201');
@@ -211,10 +225,11 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await table(/^resume$/i);
   await desk.locator('[data-session-bar]').waitFor({ timeout: 12000 });
   assert.deepEqual((await draft()).past, saved.past);
-  await table(/^apply all$/i);
+  await main(/^apply all$/i);
   if (await desk.locator('[data-desk-panel="warnings"]').isVisible())
     await table(/^apply anyway$/i);
-  await desk.waitFor({ state: 'hidden', timeout: 9000 });
+  await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 9000 });
+  assert.equal(await draft(), null);
   await main(/^undo$/i);
   assert.equal(await outline(), initial);
   await main(/^redo$/i);
