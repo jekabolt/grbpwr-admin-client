@@ -279,7 +279,18 @@ it.skipIf(!source || !rule || !existsSync(rule))(
       await expect(restoreSizeRange(reopened, 'M', { ...range, rows })).rejects.toThrow();
     }
     await expect(restoreSizeRange(files, 'M', range)).rejects.toThrow();
-    expect(await collectSizeRange(reopened, restored)).toEqual(range);
+    // The full ZIP also carries inherited construction for the new archive identity.
+    const construction = first.editable.sizeRange!.construction!;
+    expect(construction.map((r) => r.size).sort()).toEqual(['L', 'S', 'XL', 'XS']);
+    const collected = (await collectSizeRange(reopened, restored))!;
+    // Storage insertion order can differ from the DXF size order.
+    const bySize = (rows: typeof range.rows) =>
+      [...rows].sort((a, b) => a.size.localeCompare(b.size));
+    expect({ ...collected, rows: bySize(collected.rows) }).toEqual({
+      ...range,
+      rows: bySize(range.rows),
+      construction,
+    });
     // On the cutting table L is a fitting size. It must see the same
     // independent cuts as M without sharing unrelated projects.
     const large = await readShirtPatternSource(files, 'L');

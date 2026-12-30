@@ -750,7 +750,7 @@ export function usePointBindingTool({
     }
   }
 
-  const field = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+  const field = 'max-w-full';
   const originalPoints = mark && patternMarkControls(fixture, mark).points;
   const originalPoint = originalPoints?.[draft?.index ?? 0];
   const corners = originalPoints?.map((p, _, points) => {
