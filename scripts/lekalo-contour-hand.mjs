@@ -204,11 +204,26 @@ export async function hand({ editor, center, useWebKit, width }) {
     await closeEnough(saved);
     await command('trace');
     await closeEnough(saved);
+    const points = await span.getAttribute('points');
+    const view = await span.evaluate((line) => line.ownerSVGElement.getAttribute('viewBox'));
     await command('measure');
     const live = page.locator('[data-contour-panel=ruler]');
     await live.waitFor({ timeout: 4000 });
     await command('measure');
     await live.waitFor({ state: 'hidden', timeout: 4000 });
+    assert.equal(
+      await span.getAttribute('points'),
+      points,
+      'Measuring must preserve the whole arc',
+    );
+    // The ruler releases its canvas space before ResizeObserver restores the SVG camera.
+    await page.waitForFunction(
+      (previous) =>
+        document.querySelector('[data-hand-span]')?.ownerSVGElement?.getAttribute('viewBox') ===
+        previous,
+      view,
+      { timeout: 2000 },
+    );
     await closeEnough(saved);
     await command('multi');
     assert.equal(await button(/^multi$/i).getAttribute('aria-pressed'), 'true');
