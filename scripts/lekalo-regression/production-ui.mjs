@@ -187,10 +187,26 @@ try {
               throw Error('Unexpected grading lens');
             const active = await address.getAttribute('data-grade-check');
             const visible = (await address.getAttribute('data-grade-compare')).split(' ');
-            const selected = await grade
-              .getByLabel('Graded piece', { exact: true })
-              .first()
-              .inputValue();
+            const picker = grade.getByLabel('Graded piece', { exact: true }).first();
+            const selected = await picker.inputValue();
+            if (touch) {
+              await picker.waitFor({ state: 'visible' });
+              const reachable = await picker.evaluate((select) => {
+                const b = select.getBoundingClientRect();
+                const x = b.left + b.width / 2;
+                const y = b.top + b.height / 2;
+                const hits = (dx, dy) => document.elementFromPoint(x + dx, y + dy) === select;
+                return (
+                  Math.min(b.width, b.height) >= 43.9 &&
+                  hits(0, 0) &&
+                  hits(0, -20) &&
+                  hits(0, 20) &&
+                  hits(-20, 0) &&
+                  hits(20, 0)
+                );
+              });
+              if (!reachable) throw Error('Graded piece selector is clipped or covered');
+            }
             r.grade = {
               active,
               visible,

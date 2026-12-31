@@ -191,12 +191,14 @@ async function exercisePairs(base, drawing, edits, draw, r, source, archive) {
         if (archive) {
           const output = await makeShirtProjectDownload(preview, source, {
             ...archive.project,
+            gradingRules: archive.document.rul,
             artwork: new Map(
               archive.artwork.map((item) => [item.pieceId, { ...item, bytes: item.blob }]),
             ),
             editable: { ...archive.editable, edits: next },
           });
           const copy = await readShirtProjectArchive(new File([output.blob], 'paired.zip'));
+          equal(copy.project.gradingRules, archive.project.gradingRules, 'Pair changed ZIP rules');
           const reopened = await loadArchive(copy);
           const restored = productionDrawing(reopened.base, copy);
           equal(json(copy.editable.edits), json(next), 'Missing allowance after save');
@@ -236,10 +238,12 @@ async function project(file, r) {
   const artwork = new Map(a.artwork.map((item) => [item.pieceId, { ...item, bytes: item.blob }]));
   const output = await makeShirtProjectDownload(changed, source, {
     ...a.project,
+    gradingRules: a.document.rul,
     artwork,
     editable: { ...a.editable, edits },
   });
   const b = await readShirtProjectArchive(new File([output.blob], 'roundtrip.zip'));
+  equal(b.project.gradingRules, a.project.gradingRules, 'ZIP grading rules changed');
   const reopened = await loadArchive(b);
   equal(
     archiveOutlineChanges(b.project, reopened.fixture),
