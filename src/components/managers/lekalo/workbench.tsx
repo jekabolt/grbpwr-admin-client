@@ -13,7 +13,7 @@ import { ProductionReview, type ProductionEntry } from './production-review';
 import { defaultProduction } from './production-check';
 import { useProductionCheck } from './use-production-check';
 import { checkPairTransaction, pairEdit } from './production-pair';
-import { changeSourceMark, checkPlacedMark } from './production-marks';
+import { changeSourceMark, checkPlacedMark, reviewMarks } from './production-marks';
 import { FlatDrawingIssue } from './loose-pattern';
 import { FlatPreview } from './flat-preview';
 import { NativeReview } from './native-review';
@@ -11640,6 +11640,26 @@ function ShirtWorkbench({
       const piece = candidate.pieces.find((p) => p.pieceId === id);
       if (!piece) throw new Error('Piece unavailable.');
       const edit = currentEdit(id);
+      if (op.kind === 'production') {
+        const repair = op.repair;
+        const rows = reviewMarks(base, next);
+        const item = repair.action === 'pair' ? undefined :
+          rows.find((r) => r.id === id && r.mark.key === repair.key && !r.choice);
+        if (!item && repair.action !== 'pair') throw Error('Review the original notch again.');
+        const patch = repair.action === 'pair' ? pairEdit(base, candidate, id, edit, repair) : {
+          ...edit, importStamp: undefined, nativeMarks: changeSourceMark(next, item!, repair),
+        };
+        const result = preparePieceEdit(id, patch, undefined, undefined, next, candidate, snapshot);
+        const plan = contourPlan(result.edited, result.next, marks, id, undefined, write, snapshot, draftDarts, source);
+        if (repair.action === 'pair') {
+          checkPairTransaction(base, candidate, plan.candidate, next, result.next, id, repair);
+        } else {
+          if (repair.action === 'edge') checkPlacedMark(plan.candidate, rows, item!);
+          checkChangedPieces(candidate, plan.candidate,
+            new Set(Object.keys(result.next).filter((key) => result.next[key] !== next[key])));
+        }
+        return plan;
+      }
       if (op.kind === 'extract') {
         const derived = extractPiece(candidate, id, op);
         const workspace = { ...geometry, pieces: [...geometry.pieces, derived] };

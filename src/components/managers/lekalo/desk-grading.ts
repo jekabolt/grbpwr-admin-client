@@ -455,6 +455,10 @@ export async function inspectGrade(
     if (inspection && embedded) throw Error('Cut outlines only. No seam assembly to check.');
     if (row.shapes.length !== ids.length) throw Error('A changed piece has no matching grade.');
     if (!geometry) throw Error('Missing pattern geometry.');
+    if (state.past.some((step) => 'operation' in step && step.operation.kind === 'production'))
+      throw Error(
+        'A source mark or a missing outline needs confirmation on each size. Keep this repair on the current size.',
+      );
     if (state.past.some((step) => 'operation' in step && step.operation.kind === 'dart'))
       throw Error('Dart transfer needs a graded dart reference.');
     if (

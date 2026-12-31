@@ -84,6 +84,7 @@ export function assertNativeMarks(size: Outline) {
     throw new ProductionError({
       code: 'notch',
       mark: issue.key,
+      paths: [[issue.n.at], [issue.n.at, issue.q]],
       index: issue.index,
       detail: issue.why,
     });

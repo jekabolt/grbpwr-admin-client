@@ -26,6 +26,14 @@ function action(step: DeskCommand) {
       : 'Curves shaped together';
   if ('operation' in step)
     return {
+      production:
+        step.operation.kind === 'production' && step.operation.repair.action === 'pair'
+          ? step.operation.repair.mode === 'zero'
+            ? 'Cut on stitch line'
+            : 'Allowance · ' + mm(step.operation.repair.mm)
+          : step.operation.kind === 'production' && step.operation.repair.action === 'internal'
+            ? 'Notch kept as internal line'
+            : 'Notch placed on cut',
       extract: 'Piece extracted',
       dart: 'Dart transferred',
       reshape: 'Edge reshaped',

@@ -112,10 +112,10 @@ export async function interruptions({ editor, center, useWebKit }) {
       continue;
     }
     await at(point);
-    if (await button(/^move$/i).count()) {
-      await tap(/^move$/i);
+    if (await button(/^(?:move|x \/ y)$/i).count()) {
+      await tap(/^(?:move|x \/ y)$/i);
       await tools
-        .locator('[data-contour-panel]')
+        .locator('[data-contour-panel], [data-motion-menu]')
         .getByRole('button', { name: 'Down', exact: true })
         .tap();
     }

@@ -56,12 +56,15 @@ import type {
   PieceSpec,
   PtMm,
 } from '../types';
+import { drillMarkOf } from '../gate/drill-mark';
 import { PATIMPORT } from '../types';
 import { stripSpikes } from '../spikes';
 import { transformCutLoops } from '../semantics/geom';
 import { fitGrainInside, grainOutsideMm, pointOnRings } from '../semantics/grain-inside';
 import {
   IDENTITY,
+  DRILL_SQUARE_MM,
+  DRILL_CIRCLE_SEGMENTS,
   WRITE_SIMPLIFY_MM,
   applyAffine,
   areaOf,
@@ -91,14 +94,39 @@ const NOTCH_SNAP_WARN_MM = 1.5;
 export const GRAIN_SHAFT_MM = 180;
 export const GRAIN_BARB_BACK_MM = 27;
 export const GRAIN_BARB_SIDE_MM = 13.5;
-export const DRILL_SQUARE_MM = 10;
-/** A button mark is written as CLO draws it: a closed 20-gon of the button's diameter. */
-export const DRILL_CIRCLE_SEGMENTS = 20;
+export { DRILL_SQUARE_MM, DRILL_CIRCLE_SEGMENTS } from './geom';
 export const LAYOUT_GAP_MM = 50;
 export const LAYOUT_ROW_MAX_MM = 4000;
 
 /** A coordinate as the writer prints it (6 decimals), read back. */
 const onGrid = (v: number) => Number(num(v));
+// On layer 8 the vertex count is part of the drill symbol. Split one
+// straight segment without changing the locus, winding or first point of
+// an internal line that would otherwise be an exact drill after rounding.
+// Never do this to a drill, to a mirror axis or to an open construction line.
+function closedInternal(pts: PtMm[]) {
+  if (pts.length !== 4 && pts.length !== DRILL_CIRCLE_SEGMENTS) return pts;
+  const written = pts.map(({ x, y }) => ({ x: onGrid(x), y: onGrid(y) }));
+  if (!drillMarkOf({ closed: true, pts: written })) return pts;
+  let index = 0,
+    longest = 0;
+  for (const [i, a] of written.entries()) {
+    const b = written[(i + 1) % written.length]!;
+    const size = Math.hypot(b.x - a.x, b.y - a.y);
+    if (size > longest) {
+      longest = size;
+      index = i;
+    }
+  }
+  const a = pts[index]!,
+    b = pts[(index + 1) % pts.length]!;
+  return [
+    ...pts.slice(0, index + 1),
+    { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    ...pts.slice(index + 1),
+  ];
+}
+
 export const UNI_TOKEN = 'UNI';
 
 export type PlannedNotch = {
@@ -696,7 +724,7 @@ export function planBlocks(
             f.label === 'draft-cad:dart' || f.label === 'draft-cad:fish-eye'
               ? f.pts
               : f.closed
-                ? simplify(f.pts, true, WRITE_SIMPLIFY_MM)
+                ? closedInternal(simplify(f.pts, true, WRITE_SIMPLIFY_MM))
                 : densifyOpen2(simplify(f.pts, false, WRITE_SIMPLIFY_MM)),
           closed: f.closed,
           ...(isAuthoredInternalLabel(f.label) ? { authoredLabel: f.label } : {}),

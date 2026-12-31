@@ -1,3 +1,4 @@
+import { writtenInternalPaths } from 'lib/pattern-import/adapters/dxf/written-internal';
 import {
   decodeAuthoredAllowanceCorner,
   matchesAuthoredAllowanceCorner,
@@ -951,8 +952,19 @@ function blockPiece(
       sizeMm: p.pts.length === 1 ? 0 : (bb.maxX - bb.minX + bb.maxY - bb.minY) / 2,
     });
   }
+  // The writer puts internal contours before drill symbols on layer 8.
+  const savedLines = writtenInternalPaths(
+    group.block ? read.meta.pieceNamesByBlock?.get(group.block)?.writtenMarks : undefined,
+    paths.filter((p) => layerOfPath(p) === '8'),
+    paths.filter((p) => layerOfPath(p) === '6').length,
+    drills,
+  );
   for (const p of internalPaths) {
     if (roles[p.id]) continue;
+    if (savedLines?.has(p.id)) {
+      roles[p.id] = 'internal';
+      continue;
+    }
     if (p.closed && p.pts.length >= 4) {
       const bb = bboxOf(p.pts);
       const w = bb.maxX - bb.minX;

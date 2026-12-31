@@ -1623,6 +1623,22 @@ span[data-ruler-launch] {
   width: max-content;
   box-sizing: border-box;
 }
+[data-chain-controls] {
+  width: min(21rem, 100%);
+}
+[data-contour-focus] [data-at-drawing='chain'] {
+  width: min(22rem, 100%);
+}
+@media (pointer: coarse) {
+  [data-contour-focus] [data-chain-controls] select {
+    min-height: 44px;
+  }
+}
+[data-contour-focus] [data-chain-controls] select {
+  border: 0;
+  padding-inline-start: 0.25rem;
+  font-size: inherit;
+}
 [data-at-drawing] [data-contour-field] {
   order: 0;
   flex: 0 1 auto;
