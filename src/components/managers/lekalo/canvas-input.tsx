@@ -58,6 +58,13 @@ export function AtDrawing({
       const frame = bounds(root);
       const mark = root.querySelector(target)?.getBoundingClientRect();
       const { width: w, height: h } = el.getBoundingClientRect();
+      // At high zoom a seam may cross every candidate. Keep the viewport
+      // controls reachable even when the seam would score a smaller overlap.
+      if (kind === 'chain') {
+        const actions = root.querySelector('[data-paper-actions]')?.getBoundingClientRect();
+        if (actions?.height && actions.bottom + 6 + h <= frame.bottom)
+          frame.top = Math.max(frame.top, actions.bottom + 6);
+      }
       // A joint can bring the selection outside the visible paper. Rank
       // positions from the nearest visible point, so distant coordinates never
       // outweigh the cost of covering a control at the edge of the viewport.
