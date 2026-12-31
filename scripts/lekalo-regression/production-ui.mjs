@@ -35,6 +35,23 @@ let page,
   iter = 0;
 const btn = (name) => page.getByRole('button', { name, exact: true }).first();
 const shapes = '[data-cad-zero-connect-piece]';
+async function checkPairLabel(button) {
+  await button.waitFor({ state: 'visible' });
+  const fits = await button.evaluate(async (el) => {
+    await document.fonts.ready;
+    const rect = el.getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return [...text.getClientRects()].every(
+      (r) =>
+        r.left >= rect.left &&
+        r.right <= rect.right &&
+        r.top >= rect.top &&
+        r.bottom <= rect.bottom,
+    );
+  });
+  if (!fits) throw Error('Clipped size comparison label: ' + (await button.innerText()));
+}
 try {
   for (const item of cases) {
     const { id, path, name, rul } = item;
@@ -166,6 +183,7 @@ try {
             for (const [k, pair] of (old.issue.pairs ?? []).entries()) {
               if (!k) continue;
               await review.getByLabel('Compare size pair').selectOption(String(k));
+              await checkPairLabel(compare);
               await press(compare);
               const studio = page.locator('#lekalo-grade-studio');
               const banner = studio.locator('[data-grade-check]');
@@ -178,6 +196,7 @@ try {
               await press(studio.getByRole('button', { name: 'Return to DXF check' }));
               await review.locator('[data-production-file=blocked]').waitFor({ timeout: 65000 });
             }
+            await checkPairLabel(compare);
             const label = await compare.innerText({ timeout: 22000 });
             await press(compare);
             const grade = page.locator('#lekalo-grade-studio');
@@ -263,6 +282,8 @@ try {
             )
               throw Error('Different issue ' + r.title + ' ' + code);
             r.footer = await review.locator('footer').innerText();
+            const action = review.getByRole('button', { name: 'Compare sizes', exact: true });
+            if (await action.isVisible()) await checkPairLabel(action);
           }
           if (process.env.LEKALO_PAIR && (code === 'cut' || code === 'stitch')) {
             r.pair = await inspectPairUI(
