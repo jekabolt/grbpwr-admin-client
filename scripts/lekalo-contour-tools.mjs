@@ -251,6 +251,14 @@ export async function deskTools({ editor, center, useWebKit, width }) {
     );
     if (await tools.locator('[data-contour-keypad]').isVisible()) {
       await snap('keypad');
+      const seam = tools.locator('[data-at-drawing=seam]');
+      if (width === 390 && (await seam.isVisible())) {
+        const pad = await tools.locator('[data-contour-keypad]').boundingBox();
+        assert.ok(
+          pad.y + pad.height <= (await seam.boundingBox()).y + 1,
+          'Keypad covers the seam change',
+        );
+      }
       await main(/^hide keypad$/i);
     }
     assert.notEqual(await value(), chest);

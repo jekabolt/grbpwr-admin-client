@@ -74,6 +74,7 @@ export function EdgeAllowance({
           </Command>
         </div>
         <Fields
+          floating
           items={[
             {
               label: 'mm',

@@ -122,6 +122,26 @@ export async function fitting({ editor, center, useWebKit, width }) {
     if (touch) {
       const paper = board.locator('[data-desk-piece]').first();
       const camera = async () => [await paper.boundingBox(), await paper.getAttribute('viewBox')];
+      // Refitting after closing the manual references finishes in ResizeObserver.
+      // Compare only once the SVG viewport reflects this operation.
+      await paper.evaluate(async (el) => {
+        let prior;
+        for (let frame = 0; frame < 60; frame++) {
+          await new Promise(requestAnimationFrame);
+          const box = el.viewBox.baseVal;
+          const state = el.getAttribute('viewBox');
+          // viewBox uses millimetres. Compare aspect ratios, not mm to CSS pixels.
+          if (
+            state &&
+            state === prior &&
+            box.height > 0 &&
+            Math.abs((box.width / box.height) * el.clientHeight - el.clientWidth) < 1
+          )
+            return;
+          prior = state;
+        }
+        throw Error('Fit viewport did not settle');
+      });
       const start = await camera();
       await field.tap();
       const pad = board.locator('[data-contour-keypad]');
@@ -217,6 +237,37 @@ export async function fitting({ editor, center, useWebKit, width }) {
         path: 'test-results/r33/' + (useWebKit ? 'wk' : 'cr') + width + '-' + label + '.png',
       });
     };
+    await seam('Right side');
+    await board.locator('[data-compare-actions=optional]').waitFor({ timeout: 5000 });
+    assert.equal(await board.locator('[data-fit-options]').count(), 0);
+    await samePaper('quiet');
+    const compareButton = board.getByRole('button', { name: 'Compare corrections' });
+    if (touch && !useWebKit) {
+      const session = await page.context().newCDPSession(page);
+      const send = (type, ...touchPoints) =>
+        session.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const start = { ...(await center(compareButton)), id: 1 };
+      const check = async () =>
+        assert.equal(await compareButton.getAttribute('aria-pressed'), 'false');
+      await send('touchStart', start);
+      await send('touchMove', { ...start, x: start.x + 24 });
+      await send('touchMove', start);
+      await send('touchEnd');
+      await check();
+      await send('touchStart', start);
+      await send('touchStart', start, { x: width / 2, y: 200, id: 2 });
+      await send('touchEnd');
+      await check();
+      await send('touchStart', start);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await send('touchEnd');
+      await check();
+      await session.detach();
+    }
+    await press(compareButton);
+    await board.locator('[data-correction-comparison]').waitFor();
+    await press(compareButton);
+    assert.equal(await board.locator('[data-fit-options]').count(), 0);
     const list = board.getByLabel('Sewing seam');
     const labels = await list.locator('option').allTextContents();
     for (const name of labels.filter((s) => /armhole/i.test(s))) {
@@ -455,6 +506,10 @@ export async function fitting({ editor, center, useWebKit, width }) {
     assert.match(text, /planned ease/i);
     assert.match(text, /adjacent/i);
     assert.ok(await summary.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await ctl(/^angles & measurements$/i);
+    assert.match(await summary.innerText(), /angle increase/i);
+    await ctl(/^hide details$/i);
+    assert.doesNotMatch(await summary.innerText(), /angle increase/i);
     await snap('compare');
     await ctl(/^preview correction back$/i);
     await result();

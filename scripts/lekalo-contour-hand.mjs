@@ -127,6 +127,30 @@ export async function hand({ editor, center, useWebKit, width }) {
     assert.notEqual(await outline(), changed);
     await main(/^undo$/i);
     assert.equal(await outline(), changed);
+    const peer = await page.context().newPage();
+    const url = new URL('/draft-peer', page.url()).href;
+    await peer.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>peer</title>' }),
+    );
+    await peer.goto(url);
+    const key = await peer.evaluate(() =>
+      Object.keys(localStorage).find((k) => k.includes('lekalo:contour-draft:1:')),
+    );
+    assert.ok(key);
+    const updated = await peer.evaluate((key) => {
+      const text = localStorage.getItem(key) + ' ';
+      localStorage.setItem(key, text);
+      return text;
+    }, key);
+    await page.bringToFront();
+    await page
+      .getByText(/draft changed in another tab/i)
+      .first()
+      .waitFor({ timeout: 8000 });
+    await main(/^undo$/i);
+    assert.equal(await outline(), changed);
+    assert.equal(await peer.evaluate((k) => localStorage.getItem(k), key), updated);
+    await peer.close();
     console.log('Reopened saved pen handles and undid independent handle change', width);
     await page.close();
     return;
@@ -195,6 +219,16 @@ export async function hand({ editor, center, useWebKit, width }) {
   await span.waitFor({ timeout: 5000 });
   await snap('entry');
   const rail = page.locator('[data-tool-rail]');
+  if (touch)
+    assert.ok(
+      await rail
+        .locator('[data-rail-tool]')
+        .evaluateAll(
+          (nodes) =>
+            nodes.length > 0 && nodes.every((n) => n.offsetHeight >= 44 && n.offsetWidth >= 44),
+        ),
+      'Every drawing tool needs a full touch target',
+    );
   const command = (key) => press(rail.locator('[data-rail-tool=' + key + ']'));
   const anchor = await pos(0.5);
   await command('flip');
@@ -558,6 +592,10 @@ export async function gradeTest({ editor, center, useWebKit, width }) {
   await page.screenshot({
     path: 'test-results/hand/' + (useWebKit ? 'webkit' : 'chromium') + '-' + width + '-grades.png',
   });
+  const piece = screen.getByRole('button', { name: /edit side b on the desk/i });
+  await piece.scrollIntoViewIfNeeded();
+  await press(piece);
+  await screen.locator('[data-desk-panel=changes]').waitFor({ state: 'hidden', timeout: 5000 });
   await page.close();
 }
 export async function penTest({ editor, useWebKit, width }) {

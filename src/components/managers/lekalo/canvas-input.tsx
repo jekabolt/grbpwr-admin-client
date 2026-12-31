@@ -11,6 +11,7 @@ function bounds(root: HTMLElement) {
   const fit = root.querySelector('[data-fit-board]');
   const top = (
     fit?.querySelector(':scope > header') ??
+    root.querySelector('[data-draft-notice]') ??
     root.querySelector('[data-session-stack]') ??
     root.querySelector('[data-contour-tools] > header')
   )?.getBoundingClientRect().bottom;
@@ -57,17 +58,31 @@ export function AtDrawing({
       const frame = bounds(root);
       const mark = root.querySelector(target)?.getBoundingClientRect();
       const { width: w, height: h } = el.getBoundingClientRect();
-      const x = mark ? mark.left + mark.width / 2 : (frame.left + frame.right) / 2;
-      const y = mark ? mark.top + mark.height / 2 : frame.top;
+      // A joint can bring the selection outside the visible paper. Rank
+      // positions from the nearest visible point, so distant coordinates never
+      // outweigh the cost of covering a control at the edge of the viewport.
+      const x = mark
+        ? clamp(mark.left + mark.width / 2, frame.left, frame.right)
+        : (frame.left + frame.right) / 2;
+      const y = mark ? clamp(mark.top + mark.height / 2, frame.top, frame.bottom) : frame.top;
       const blocked = Array.from(
         root.querySelectorAll(
-          '[data-desk-tools],[data-tool-rail],[data-pattern-navigation] > div,[data-fit-consequences],[data-fit-actions],[data-endpoint],[data-table-actions],[data-layout-name],[data-blend-reach],[data-fit-dimension] text,[data-layout-delta],[data-desk-length],[data-contour-keypad]' +
+          '[data-desk-tools],[data-tool-rail],[data-pattern-navigation] > div,[data-fit-consequences],[data-fit-actions],[data-endpoint],[data-table-actions],[data-live-measure],[data-layout-name],[data-blend-reach],[data-fit-dimension] text,[data-layout-delta],[data-desk-length],[data-contour-keypad]' +
             (avoid ? ',' + avoid : ''),
         ),
       )
         .filter((n) => !el.contains(n))
         .map((n) => n.getBoundingClientRect())
         .filter((b) => b.width && b.height);
+      // A perfectly vertical or horizontal seam has a zero-width or zero-height
+      // SVG box. Reserve the stroke and its touch area on either side as well.
+      if (kind === 'selection') {
+        const edge = root.querySelector('[data-selected-contour-edge]')?.getBoundingClientRect();
+        if (edge && (edge.width || edge.height))
+          blocked.push(
+            new DOMRect(edge.left - 12, edge.top - 12, edge.width + 24, edge.height + 24),
+          );
+      }
       const gap = kind === 'joint' ? 60 : 34;
       const candidates = [
         [x + gap, y - h / 2],
@@ -78,6 +93,10 @@ export function AtDrawing({
         [x - w / 2, y - gap - h - 44],
         [x - w / 2, frame.bottom - h],
         [x - w / 2, frame.top],
+        [x + gap, y + gap],
+        [x - gap - w, y + gap],
+        [x + gap, y - gap - h],
+        [x - gap - w, y - gap - h],
       ] as const;
       const scores = candidates.map(([left, top], i) => {
         const rect = new DOMRect(
@@ -99,6 +118,8 @@ export function AtDrawing({
     const resizer = new ResizeObserver(place);
     resizer.observe(el);
     resizer.observe(root);
+    const stack = root.querySelector('[data-session-stack]');
+    if (stack) resizer.observe(stack);
     const observer = new MutationObserver(place);
     observer.observe(root, {
       subtree: true,
@@ -123,6 +144,17 @@ const warningSelector = '[data-contour-tools] > [role="alert"]';
 
 function keypadBounds(root: HTMLElement) {
   const frame = bounds(root);
+  const allowance = root.querySelector(
+    '[data-contour-panel]:not([data-selection-menu]):has([data-contour-allowance])',
+  );
+  if (allowance) frame.bottom = Math.min(frame.bottom, allowance.getBoundingClientRect().top - 4);
+  const dock = root.querySelector(
+    '[data-fit-board] [data-at-drawing], [data-contour-tools] [data-at-drawing=seam]',
+  );
+  if (dock && getComputedStyle(dock).position !== 'fixed') {
+    const rect = dock.getBoundingClientRect();
+    if (rect.height) frame.bottom = Math.min(frame.bottom, rect.top - 4);
+  }
   const warning = root.querySelector(warningSelector);
   if (warning && getComputedStyle(warning).visibility === 'visible') {
     frame.top = Math.max(frame.top, warning.getBoundingClientRect().bottom + 6);
@@ -141,12 +173,6 @@ export function useFloatingPad(open: boolean, right: boolean) {
       const frame = keypadBounds(root);
       const { width: w, height: h } = el.getBoundingClientRect();
       const last = saved.get(root);
-      const dock = root.querySelector<HTMLElement>(
-        '[data-fit-board] [data-at-drawing], [data-contour-tools] [data-at-drawing=seam]',
-      );
-      if (dock && getComputedStyle(dock).position !== 'fixed') {
-        frame.bottom = Math.min(frame.bottom, dock.getBoundingClientRect().top - 4);
-      }
       const obstacles = Array.from(
         root.querySelectorAll(
           '[data-at-drawing],[data-fit-grip],[data-joint-guide],[data-input-anchor],[data-contour-point][aria-pressed=true],[data-fit-dimension] text,[data-fit-consequences],[data-paper-actions],[data-pattern-navigation] > div',
@@ -175,19 +201,28 @@ export function useFloatingPad(open: boolean, right: boolean) {
       '[data-fit-board] [data-at-drawing], [data-contour-tools] > footer',
     );
     if (dock) observer.observe(dock);
-    // Validation can mount or wrap a warning while the keypad is already open.
+    // A warning or a seam result can appear after the first keypress.
+    // Follow the two rows without observing changes to the drawing itself.
     const tools = el.closest('[data-contour-tools]');
+    const footer = tools?.querySelector(':scope > footer');
     let warning = tools?.querySelector(warningSelector);
+    let seam = footer?.querySelector('[data-at-drawing=seam]');
     if (warning) observer.observe(warning);
+    if (seam) observer.observe(seam);
     const changes = new MutationObserver(() => {
       const next = tools?.querySelector(warningSelector);
-      if (next === warning) return;
+      const nextSeam = footer?.querySelector('[data-at-drawing=seam]');
+      if (next === warning && nextSeam === seam) return;
       if (warning) observer.unobserve(warning);
+      if (seam) observer.unobserve(seam);
       warning = next;
+      seam = nextSeam;
       if (warning) observer.observe(warning);
+      if (seam) observer.observe(seam);
       layout();
     });
     if (tools) changes.observe(tools, { childList: true });
+    if (footer) changes.observe(footer, { childList: true });
     return () => {
       changes.disconnect();
       observer.disconnect();

@@ -517,7 +517,19 @@ export function Sizes({
                         cursor >= 0 && cursor < references.length ? '' : undefined
                       }
                     >
-                      {cursor < 0 ? label(id) : messages[cursor]}
+                      {check ? (
+                        <>
+                          {check.name}
+                          <span className='block text-labelColor'>
+                            {check.issue && check.existing ? 'Existing · ' : ''}
+                            {check.detail.replace(/(\d) mm\b/g, '$1\u00a0mm')}
+                          </span>
+                        </>
+                      ) : cursor < 0 ? (
+                        label(id)
+                      ) : (
+                        messages[cursor]
+                      )}
                     </span>
                   </div>
                   {check && (
@@ -526,7 +538,7 @@ export function Sizes({
                       disabled={!ready}
                       onClick={() => join(check.seam, id, currentSelection)}
                     >
-                      Edit {review.size} ↗
+                      Edit base {review.size} ↗
                     </Command>
                   )}
                   {(messages.length > 1 || cursor < 0) && (
@@ -579,8 +591,8 @@ export function Sizes({
             <Command onClick={close}>
               {resume ? (state.past.length ? 'Only ' + review.size : 'Discard sizes') : 'Cancel'}
             </Command>
-            <Command main disabled={!ready} label='On table' onClick={save}>
-              Keep
+            <Command main disabled={!ready} label='Keep in draft' onClick={save}>
+              Keep in draft
             </Command>
           </footer>
         </>

@@ -172,6 +172,91 @@ describe('pattern project store', () => {
     expect(SavePatternProject).toHaveBeenCalledTimes(3);
   });
 
+  it.each([24575, 24576, 24577, 49153])(
+    'decodes archives at chunk boundaries (%i bytes)',
+    (size) => {
+      const bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
+      const encoded = bytesToBase64(bytes);
+      for (const text of [
+        encoded,
+        encoded.replace(/=+$/, ''),
+        encoded.slice(0, 7) + '\n' + encoded.slice(7),
+      ]) {
+        const result = base64ToBytes(text);
+        expect(result.buffer.byteLength).toBe(size);
+        expect(Buffer.compare(bytes, result)).toBe(0);
+      }
+    },
+  );
+
+  it('uses the same bytes for the ZIP and the receipt', async () => {
+    const archive = new Blob(['one']);
+    const read = vi.spyOn(archive, 'arrayBuffer');
+    const SavePatternProject = vi.fn().mockResolvedValue({ project });
+    await savePatternProjectArchive({ SavePatternProject }, { title: 'test', archive });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(SavePatternProject.mock.calls[0]![0].payload).toBe('b25l');
+  });
+
+  it.each([
+    'offline',
+    'unchanged',
+    'another revision',
+    'another card',
+    'renamed',
+    'wrong bytes',
+    'corrupt',
+  ])('does not acknowledge an uncertain write on %s', async (scenario) => {
+    const archive = new Blob(['zip']);
+    const before = { ...project, lockVersion: 4, currentRevision: 2, techCardId: 31 };
+    const failure = new TypeError('network');
+    const SavePatternProject = vi.fn().mockRejectedValue(failure);
+    const GetPatternProject = vi.fn().mockImplementation(async () => {
+      if (scenario === 'offline') throw new TypeError('offline');
+      return {
+        project: {
+          ...before,
+          title: scenario === 'renamed' ? 'other' : 'test',
+          format: 'lekalo-shirt-project/1',
+          techCardId: scenario === 'another card' ? 32 : 31,
+          lockVersion: scenario === 'unchanged' ? 4 : 5,
+          currentRevision: scenario === 'another revision' ? 4 : 3,
+          payloadSha256: scenario === 'corrupt' ? '0'.repeat(64) : undefined,
+        },
+        payload: btoa(scenario === 'wrong bytes' ? 'zzz' : 'zip'),
+      };
+    });
+    const attempt = savePatternProjectArchive(
+      { SavePatternProject, GetPatternProject },
+      { project: before, title: 'test', archive },
+    );
+    if (['offline', 'unchanged', 'corrupt'].includes(scenario))
+      await expect(attempt).rejects.toBe(failure);
+    else await expect(attempt).rejects.toBeInstanceOf(PatternProjectConflictError);
+    expect(SavePatternProject).toHaveBeenCalledTimes(1);
+    expect(GetPatternProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reconcile a new project, a rejected request or a stale receipt', async () => {
+    const archive = new Blob(['zip']);
+    const before = { ...project, lockVersion: 4, currentRevision: 2 };
+    const GetPatternProject = vi.fn();
+    const SavePatternProject = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockRejectedValueOnce(Object.assign(new Error('no access'), { status: 403 }))
+      .mockResolvedValueOnce({ project: before });
+    const save = (project?: PatternProject) =>
+      savePatternProjectArchive(
+        { SavePatternProject, GetPatternProject },
+        { project, title: 'test', archive },
+      );
+    await expect(save()).rejects.toThrow('network');
+    await expect(save(before)).rejects.toThrow('no access');
+    await expect(save(before)).rejects.toBeInstanceOf(PatternProjectConflictError);
+    expect(GetPatternProject).not.toHaveBeenCalled();
+  });
+
   it('refuses oversized server writes without reading a second copy', async () => {
     const archive = new Blob();
     Object.defineProperty(archive, 'size', { value: 48 * 1024 * 1024 + 1 });

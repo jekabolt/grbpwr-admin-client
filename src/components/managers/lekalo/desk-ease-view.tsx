@@ -127,7 +127,10 @@ export function EaseBar({
             {Math.abs(current) < 0.005
               ? 'Equal lengths'
               : (current > 0 ? sideB : sideA) + ' longer · ' + mm(Math.abs(current))}
-            {Number.isFinite(value) && ' · off plan ' + mm(Math.abs(current - value))}
+            {Number.isFinite(value) &&
+              (Math.abs(current - value) < 0.005
+                ? ' · on target'
+                : ' · off plan ' + mm(Math.abs(current - value)))}
           </div>
           <div className='flex shrink-0 items-center gap-1 overflow-x-auto'>
             <span>{all ? 'Total on' : 'Ease on'}</span>

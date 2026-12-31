@@ -108,13 +108,6 @@ function basis(path: Path, ends: Ends): State {
 function label(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
-// Only toolbar toggles and direct footer actions. Leave keypad and tool-rail gestures alone.
-function handCommand(target: EventTarget) {
-  return target instanceof Element
-    ? target.closest<HTMLButtonElement>('header button[aria-pressed], footer > button')
-    : null;
-}
-
 type Props = {
   rail: RailState;
   firstTool: HandTool;
@@ -233,7 +226,6 @@ export function HandEditor({
     [down, pressed] = useState(false);
   const gesture = useRef<Gesture | undefined>(undefined),
     layer = useRef<SVGGElement>(null);
-  const commandTouch = useRef<Touch | null>(null);
   const [verified, check] = useState<{
     state: State;
     step?: DeskCommand;
@@ -378,7 +370,6 @@ export function HandEditor({
     trial: undefined,
   });
   function abandon() {
-    commandTouch.current = null;
     const g = gesture.current;
     if (!g) return;
     gesture.current = undefined;
@@ -473,7 +464,6 @@ export function HandEditor({
       e.stopImmediatePropagation();
     }
     function second(e: globalThis.PointerEvent) {
-      if (!e.isPrimary) commandTouch.current = null;
       if (gesture.current && e.pointerId !== gesture.current.id) abandon();
     }
     window.addEventListener('keydown', handle, true);
@@ -1238,42 +1228,6 @@ export function HandEditor({
           data-contour-tools=''
           data-hand-tools=''
           className='pointer-events-none absolute inset-0 z-30 select-none text-small'
-          onTouchStart={(e) => {
-            const button = handCommand(e.target);
-            commandTouch.current =
-              button && !button.disabled && e.touches.length === 1 ? e.touches[0]! : null;
-          }}
-          onTouchMove={(e) => {
-            const start = commandTouch.current;
-            const p = e.touches[0];
-            if (
-              start &&
-              (!p || Math.hypot(p.clientX - start.clientX, p.clientY - start.clientY) > 10)
-            )
-              commandTouch.current = null;
-          }}
-          onTouchCancel={() => {
-            commandTouch.current = null;
-          }}
-          onTouchEnd={(e) => {
-            // Chromium may omit the compatibility click after a drag or a freehand stroke.
-            // Handle a single stationary tap once. Mouse and keyboard still use native clicks.
-            const start = commandTouch.current;
-            commandTouch.current = null;
-            const button = handCommand(e.target);
-            if (!button || !e.cancelable || e.defaultPrevented) return;
-            e.preventDefault();
-            const end = e.changedTouches[0];
-            if (
-              start &&
-              end &&
-              start.identifier === end.identifier &&
-              !e.touches.length &&
-              Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) <= 10 &&
-              button.contains(document.elementFromPoint(end.clientX, end.clientY))
-            )
-              button.click();
-          }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}

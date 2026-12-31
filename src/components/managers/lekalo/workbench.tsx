@@ -2997,6 +2997,8 @@ function ShirtWorkbench({
   );
   // Saves run one after another, each on the revision the one before it left.
   const latestProject = useRef(remoteProject);
+  // A queued request may finish after a different document has opened.
+  const documentGeneration = useRef(0);
   const serverWrites = useRef<Promise<unknown>>(Promise.resolve());
   // An older card project can wait behind a newer pattern; only a save puts the document in it.
   const documentOnServer = useRef(false);
@@ -5354,7 +5356,9 @@ function ShirtWorkbench({
   );
   // Keep the receipt attached to the document that actually made it to the
   // server. A later contour edit (including one made during the request) is local.
-  const [savedSnapshot, setSavedSnapshot] = useState<ShirtProjectState>();
+  // A size-only commit can leave the base project's object identity unchanged.
+  const [contourWrite, setContourWrite] = useState(0);
+  const [savedSnapshot, setSavedSnapshot] = useState<{ project: ShirtProjectState; contourWrite: number }>();
   const [backupsOpen, setBackupsOpen] = useState(false);
   const entryProject = entryParams.current.get('project');
   const localDesk = !remoteProject && !techCardEntry && (!entryProject || entryProject === sampleProject);
@@ -5449,12 +5453,18 @@ function ShirtWorkbench({
     asNew = false,
     title?: string,
     snapshot: ShirtProjectState = project,
-  ) => queueServerWrite(() => writeServerProject(asNew, title, snapshot));
+  ) => {
+    const generation = documentGeneration.current;
+    return queueServerWrite(() => generation === documentGeneration.current
+      ? writeServerProject(asNew, title, snapshot, generation)
+      : Promise.resolve(undefined));
+  };
 
   async function writeServerProject(
     asNew: boolean,
     title: string | undefined,
     snapshot: ShirtProjectState,
+    generation: number,
   ) {
     const remoteProject = latestProject.current;
     setServerState('saving');
@@ -5464,6 +5474,7 @@ function ShirtWorkbench({
     try {
       const sizeSnapshot = snapshot.sizeSnapshot ?? await captureSizeRange(fixture, source, snapshot.gradingRules);
       const archive = await makeShirtProjectDownload(fixture, source, { ...snapshot, sizeSnapshot });
+      if (generation !== documentGeneration.current) return;
       const saved = await savePatternProjectArchive(adminService, {
         archive: archive.blob,
         title: techCardEntry
@@ -5482,16 +5493,18 @@ function ShirtWorkbench({
         project: asNew ? undefined : remoteProject,
         techCardId: asNew ? 0 : remoteProject?.techCardId,
       });
+      if (generation !== documentGeneration.current) return;
       acceptServerProject(saved);
       documentOnServer.current = true;
       // The write succeeded, so retain its lock even if a different tab edited
       // the range in the meantime. Never stage a stale DXF on the card.
       sizeSnapshot?.assertCurrent();
-      setSavedSnapshot(project);
+      setSavedSnapshot({ project: snapshot, contourWrite });
       setServerState('saved');
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
-      return saved;
+      return generation === documentGeneration.current ? saved : undefined;
     } catch (reason) {
+      if (generation !== documentGeneration.current) return;
       if (reason instanceof PatternProjectConflictError) {
         setServerState('conflict');
         setError(true);
@@ -11267,6 +11280,7 @@ function ShirtWorkbench({
       value.darts,
     );
     if (value.darts) setDarts(value.darts);
+    setContourWrite((n) => n + 1);
     if (value.range?.length) setSizeRangeSources((prev) => new Map(prev));
     if (value.geometry) setWorkspacePattern(value.geometry);
     if (value.seams) setCustomSeams(value.seams);
@@ -11635,6 +11649,7 @@ function ShirtWorkbench({
             commitWorkspacePattern({ ...plan, next: preserved }, marks);
           });
         }
+        setContourWrite((n) => n + 1);
         recordContour(
           shirtPieceStorageKey(baseFixture),
           {
@@ -13752,6 +13767,10 @@ function ShirtWorkbench({
         !archive &&
         continuesPatternProject(next, activeDocument, fixture.pieces.length === 0);
       if (!sameProject) {
+        documentGeneration.current++;
+        setContourWrite(0);
+        setSavedSnapshot(undefined);
+        setServerState('idle');
         documentOnServer.current = false;
         // Whatever is drawn or imported for a tech card stays in that card's project.
         if (!fromServer && !techCardEntry) leaveServerProject();
@@ -18478,10 +18497,16 @@ function ShirtWorkbench({
   const documentTitle = techCardEntry
     ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
     : designName;
-  const savedDocument = serverState === 'saved' && savedSnapshot === project;
-  const compactStatus = serverState === 'saving' ? 'saving' : savedDocument ? 'saved' : '';
+  const savedDocument = serverState === 'saved' && savedSnapshot?.project === project && savedSnapshot.contourWrite === contourWrite;
+  const localChanges = contourWrite > 0 && !savedDocument && serverState !== 'saving';
+  const compactStatus = serverState === 'saving' ? 'saving' : savedDocument ? 'saved' : localChanges ? 'local changes' : '';
   const documentStatus = (
     <>
+      {localChanges && (
+        <Text component='span' size='micro' variant='label'>
+          local changes
+        </Text>
+      )}
       {savedDocument && (
         <Text component='span' size='micro' variant='label'>
           saved

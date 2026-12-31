@@ -7,12 +7,85 @@ import type { ShirtPoint } from './fixture';
 import { coords } from './contour-review';
 import './contour-focus.css';
 
+// Controls are portalled to the same canvas. Chromium can drop the native click
+// after drawing. Complete one stationary tap here, never a cancelled pinch or swipe.
+// Numeric pads, rail gestures and the drawing itself have their own recognisers.
+function bindCommandTaps(canvas: HTMLElement) {
+  function command(target: EventTarget | null) {
+    if (!(target instanceof Element) || target.closest('[data-contour-keypad]')) return null;
+    return target.closest<HTMLButtonElement>('button[data-contour-command]');
+  }
+  let pending: { button: HTMLButtonElement; finger: Touch; label: string | null } | undefined;
+  const cancel = () => {
+    pending = undefined;
+  };
+  const away = (a: Touch, b?: Touch) =>
+    !b ||
+    b.identifier !== a.identifier ||
+    Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > 10;
+  function start(e: TouchEvent) {
+    const button = command(e.target);
+    pending =
+      e.touches.length === 1 && button && !button.disabled && canvas.contains(button)
+        ? { button, finger: e.touches[0]!, label: button.textContent }
+        : undefined;
+  }
+  function move(e: TouchEvent) {
+    if (pending && (e.touches.length !== 1 || away(pending.finger, e.touches[0]))) cancel();
+  }
+  function end(e: TouchEvent) {
+    const tap = pending;
+    cancel();
+    const button = command(e.target);
+    if (!button || !e.cancelable || e.defaultPrevented) return;
+    e.preventDefault();
+    const last = e.changedTouches[0];
+    if (
+      button === tap?.button &&
+      last &&
+      !e.touches.length &&
+      !button.disabled &&
+      tap.label === button.textContent &&
+      !away(tap.finger, last) &&
+      button.contains(document.elementFromPoint(last.clientX, last.clientY))
+    )
+      button.click();
+  }
+  const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') cancel();
+  };
+  const second = (e: PointerEvent) => {
+    if (pending && !e.isPrimary) cancel();
+  };
+  window.addEventListener('touchstart', start, { passive: true, capture: true });
+  window.addEventListener('touchmove', move, { passive: true, capture: true });
+  window.addEventListener('touchcancel', cancel, true);
+  canvas.addEventListener('touchend', end, { passive: false });
+  window.addEventListener('pointerdown', second, true);
+  window.addEventListener('keydown', escape, true);
+  window.addEventListener('blur', cancel);
+  window.addEventListener('resize', cancel);
+  document.addEventListener('visibilitychange', cancel);
+  return () => {
+    window.removeEventListener('touchstart', start, true);
+    window.removeEventListener('touchmove', move, true);
+    window.removeEventListener('touchcancel', cancel, true);
+    canvas.removeEventListener('touchend', end);
+    window.removeEventListener('pointerdown', second, true);
+    window.removeEventListener('keydown', escape, true);
+    window.removeEventListener('blur', cancel);
+    window.removeEventListener('resize', cancel);
+    document.removeEventListener('visibilitychange', cancel);
+  };
+}
+
 // Keep the running SVG and its camera mounted. A manual popover takes the
 // existing surface out of clipping containers, including the split 2D/3D view.
 export function useContourSurface(canvas: HTMLDivElement | null) {
   useLayoutEffect(() => {
     if (!canvas) return;
     canvas.dataset.contourFocus = '';
+    const unbind = bindCommandTaps(canvas);
     if (canvas.showPopover) {
       canvas.popover = 'manual';
       canvas.showPopover();
@@ -31,6 +104,7 @@ export function useContourSurface(canvas: HTMLDivElement | null) {
       }
     }
     return () => {
+      unbind();
       for (const other of siblings) other.inert = false;
       if (canvas.matches('[popover]')) {
         canvas.hidePopover();
@@ -60,6 +134,7 @@ export function Command({
 }) {
   return (
     <Button
+      data-contour-command=''
       type='button'
       className={
         'flex lowercase min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 ' +

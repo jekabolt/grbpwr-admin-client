@@ -152,6 +152,7 @@ export function ContourAllowance({
             {scope === 'piece' ? 'Default except folds' : 'Selected edge'}
           </span>
           <Fields
+            floating
             items={[
               {
                 label: 'Width',

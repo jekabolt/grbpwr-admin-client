@@ -384,10 +384,15 @@ export function FitBoard({
       tolerance.limit,
     ],
   );
+  // The unedited pair determines whether a correction is needed. A successful
+  // preview must not hide its own alternatives or lose the current choice.
+  const optional = !!see?.row && seamWithinTolerance(see, tolerance);
+  const showFixes = !optional || comparing || !!choice || !!result;
+  useEffect(() => setComparing(false), [seam?.id, mode, state.plan]);
   useEffect(() => {
     setOptions({});
-    setComparing(false);
-    if (editingEase || copy || checking || mode !== 'Balance' || !seam || !see?.row) return;
+    if (!showFixes || editingEase || copy || checking || mode !== 'Balance' || !seam || !see?.row)
+      return;
     setOptions({ ...trials });
     const pending = choices.filter((c) => !trials[c]);
     let timer: number;
@@ -404,7 +409,7 @@ export function FitBoard({
     }
     if (pending.length) timer = window.setTimeout(next, 100);
     return () => clearTimeout(timer);
-  }, [editingEase, copy, checking, mode, trials, !!see?.row]);
+  }, [editingEase, copy, checking, mode, trials, !!see?.row, showFixes]);
   useLayoutEffect(() => {
     const cancel = () => resetTouch();
     window.addEventListener('blur', cancel);
@@ -679,9 +684,9 @@ export function FitBoard({
       attributeFilter: ['transform', 'viewBox'],
     });
     return () => observer.disconnect();
-  }, [mode, seam, comparing, checking, linked]);
+  }, [mode, seam, comparing, checking, linked, showFixes, editingEase, copy]);
   const adjustments =
-    mode === 'Balance' && link ? (
+    mode === 'Balance' && link && showFixes && see?.row ? (
       <div data-fit-options='' ref={optionBar}>
         {choices.map((c, i) => {
           const item = options[c],
@@ -1526,7 +1531,7 @@ export function FitBoard({
             {mode === 'Balance' && !editingEase && !copy && link && (
               <>
                 <div
-                  data-compare-actions=''
+                  data-compare-actions={optional ? 'optional' : 'review'}
                   className='flex items-center justify-between border-t border-borderColor'
                 >
                   <Command
@@ -1535,10 +1540,10 @@ export function FitBoard({
                     disabled={!see?.row}
                     onClick={() => setComparing(!comparing)}
                   >
-                    {comparing ? 'hide comparison' : 'compare fixes'}
+                    {comparing ? 'Close comparison' : 'Compare fixes'}
                   </Command>
                   {shown?.row && (
-                    <span role='status' className='pr-2 text-labelColor'>
+                    <span role='status' className='order-first pl-2 text-labelColor'>
                       {original.projection.sizeToken} ·{' '}
                       {seamWithinTolerance(shown, tolerance) ? 'Within' : 'Outside'} ±
                       {tolerance.limit} {tolerance.unit}
@@ -1547,7 +1552,7 @@ export function FitBoard({
                 </div>
                 {(comparing || protect !== 'free') && (
                   <div className='flex items-center gap-2 overflow-x-auto px-2' data-fix-guard=''>
-                    <span className='shrink-0'>Keep</span>
+                    <span className='shrink-0 text-labelColor'>Preserve</span>
                     <Select
                       native
                       className='min-w-0 flex-1 text-small'
@@ -1571,6 +1576,7 @@ export function FitBoard({
                 )}
                 {comparing && see?.row && (
                   <CorrectionComparison
+                    key={seam?.id}
                     options={options}
                     labels={[name(ids[0]!), name(ids[1]!), 'Share']}
                     choice={choice}
@@ -1737,14 +1743,16 @@ export function FitBoard({
                 keep &amp; check
               </Command>
             )}
-            <Command
-              label='Keep fitting'
-              main
-              disabled={!result || compare}
-              onClick={() => result && keep(result.next, focus, result.seam)}
-            >
-              Keep
-            </Command>
+            {!(mode === 'Balance' && !showFixes && !copy && !editingEase) && (
+              <Command
+                label='Keep fitting'
+                main
+                disabled={!result || compare}
+                onClick={() => result && keep(result.next, focus, result.seam)}
+              >
+                {wide ? 'Keep in draft' : 'Keep'}
+              </Command>
+            )}
           </div>
         </footer>
       )}
@@ -1822,6 +1830,7 @@ function CorrectionComparison({
   choice?: Choice;
   pick: (choice: Choice) => void;
 }) {
+  const [details, setDetails] = useState(false);
   type Impact = NonNullable<Trial['correction']>;
   const any = (predicate: (item: Impact) => boolean) =>
     Object.values(options).some(
@@ -1847,6 +1856,11 @@ function CorrectionComparison({
     </tr>
   );
   const number = (n: number) => String(Number(n.toFixed(2)));
+  const move = (item: Impact, i: number) => {
+    const shift = (n: number) => (n >= 0.005 ? '+' : '') + number(n);
+    if (item.notch) return 'Notch ' + shift(item.changes[0]!);
+    return i === 2 ? item.changes.map(shift).join(' / ') : shift(item.changes[i]!);
+  };
   return (
     <table data-correction-comparison='' aria-label='Correction outcomes in millimetres'>
       <thead>
@@ -1860,7 +1874,16 @@ function CorrectionComparison({
                 pressed={choice === key}
                 onClick={() => pick(key)}
               >
-                <span className='whitespace-normal normal-case'>{labels[i]}</span>
+                <span className='flex flex-col gap-1 whitespace-normal normal-case'>
+                  <span>{labels[i]}</span>
+                  <span className='text-labelColor'>
+                    {typeof options[key] === 'string'
+                      ? 'Unavailable'
+                      : options[key]?.correction
+                        ? move(options[key].correction, i)
+                        : '…'}
+                  </span>
+                </span>
               </Command>
             </th>
           ))}
@@ -1868,19 +1891,35 @@ function CorrectionComparison({
       </thead>
       <tbody>
         {metric('Planned ease', (v) => number(v.ease))}
-        {metric('Off plan', (v) => number(v.residual))}
+        {metric('Off plan', (v) => (v.residual < 0.005 ? 'On target' : number(v.residual)))}
         {any((v) => v.worstSection != null) &&
           metric('Worst interval', (v) =>
             v.worstSection == null ? <EmptyCell /> : number(v.worstSection),
           )}
-        {metric('Adjacent · worse', (v) => String(v.newGaps))}
-        {any((v) => !!v.existingGaps) && metric('Existing gaps', (v) => String(v.existingGaps))}
-        {metric('Angle increase', (v) =>
-          v.unverifiedEnds || v.notch ? <EmptyCell /> : number(v.angleIncrease) + '°',
+        {metric('Adjacent seams', (v) =>
+          v.newGaps ? <span className='text-error'>{v.newGaps} worse</span> : 'No worse',
         )}
-        {any((v) => v.measures > 0) && metric('Measure Δ sum', (v) => number(v.measures))}
+        {any((v) => !!v.existingGaps) && metric('Existing gaps', (v) => String(v.existingGaps))}
         {any((v) => v.risk > 0) && metric('Other warnings', (v) => String(v.risk))}
+        {details && (
+          <>
+            {metric('Angle increase', (v) =>
+              v.unverifiedEnds || v.notch ? <EmptyCell /> : number(v.angleIncrease) + '°',
+            )}
+            {any((v) => v.measures > 0) &&
+              metric('Total measure change', (v) => number(v.measures))}
+          </>
+        )}
       </tbody>
+      <tfoot>
+        <tr>
+          <td colSpan={4}>
+            <Command pressed={details} onClick={() => setDetails(!details)}>
+              {details ? 'Hide details' : 'Angles & measurements'}
+            </Command>
+          </td>
+        </tr>
+      </tfoot>
     </table>
   );
 }
