@@ -91,13 +91,14 @@ export function readShirtSizeState(raw: ShirtFixture) {
     base: ShirtFixture,
     nextEdits: typeof edits,
     drawing?: typeof independentMarks | ((edited: ShirtFixture) => typeof independentMarks),
+    seamEdits = seams,
   ) => {
     const edited = applyShirtPieceEdits(base, nextEdits);
     const marks =
       typeof drawing === 'function'
         ? drawing(edited)
         : drawing ?? readConstructionMarks(edited, { original: raw });
-    const withSeams = applyShirtCustomSeams(edited, seams);
+    const withSeams = applyShirtCustomSeams(edited, seamEdits);
     const withMarks = applyShirtDrawnMarks(withSeams, marks);
     const withDarts = applyShirtDarts(applyShirtFasteners(withMarks, fasteners), darts);
     const result = applyShirtElastic(withDarts, marks, elastic);

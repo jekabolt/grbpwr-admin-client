@@ -618,6 +618,14 @@ span[data-ruler-launch] {
 [data-size-canvas] [data-desk-piece] {
   display: block;
 }
+[data-size-canvas]:has([data-size-toolbar]) {
+  display: flex;
+  flex-direction: column;
+}
+[data-size-canvas]:has([data-size-toolbar]) > [data-desk-panes] {
+  flex: 1 1 0;
+  min-height: 0;
+}
 [data-size-canvas] button {
   text-transform: none;
 }

@@ -202,6 +202,7 @@ import {
 } from './piece-edits';
 import { defaultPieceEdit } from './piece-editor';
 import { ShirtPieceHandles } from './contour-editor';
+import { applyEase } from './desk-ease';
 import type { ContourPlan, Proposal } from './contour-review';
 import type { Repair } from './contour-seams';
 import { materialMotion, motionPoints, stitchPiece, stitchStations } from './contour-stitch';
@@ -11522,6 +11523,9 @@ function ShirtWorkbench({
       );
     };
     return {
+      ease: (change) => contourPlan(edited, next, marks, pieceId, undefined, write, {
+        ...snapshot, customSeams: applyEase(candidate, seams, change),
+      }, draftDarts),
       construction: requestConstruction,
       internal: {
         source,
@@ -23936,8 +23940,8 @@ function ShirtWorkbench({
                                     skippedSeamIdsKey(source),sizeRangeKey(sourceFixture),'lekalo:contour-draft:1:'+identity+':'+size];
                                   const snapshot=keys.map(key=>wsLocal.getItem(key));
                                   const independent=!!readSizeRangeEdits(sourceFixture)[size]?.independent||snapshot.at(-1)!=null;
-                                  return {fixture:document.fixture,independent,document,geometryBefore:snapshot[0],marksBefore:snapshot[2],before:wsLocal.getItem(shirtPieceStorageKey(source)),check:(columns)=>{
-                                    if(keys.some((key,i)=>!(i===0&&columns?.includes(2)||i===2&&columns?.includes(1))&&wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
+                                  return {fixture:document.fixture,independent,document,geometryBefore:snapshot[0],seamsBefore:snapshot[1],marksBefore:snapshot[2],before:wsLocal.getItem(shirtPieceStorageKey(source)),check:(columns)=>{
+                                    if(keys.some((key,i)=>!(i===0&&columns?.includes(2)||i===2&&columns?.includes(1)||i===1&&columns?.includes(3))&&wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
                                   }};
                                 }}
                                 projectName={documentTitle}

@@ -1,6 +1,8 @@
 import { draftSheetsKey, readDraftSheets, type DraftSheet } from './draft-sheets';
 import { shirtCalloutsKey } from './callouts';
 import { shirtMeasurementSpecKey } from './points-of-measure';
+import { applyEase, easeWalk } from './desk-ease';
+import { applyShirtCustomSeams } from './sewing';
 import { sameCut } from './studio-check';
 import { makeShirtProjectDownload, readShirtProjectArchive } from './export-project';
 import {
@@ -272,8 +274,81 @@ it.skipIf(!original)(
     const row = await inspectGrade('L', state, review, id, async () => data, []);
     expect(row.blocked).toBeUndefined();
     expect(row.shapes[0]!.sewing).toBe(true);
+    const station = ringAt(document.fixture, id, true)![0]!;
+    const shift = {
+      piece: id,
+      sewing: true,
+      vertex: station.vertexId,
+      ...station.pointMm,
+      dx: 0.1,
+      dy: -0.1,
+    };
+    const local = await inspectGrade(
+      'L',
+      state,
+      review,
+      id,
+      async () => data,
+      [],
+      false,
+      undefined,
+      [shift],
+    );
+    expect(local.blocked).toBeUndefined();
+    expect(local.editable).toBe(true);
+    expect(local.shapes[0]!.after![0]!.x - row.shapes[0]!.after![0]!.x).toBeCloseTo(0.1);
+    expect(local.shapes[0]!.overlay[0]!.x - row.shapes[0]!.overlay[0]!.x).toBeCloseTo(shift.dx);
+    expect(local.shapes[0]!.overlay[0]!.y - row.shapes[0]!.overlay[0]!.y).toBeCloseTo(shift.dy);
+    expect(local.shapes[0]!.overlay[1]).toEqual(row.shapes[0]!.overlay[1]);
+    expect(local.change!.after).not.toEqual(row.change!.after);
+    const untouchedBase = beginDesk(source, root);
+    const onlyLocal = await inspectGrade(
+      'L',
+      untouchedBase,
+      reviewContour(source, source, id, new Set()),
+      id,
+      async () => data,
+      [],
+      false,
+      undefined,
+      [shift],
+    );
+    expect(onlyLocal.blocked).toBeUndefined();
+    expect(onlyLocal.change!.after).not.toBeNull();
+    expect(untouchedBase.past).toHaveLength(0);
+    const stale = await inspectGrade(
+      'L',
+      state,
+      review,
+      id,
+      async () => data,
+      [],
+      false,
+      undefined,
+      [{ ...shift, x: shift.x + 2 }],
+    );
+    expect(stale.blocked).toMatch(/size point/);
+    expect(stale.change).toBeUndefined();
     expect(row.audit?.total).toBe(document.fixture.seams.length);
     expect(row.audit?.unplanned).toBeGreaterThan(0);
+    const join = source.seams.find((v) => v.name === 'Right side')!;
+    const ease = {
+      seam: join.id,
+      sections: easeWalk(source, join).sections.map(({ key }) => ({ section: key, easeMm: 2 })),
+    };
+    const withEase = applyShirtCustomSeams(source, applyEase(source, [], ease));
+    const easeState = beginDesk(source, { ...root, candidate: withEase, easeEdits: [ease] });
+    const easeRow = await inspectGrade(
+      'L',
+      easeState,
+      reviewContour(source, withEase, id, new Set()),
+      id,
+      async () => ({ ...data, seamsBefore: null }),
+      [],
+    );
+    expect(easeRow.blocked).toBeUndefined();
+    expect(easeRow.change?.columns?.map((c) => c.index)).toEqual([3]);
+    expect(JSON.parse(easeRow.change!.columns![0]!.after!)[0].id).toBe(join.id);
     const all = checkShirtSize(document.fixture, review.tolerance.unit, review.tolerance.limit);
     const unplanned = all.find(
       (c) => c.report.source === 'No target' && c.report.raw !== undefined,

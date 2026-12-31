@@ -9,6 +9,7 @@ import type { Consequence } from './contour-dependencies';
 import type { ShirtFixture } from './fixture';
 
 function action(step: DeskCommand) {
+  if ('ease' in step) return 'Planned ease changed';
   if ('fitting' in step) return step.fitting;
   if ('internal' in step) {
     const patch = step.internal;

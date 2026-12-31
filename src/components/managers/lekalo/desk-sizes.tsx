@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { SizeHandles, SizeToolbar } from './size-handles';
+import type { SizeMove } from './size-move';
+import { useEffect, useState, useRef, type ReactNode, type RefObject } from 'react';
 import { pathOf } from 'lib/grade-map/geom';
 import { Command } from './contour-controls';
 import { coords, mm, type reviewContour } from './contour-review';
@@ -10,6 +12,7 @@ import { displacement, inspectGrade, baseGradeRow, type GradeRow } from './desk-
 
 type Shape = GradeRow['shapes'][number];
 export type Inspection = {
+  edit?: (unit: number) => ReactNode;
   shape?: Shape;
   paths?: Shape['base'][];
   issue?: boolean;
@@ -98,6 +101,18 @@ export type RangeSelection = {
   scale: boolean;
   overlay?: GradeRow;
 };
+export function rangeIntent(selection?: RangeSelection): SizeIntent | undefined {
+  if (!selection?.rows.length) return;
+  const local = selection.rows.flatMap((r) =>
+    r.moves?.length ? [{ size: r.size, moves: r.moves }] : [],
+  );
+  return {
+    sizes: selection.rows.map((row) => row.size),
+    scale: selection.scale,
+    focus: selection.overlay?.size,
+    ...(local.length ? { local } : {}),
+  };
+}
 export function Sizes({
   state,
   review,
@@ -111,6 +126,7 @@ export function Sizes({
   done,
   close,
   canvas,
+  cancelSize,
   label,
   join,
 }: {
@@ -125,11 +141,31 @@ export function Sizes({
   resume?: SizeIntent;
   done: (selection: RangeSelection) => void;
   close: () => void;
+  cancelSize: RefObject<(() => boolean) | undefined>;
   canvas: (v: Inspection) => ReactNode;
   label: (id: string) => string;
-  join: (seam: string, piece: string) => void;
+  join: (seam: string, piece: string, selection?: RangeSelection) => void;
 }) {
   const [rows, set] = useState<GradeRow[]>([]);
+  const [editing, edit] = useState(false),
+    [selectedPoint, selectPoint] = useState(-1);
+  const [error, warn] = useState(''),
+    [pending, wait] = useState(false);
+  const revision = useRef(0);
+  const moves = useRef(
+    new Map<string, SizeMove[]>(
+      (previous?.rows ?? resume?.local ?? []).map((r) => [r.size, r.moves ?? []]),
+    ),
+  );
+  const [read] = useState(() => {
+    const cache = new Map<string, ReturnType<GradeReader>>();
+    if (!load) return;
+    return (size: string) => {
+      const result = cache.get(size) ?? load(size);
+      cache.set(size, result);
+      return result;
+    };
+  });
   const [base] = useState(() => baseGradeRow(state, review, active));
   const transfer = !!review.changedIds.size || gradeReferences(state, review.changedIds).length > 0;
   const [scale, mode] = useState(previous?.scale ?? resume?.scale ?? false);
@@ -162,10 +198,11 @@ export function Sizes({
           state,
           review,
           active,
-          load,
+          read,
           pins,
           scale,
           label,
+          moves.current.get(size),
         ).catch(
           (e): GradeRow => ({ size, shapes: [], warnings: [], notes: [], blocked: String(e) }),
         );
@@ -175,6 +212,7 @@ export function Sizes({
     })();
     return () => {
       stop = true;
+      revision.current++;
     };
   }, [state.plan, scale]);
   const pick = (which: boolean) => {
@@ -192,12 +230,70 @@ export function Sizes({
     ...(allSeams ? [] : row?.warnings ?? []),
     ...(allSeams ? [] : row?.notes ?? []),
   ];
-  const check = checks[cursor - references.length];
-  const displayed = check?.pieceId ?? references[cursor]?.pieceId ?? piece;
+  const check = editing ? undefined : checks[cursor - references.length];
+  const displayed = editing ? piece : check?.pieceId ?? references[cursor]?.pieceId ?? piece;
   const shape = check?.context ?? row?.shapes.find((s) => s.id === displayed) ?? row?.shapes[0];
   const id = shape?.id ?? active,
     delta = shape && displacement(shape);
+  function finish() {
+    revision.current++;
+    wait(false);
+    warn('');
+    edit(false);
+    selectPoint(-1);
+  }
+  useEffect(() => {
+    cancelSize.current = () => {
+      if (!editing) return false;
+      finish();
+      return true;
+    };
+    return () => {
+      cancelSize.current = undefined;
+    };
+  }, [editing]);
+  async function adjust(list: SizeMove[]) {
+    if (!row || pending) return;
+    const token = ++revision.current;
+    wait(true);
+    warn('');
+    try {
+      const changed = await inspectGrade(
+        focus,
+        state,
+        review,
+        active,
+        read,
+        pins,
+        scale,
+        label,
+        list,
+      );
+      if (token !== revision.current) return;
+      if (changed.blocked) throw Error(changed.blocked);
+      moves.current.set(focus, list);
+      set((old) => old.map((r) => (r.size === focus ? changed : r)));
+      choose((old) => [...old.filter((s) => s !== focus), ...(changed.change ? [focus] : [])]);
+      page(-1);
+      if (!changed.shapes.some((s) => s.id === piece)) finish();
+    } catch (e) {
+      if (token === revision.current) warn((e as Error).message);
+    } finally {
+      if (token === revision.current) wait(false);
+    }
+  }
+  const local =
+    editing && row && shape?.vertices?.length
+      ? {
+          shape,
+          selected: selectedPoint,
+          select: selectPoint,
+          busy: pending,
+          commit: (step: SizeMove) => void adjust([...(row.moves ?? []), step]),
+        }
+      : undefined;
   const ready =
+    !pending &&
     !!row &&
     rows.length === sizes.length &&
     selected.every((s) => chosen.some((v) => v.size === s));
@@ -205,98 +301,130 @@ export function Sizes({
     page(((cursor < 0 && n < 0 ? 0 : cursor) + n + messages.length) % messages.length);
     reset((f) => f + 1);
   };
-  const save = () =>
-    done({ plan: state.plan, rows: chosen, scale, overlay: shown && !baseOnly ? row : undefined });
+  const currentSelection = {
+    plan: state.plan,
+    rows: chosen,
+    scale,
+    overlay: shown && !baseOnly ? row : undefined,
+  };
+  const save = () => done(currentSelection);
   return (
     <section data-size-canvas='' aria-label='Size range' className='flex min-h-0 flex-1 flex-col'>
-      <header className='flex items-center border-b border-borderColor'>
-        <Command label='Close sizes' onClick={close}>
-          ← Edit
-        </Command>
-        <div className='flex min-w-0 flex-1 items-center overflow-x-auto'>
-          {[base.size, ...sizes].map((size) => {
-            const item = size === base.size ? base : rows.find((v) => v.size === size);
-            return (
+      {!editing && (
+        <>
+          {' '}
+          <header className='flex items-center border-b border-borderColor'>
+            <Command label='Close sizes' onClick={close}>
+              ← Edit
+            </Command>
+            <div className='flex min-w-0 flex-1 items-center overflow-x-auto'>
+              {[base.size, ...sizes].map((size) => {
+                const item = size === base.size ? base : rows.find((v) => v.size === size);
+                return (
+                  <Command
+                    key={size}
+                    label={'Inspect ' + size}
+                    pressed={size === focus}
+                    onClick={() => {
+                      show(size);
+                      browse(false);
+                      toggle(true);
+                      page(0);
+                      reset((f) => f + 1);
+                    }}
+                  >
+                    <span className='normal-case'>
+                      {size}
+                      {selected.includes(size) ? ' ✓' : ''}
+                      <span data-size-status='' className='block text-micro'>
+                        {!item
+                          ? '…'
+                          : item.blocked
+                            ? 'View only'
+                            : item.audit?.findings.length
+                              ? item.audit.findings.length + ' to review'
+                              : item.audit
+                                ? item.audit.total
+                                  ? item.audit.unplanned
+                                    ? 'No ease plan'
+                                    : 'In tolerance'
+                                  : 'No seams'
+                                : 'Cut only'}
+                      </span>
+                    </span>
+                  </Command>
+                );
+              })}
+            </div>
+            <Command onClick={() => reset((f) => f + 1)}>Fit</Command>
+          </header>
+          <div className='flex shrink-0 items-center justify-between overflow-x-auto border-b border-borderColor'>
+            <div className='flex items-center whitespace-nowrap'>
+              {(row?.shapes.length ?? 0) > 1 ? (
+                row!.shapes.map((s) => (
+                  <Command
+                    key={s.id}
+                    pressed={id === s.id}
+                    onClick={() => {
+                      switchPiece(s.id);
+                      browse(false);
+                      page(row?.references?.findIndex((r) => r.pieceId === s.id) ?? -1);
+                      reset((f) => f + 1);
+                    }}
+                  >
+                    {label(s.id)}
+                  </Command>
+                ))
+              ) : (
+                <span className='px-2'>{label(id)}</span>
+              )}
+            </div>
+            {row?.editable &&
+            !baseOnly &&
+            !row.blocked &&
+            shape &&
+            row.shapes.find((s) => s.id === shape.id)?.vertices?.length ? (
               <Command
-                key={size}
-                label={'Inspect ' + size}
-                pressed={size === focus}
+                label={'Adjust ' + focus}
                 onClick={() => {
-                  show(size);
+                  page(-1);
                   browse(false);
+                  switchPiece(id);
                   toggle(true);
-                  page(0);
-                  reset((f) => f + 1);
+                  selectPoint(0);
+                  edit(true);
                 }}
               >
-                <span className='normal-case'>
-                  {size}
-                  {selected.includes(size) ? ' ✓' : ''}
-                  <span data-size-status='' className='block text-micro'>
-                    {!item
-                      ? '…'
-                      : item.blocked
-                        ? 'View only'
-                        : item.audit?.findings.length
-                          ? item.audit.findings.length + ' to review'
-                          : item.audit
-                            ? item.audit.total
-                              ? item.audit.unplanned
-                                ? 'No ease plan'
-                                : 'In tolerance'
-                              : 'No seams'
-                            : 'Cut only'}
-                  </span>
+                <span className='normal-case'>Adjust {focus}</span>
+              </Command>
+            ) : null}
+            {baseOnly ? (
+              <span className='px-2'>Base size</span>
+            ) : (
+              <Command
+                pressed={shown}
+                onClick={() => toggle(!shown)}
+                label={shown ? 'Hide overlay' : 'Show overlay'}
+              >
+                <span className='flex items-center gap-1 normal-case text-textColor'>
+                  <span className='w-4 border-t border-textColor' />
+                  {review.size}
+                </span>
+                <span className='flex items-center gap-1 normal-case'>
+                  <span className='w-4 border-t border-dashed border-current' />
+                  {focus}
                 </span>
               </Command>
-            );
-          })}
-        </div>
-        <Command onClick={() => reset((f) => f + 1)}>Fit</Command>
-      </header>
-      <div className='flex shrink-0 items-center justify-between overflow-x-auto border-b border-borderColor'>
-        <div className='flex items-center whitespace-nowrap'>
-          {(row?.shapes.length ?? 0) > 1 ? (
-            row!.shapes.map((s) => (
-              <Command
-                key={s.id}
-                pressed={id === s.id}
-                onClick={() => {
-                  switchPiece(s.id);
-                  browse(false);
-                  page(row?.references?.findIndex((r) => r.pieceId === s.id) ?? -1);
-                  reset((f) => f + 1);
-                }}
-              >
-                {label(s.id)}
-              </Command>
-            ))
-          ) : (
-            <span className='px-2'>{label(id)}</span>
-          )}
-        </div>
-        {baseOnly ? (
-          <span className='px-2'>Base size</span>
-        ) : (
-          <Command
-            pressed={shown}
-            onClick={() => toggle(!shown)}
-            label={shown ? 'Hide overlay' : 'Show overlay'}
-          >
-            <span className='flex items-center gap-1 normal-case text-textColor'>
-              <span className='w-4 border-t border-textColor' />
-              {review.size}
-            </span>
-            <span className='flex items-center gap-1 normal-case'>
-              <span className='w-4 border-t border-dashed border-current' />
-              {focus}
-            </span>
-          </Command>
-        )}
-      </div>
+            )}
+          </div>
+        </>
+      )}
       <div className='flex min-h-0 flex-1' data-desk-panes=''>
         {canvas({
           id,
+          edit: local
+            ? (unit) => <SizeHandles key={focus + id} {...local} unit={unit} />
+            : undefined,
           shape: shown ? shape : undefined,
           size: focus,
           paths: check?.paths,
@@ -304,130 +432,159 @@ export function Sizes({
           fit,
         })}
       </div>
-      <div
-        data-size-preview={row?.size}
-        className='shrink-0 border-t border-borderColor'
-        aria-live='polite'
-      >
-        {resume && (
-          <div role='status' className='px-2 py-1'>
-            Draft restored · Review sizes before applying
-          </div>
-        )}
-        {missing.length > 0 && (
-          <Command onClick={() => choose(selected.filter((s) => sizes.includes(s)))}>
-            Remove missing sizes · {missing.join(', ')}
-          </Command>
-        )}
-        {shape && (
-          <div className='flex flex-wrap items-center justify-between gap-1 px-2 py-1'>
-            <span>
-              {shape.sewing ? 'Stitch' : 'Cut'} · {length(shape.before)}
-              {shape.after &&
-                length(shape.before) !== length(shape.after) &&
-                ' → ' + length(shape.after)}
-            </span>
-            {row?.audit && (
-              <Command
-                label={allSeams ? 'Review changes' : 'Browse all seams'}
-                disabled={!row.checks?.length || !!row.blocked}
-                pressed={allSeams}
-                onClick={() => {
-                  browse(!allSeams);
-                  page(0);
-                  reset((f) => f + 1);
-                }}
-              >
-                <span data-grade-audit='' className='normal-case'>
-                  {allSeams ? '← Changes' : row.audit.total + ' seams'}
-                  {row.audit.unplanned ? ' · ' + row.audit.unplanned + ' without planned ease' : ''}
-                  {!allSeams && ' →'}
-                </span>
-              </Command>
-            )}
-            {delta && <span className='text-highlightColor'>Max move · {mm(delta.value)}</span>}
-          </div>
-        )}
-        {!row ? (
-          <div role='status' className='p-2'>
-            Checking {focus}…
-          </div>
-        ) : row.blocked ? (
-          <div className='p-2'>{row.blocked}</div>
-        ) : (
-          !!messages.length && (
-            <div className='flex items-center border-t border-borderColor'>
-              {(messages.length > 1 || cursor < 0) && (
-                <Command label='Previous check' onClick={() => change(-1)}>
-                  ‹
-                </Command>
-              )}
-              <div className='min-w-0 flex-1 px-2 py-1'>
-                {messages.length > 1 && cursor >= 0 && (
-                  <span className='text-labelColor'>
-                    {cursor + 1}/{messages.length} ·{' '}
-                  </span>
-                )}
-                <span
-                  data-grade-references={cursor >= 0 && cursor < references.length ? '' : undefined}
-                >
-                  {cursor < 0 ? label(id) : messages[cursor]}
-                </span>
-              </div>
-              {check && (
-                <Command label='Edit linked seam' onClick={() => join(check.seam, id)}>
-                  Edit {review.size} ↗
-                </Command>
-              )}
-              {(messages.length > 1 || cursor < 0) && (
-                <Command label='Next check' onClick={() => change(1)}>
-                  ›
-                </Command>
-              )}
-            </div>
-          )
-        )}
-      </div>
-      {transfer && (
-        <div className='flex shrink-0 items-center border-t border-borderColor'>
-          <Command pressed={!scale} onClick={() => pick(false)}>
-            Same mm
-          </Command>
-          <Command pressed={scale} onClick={() => pick(true)}>
-            Proportional
-          </Command>
-          <div className='ml-auto'>
-            <Command
-              disabled={
-                baseOnly ||
-                (!selected.includes(focus) &&
-                  (!row || !!row.blocked || (!row.change && !row.embedded)))
-              }
-              pressed={selected.includes(focus)}
-              onClick={() =>
-                choose(
-                  selected.includes(focus)
-                    ? selected.filter((v) => v !== focus)
-                    : [...selected, focus],
-                )
-              }
-            >
-              <span className='normal-case'>
-                {baseOnly ? 'Base' : selected.includes(focus) ? 'Exclude' : 'Include'} {focus}
-              </span>
-            </Command>
-          </div>
+      {error && (
+        <div role='alert' className='px-2 py-1 text-error'>
+          {error}
         </div>
       )}
-      <footer className='flex shrink-0 items-center justify-between gap-1 border-t border-borderColor pl-2'>
-        <div className='min-w-0 flex-1 overflow-x-auto whitespace-nowrap'>
-          Draft · {[review.size, ...selected].join(' + ')}
-        </div>
-        <Command onClick={close}>{resume ? 'Only ' + review.size : 'Cancel'}</Command>
-        <Command main disabled={!ready} label='On table' onClick={save}>
-          Keep
-        </Command>
-      </footer>
+      {local && row ? (
+        <SizeToolbar
+          {...local}
+          row={row}
+          undo={() => void adjust((row.moves ?? []).slice(0, -1))}
+          finish={finish}
+        />
+      ) : (
+        <>
+          <div
+            data-size-preview={row?.size}
+            className='shrink-0 border-t border-borderColor'
+            aria-live='polite'
+          >
+            {resume && (
+              <div role='status' className='px-2 py-1'>
+                Draft restored · Review sizes before applying
+              </div>
+            )}
+            {missing.length > 0 && (
+              <Command onClick={() => choose(selected.filter((s) => sizes.includes(s)))}>
+                Remove missing sizes · {missing.join(', ')}
+              </Command>
+            )}
+            {shape && (
+              <div className='flex flex-wrap items-center justify-between gap-1 px-2 py-1'>
+                <span>
+                  {shape.sewing ? 'Stitch' : 'Cut'} · {length(shape.before)}
+                  {shape.after &&
+                    length(shape.before) !== length(shape.after) &&
+                    ' → ' + length(shape.after)}
+                </span>
+                {row?.audit && (
+                  <Command
+                    label={allSeams ? 'Review changes' : 'Browse all seams'}
+                    disabled={!row.checks?.length || !!row.blocked}
+                    pressed={allSeams}
+                    onClick={() => {
+                      browse(!allSeams);
+                      page(0);
+                      reset((f) => f + 1);
+                    }}
+                  >
+                    <span data-grade-audit='' className='normal-case'>
+                      {allSeams ? '← Changes' : row.audit.total + ' seams'}
+                      {row.audit.unplanned
+                        ? ' · ' + row.audit.unplanned + ' without planned ease'
+                        : ''}
+                      {!allSeams && ' →'}
+                    </span>
+                  </Command>
+                )}
+                {delta && <span className='text-highlightColor'>Max move · {mm(delta.value)}</span>}
+              </div>
+            )}
+            {!row ? (
+              <div role='status' className='p-2'>
+                Checking {focus}…
+              </div>
+            ) : row.blocked ? (
+              <div className='p-2'>{row.blocked}</div>
+            ) : (
+              !!messages.length && (
+                <div className='flex items-center border-t border-borderColor'>
+                  {(messages.length > 1 || cursor < 0) && (
+                    <Command label='Previous check' onClick={() => change(-1)}>
+                      ‹
+                    </Command>
+                  )}
+                  <div className='min-w-0 flex-1 px-2 py-1'>
+                    {messages.length > 1 && cursor >= 0 && (
+                      <span className='text-labelColor'>
+                        {cursor + 1}/{messages.length} ·{' '}
+                      </span>
+                    )}
+                    <span
+                      data-grade-references={
+                        cursor >= 0 && cursor < references.length ? '' : undefined
+                      }
+                    >
+                      {cursor < 0 ? label(id) : messages[cursor]}
+                    </span>
+                  </div>
+                  {check && (
+                    <Command
+                      label='Edit linked seam'
+                      disabled={!ready}
+                      onClick={() => join(check.seam, id, currentSelection)}
+                    >
+                      Edit {review.size} ↗
+                    </Command>
+                  )}
+                  {(messages.length > 1 || cursor < 0) && (
+                    <Command label='Next check' onClick={() => change(1)}>
+                      ›
+                    </Command>
+                  )}
+                </div>
+              )
+            )}
+          </div>
+          {(transfer || selected.length > 0 || rows.some((r) => r.moves?.length)) && (
+            <div className='flex shrink-0 items-center border-t border-borderColor'>
+              <Command pressed={!scale} onClick={() => pick(false)}>
+                Same mm
+              </Command>
+              <Command pressed={scale} onClick={() => pick(true)}>
+                Proportional
+              </Command>
+              <div className='ml-auto'>
+                <Command
+                  disabled={
+                    baseOnly ||
+                    (!selected.includes(focus) &&
+                      (!row || !!row.blocked || (!row.change && !row.embedded)))
+                  }
+                  pressed={selected.includes(focus)}
+                  onClick={() =>
+                    choose(
+                      selected.includes(focus)
+                        ? selected.filter((v) => v !== focus)
+                        : [...selected, focus],
+                    )
+                  }
+                >
+                  <span className='normal-case'>
+                    {baseOnly ? 'Base' : selected.includes(focus) ? 'Exclude' : 'Include'} {focus}
+                  </span>
+                </Command>
+              </div>
+            </div>
+          )}
+          <footer className='flex shrink-0 items-center justify-between gap-1 border-t border-borderColor pl-2'>
+            <div className='min-w-0 flex-1 overflow-x-auto whitespace-nowrap'>
+              Draft ·{' '}
+              {[...(state.past.length || !selected.length ? [review.size] : []), ...selected].join(
+                ' + ',
+              )}
+            </div>
+            <Command onClick={close}>
+              {resume ? (state.past.length ? 'Only ' + review.size : 'Discard sizes') : 'Cancel'}
+            </Command>
+            <Command main disabled={!ready} label='On table' onClick={save}>
+              Keep
+            </Command>
+          </footer>
+        </>
+      )}
     </section>
   );
 }
