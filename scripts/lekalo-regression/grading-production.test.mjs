@@ -48,7 +48,8 @@ it.runIf(!!process.env.LEKALO_COLLECTION)(
     const before = model();
     geometry = commitGradeEdit(
       geometry,
-      previewGradeEdit(before, 'P1', { size: 'L', mode: 'base', scope: 'only', value: { x: 1 } }),
+      // The last binding in the DXF workflow is the right tip, P2.
+      previewGradeEdit(before, 'P2', { size: 'L', mode: 'base', scope: 'only', value: { x: 1 } }),
     );
     expect(model().rings.get('M').outline).toEqual(before.rings.get('M').outline);
     expect(model().rings.get('L').outline).not.toEqual(before.rings.get('L').outline);
