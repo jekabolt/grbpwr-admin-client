@@ -12,12 +12,13 @@ const byTime = (a: GradeBackup, b: GradeBackup) => b.saved - a.saved;
 
 // List metadata without loading potentially large DXF, RUL and print files.
 // The revision id also prevents a selection from opening a later replacement.
-function transaction<T>(
+export function archiveTransaction<T>(
   mode: IDBTransactionMode,
   work: (tx: IDBTransaction) => () => T,
+  database = 'lekalo-grading-recovery',
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const open = openWorkspaceDb('lekalo-grading-recovery', 1);
+    const open = openWorkspaceDb(database, 1);
     open.onupgradeneeded = () => {
       open.result.createObjectStore('projects', { keyPath: 'key' });
       open.result.createObjectStore('archives');
@@ -39,6 +40,7 @@ function transaction<T>(
   });
 }
 
+const transaction = archiveTransaction;
 export function listGradeBackups() {
   return transaction('readonly', (tx) => {
     const rows: IDBRequest<GradeBackup[]> = tx.objectStore('projects').getAll();

@@ -179,22 +179,10 @@ for (const mode of profile ? [profile] : modes) {
       }
       await button('File actions').waitFor({ timeout: 110000 });
 
-      if (mode === 'desktop' || mode === 'tablet') {
-        await press(
-          page
-            .getByRole('group', { name: 'Workspace view' })
-            .getByRole('button', { name: 'Pattern', exact: true }),
-        );
-      }
-      await page.waitForTimeout(450);
-      if (mode === 'phone') {
-        await press(button('View and size'));
-        await press(
-          page
-            .getByRole('group', { name: 'Workspace view' })
-            .getByRole('button', { name: 'Pattern' }),
-        );
-      }
+      await page
+        .locator('[data-cad-zero-connect-piece] [data-cad-zero-connect-material]')
+        .first()
+        .waitFor({ state: 'visible', timeout: 45000 });
       await page.waitForFunction(
         () => document.querySelector('[data-cad-zero-connect-piece]'),
         {},
@@ -223,12 +211,32 @@ for (const mode of profile ? [profile] : modes) {
         const detail = (await output.innerText()).slice(0, 200);
         const overflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
         const show = panel.getByRole('button', { name: /^show piece$/i });
-        if (phase === 'reopen' && (await show.isVisible())) {
-          await press(show);
-          await panel.locator('[data-production-paper]').waitFor({ timeout: 10000 });
+        const jump = panel.getByRole('button', { name: /^open /i });
+        if (phase === 'reopen' && ((await show.isVisible()) || (await jump.isVisible()))) {
+          const size = (await show.isVisible())
+            ? orig.size
+            : (await jump.innerText()).replace(/^open\s+/i, '').trim();
+          await press((await show.isVisible()) ? show : jump);
+          await panel.locator('[data-production-paper]').waitFor({ timeout: 60000 });
+          await page
+            .locator('[data-production-status]:not([data-production-status=pending])')
+            .first()
+            .waitFor({ state: 'attached', timeout: 85000 });
+          record.issueSize = await panel.getAttribute('data-review-size');
+          if (record.issueSize?.toUpperCase() !== size.toUpperCase())
+            throw Error('Incorrect issue size ' + record.issueSize);
           record.target = await panel.getAttribute('data-review-piece');
           if (!orig.pieces.some((piece) => piece.pieceId === record.target))
             throw Error('Wrong production target ' + record.target);
+          record.finding = await panel.getAttribute('data-review-issue');
+          record.heading = await panel.locator('[data-review-title]').innerText();
+          if (!record.finding || !record.heading.includes(detail.split('\n')[0]))
+            throw Error('Incorrect finding ' + record.heading);
+          if (process.env.LEKALO_PAIR && !['stitch', 'cut', 'readback'].includes(record.finding)) {
+            await press(panel.getByRole('button', { name: 'Review drawing', exact: true }));
+            if ((await panel.getAttribute('data-review-piece')) !== record.target)
+              throw Error('Drawing switched to a different piece');
+          }
           if (process.env.LEKALO_PAIR)
             record.pair = await inspectPairUI(page, panel, press, folder + 'pair-' + name + '.png');
         }
@@ -299,24 +307,10 @@ for (const mode of profile ? [profile] : modes) {
       await page.reload({ waitUntil: 'commit', timeout: 60000 });
       phase = 'reopen';
       await button('File actions').waitFor({ timeout: 50000 });
-      if (mode === 'desktop' || mode === 'tablet') {
-        await press(
-          page
-            .getByRole('group', { name: 'Workspace view' })
-            .getByRole('button', { name: 'Pattern', exact: true }),
-        );
-      }
-      if (
-        mode === 'phone' &&
-        !(await page.locator('[data-cad-zero-connect-piece]').first().isVisible())
-      ) {
-        await press(button('View and size'));
-        await press(
-          page
-            .getByRole('group', { name: 'Workspace view' })
-            .getByRole('button', { name: 'Pattern' }),
-        );
-      }
+      await page
+        .locator('[data-cad-zero-connect-piece] [data-cad-zero-connect-material]')
+        .first()
+        .waitFor({ state: 'visible', timeout: 45000 });
       await page.waitForFunction(
         (n) => document.querySelectorAll('[data-cad-zero-connect-piece]').length === n,
         record.before.pieces,

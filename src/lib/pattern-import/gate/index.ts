@@ -548,33 +548,26 @@ const changesFirst = (ns: { identity: string; note: string }[]) => [
 function embeddable(r: GateReport): GateReport {
   // the wizard's fields stay out of the file: the manifest reader keeps only its own keys, and the
   // places are said in the note (G13 compares what it reads back with what it wrote)
-  const working = (c: GateCheck) =>
-    c.draftNotchPlacementOnly ||
-    c.notchReadbacks ||
-    c.shapeIssues ||
-    c.door ||
-    c.places ||
-    c.noPrint ||
-    c.facts ||
-    c.toConfirm ||
-    c.confirmed;
+  const transient = [
+    'draftNotchPlacementOnly',
+    'notchReadbacks',
+    'shapeIssues',
+    'sizePairs',
+    'door',
+    'places',
+    'noPrint',
+    'facts',
+    'toConfirm',
+    'confirmed',
+  ] as const satisfies readonly (keyof GateCheck)[];
+  const working = (c: GateCheck) => transient.some((key) => c[key] !== undefined);
   if (!r.checks.some(working)) return r;
   return {
     ...r,
     checks: r.checks.map((c) => {
       if (!working(c)) return c;
-      const {
-        draftNotchPlacementOnly: _draftNotch,
-        notchReadbacks: _rb,
-        shapeIssues: _i,
-        door: _d,
-        places: _p,
-        noPrint: _n,
-        facts: _f,
-        toConfirm: _t,
-        confirmed: _c,
-        ...plain
-      } = c;
+      const plain = { ...c };
+      for (const key of transient) delete plain[key];
       return plain;
     }),
   };

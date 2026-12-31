@@ -69,6 +69,7 @@ export type GradeDisplay = {
   selected: string;
   pickingPoint?: string;
   revisionVertex?: number;
+  checkedTurn?: { size: string; at: ShirtPoint };
   influence?: InfluenceGuide;
   onReach?: (side: ReachSide, mm: number) => void;
   guide?: { at: ShirtPoint; axis: ShirtPoint; pivot?: ShirtPoint; partner?: string };
@@ -1532,6 +1533,18 @@ export function GradeOverlay({
         })}
       {source?.frame && (
         <g transform={stackSvg(source.frame)}>
+          {view.checkedTurn?.size === target && view.checkedTurn && (
+            <circle
+              data-grade-checked-turn={target}
+              cx={view.checkedTurn.at.x}
+              cy={-view.checkedTurn.at.y}
+              stroke={accent}
+              strokeWidth={2 * unit}
+              fill='none'
+              r={9 * unit}
+              pointerEvents='none'
+            />
+          )}
           {view.revisionVertex !== undefined && source.ring.outline[view.revisionVertex] && (
             <circle
               data-grade-revision-vertex={view.revisionVertex}

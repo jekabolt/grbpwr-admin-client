@@ -1637,10 +1637,12 @@ export function g7(ctx: GateCtx): GateCheck {
 // ── G8 ─────────────────────────────────────────────────────────────────────────────────────
 
 export function g8(ctx: GateCtx): GateCheck {
+  const sizePairs: NonNullable<GateCheck['sizePairs']> = [];
   const failed: string[] = [];
   const notes: string[] = [];
   let worstSizes = 0;
   let preservedDxfPairs = 0;
+  let confirmedPairs = 0;
   const rankOf = new Map(ctx.m.sizes.map((s) => [s.token, s.rank]));
   const byId = new Map<string, BlockInfo[]>();
   for (const b of ctx.blocks) {
@@ -1701,7 +1703,8 @@ export function g8(ctx: GateCtx): GateCheck {
     for (let i = 1; i < rows.length; i++) {
       const prev = rows[i - 1];
       const row = rows[i];
-      const sourceRank = ev?.[row.b.block]?.coincidentDxfRank;
+      const approved = ev?.[row.b.block]?.confirmedRank;
+      const sourceRank = approved ?? ev?.[row.b.block]?.coincidentDxfRank;
       if (
         sourceRank != null &&
         sourceRank === prev.b.size?.rank &&
@@ -1710,7 +1713,8 @@ export function g8(ctx: GateCtx): GateCheck {
         sameDxfRankOutline(prev.c, row.c)
       ) {
         coincident.set(row.b.block, prev.b.block);
-        preservedDxfPairs++;
+        if (approved != null) confirmedPairs++;
+        else preservedDxfPairs++;
       }
     }
     for (let i = 1; i < rows.length; i++) {
@@ -1720,6 +1724,12 @@ export function g8(ctx: GateCtx): GateCheck {
         !printedDrops.has(rows[i].b.block)
       ) {
         bad = true;
+        sizePairs.push({
+          identity,
+          size: rows[i].b.mb.sizeToken,
+          peer: rows[i - 1].b.mb.sizeToken,
+          kind: 'area',
+        });
         if (rows[i].area < rows[i - 1].area * (1 - PATIMPORT.areaGrowthTolerance))
           grossAreaLoss = true;
         // SILENT: a size under half its smaller neighbour is a sliver, whatever the run's length
@@ -1745,6 +1755,18 @@ export function g8(ctx: GateCtx): GateCheck {
       bad = true;
       silent = true;
       const named = p.keys.map((k) => tokenOf.get(k) ?? k);
+      const size = named[named.length - 1];
+      const peer =
+        p.keys.length > 1
+          ? named[0]
+          : rows[rows.findIndex((r) => r.b.block === p.keys[0]) - 1]?.b.mb.sizeToken;
+      if (peer && peer !== size) {
+        const previous = sizePairs.find(
+          (q) => q.identity === identity && q.size === size && q.peer === peer,
+        );
+        if (!previous) sizePairs.push({ identity, size, peer, kind: p.kind });
+        else if (p.kind === 'collapse') previous.kind = p.kind;
+      }
       notes.push(
         `${identity}: ${
           p.kind === 'collapse'
@@ -1772,21 +1794,24 @@ export function g8(ctx: GateCtx): GateCheck {
   const exactSourceGeometry =
     ctx.m.source.generatedFusing === true ||
     ctx.m.source.files.some((file) => /\.rul$/i.test(file.name));
-  return check(
+  const result = check(
     'G8-monotone',
     failed,
     exactSourceGeometry ? 'warn' : worstSizes > 2 ? 'block' : failed.length ? 'warn' : 'block',
     (notes.join('; ') ||
-      (preservedDxfPairs
+      (preservedDxfPairs || confirmedPairs
         ? 'the drawn size run passes'
         : 'area and outline length grow with size rank for every identity, no two sizes on one outline')) +
       (preservedDxfPairs
         ? ` · ${preservedDxfPairs} identical DXF rank pairs preserved as drawn`
         : '') +
+      (confirmedPairs ? ` · ${confirmedPairs} identical pairs confirmed by the constructor` : '') +
       grade,
     null,
-    `on the drawn line: increasing area (loss > ${PATIMPORT.areaGrowthTolerance * 100}% blocks when > 2 sizes); perimeter: no drop > ${SIZE_RUN.dropMm} mm / ${SIZE_RUN.dropShare * 100} %, no step > ${SIZE_RUN.spikeMul}× / +${SIZE_RUN.spikeAddMm} mm the run's median; ${preservedDxfPairs ? 'coincident ranks require distinct labelled DXF blocks' : 'no two sizes on one outline'}`,
+    `on the drawn line: increasing area (loss > ${PATIMPORT.areaGrowthTolerance * 100}% blocks when > 2 sizes); perimeter: no drop > ${SIZE_RUN.dropMm} mm / ${SIZE_RUN.dropShare * 100} %, no step > ${SIZE_RUN.spikeMul}× / +${SIZE_RUN.spikeAddMm} mm the run's median; ${confirmedPairs ? 'confirmed identical adjacent ranks kept separately' : preservedDxfPairs ? 'coincident ranks require distinct labelled DXF blocks' : 'no two sizes on one outline'}`,
   );
+  if (result.severity === 'block' && sizePairs.length) result.sizePairs = sizePairs;
+  return result;
 }
 
 // ── G9 ─────────────────────────────────────────────────────────────────────────────────────

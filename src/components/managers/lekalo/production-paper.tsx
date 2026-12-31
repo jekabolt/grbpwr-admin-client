@@ -12,6 +12,7 @@ import { markOnCut } from './native-marks';
 import type { PairGuide, pairNotches } from './production-pair';
 
 type Props = {
+  finding?: import('./production-issue').ProductionIssue;
   fixture: ShirtFixture;
   id: string;
   paths?: Point[][];
@@ -34,6 +35,7 @@ export function ProductionPaper({
   fixture,
   id,
   paths,
+  finding,
   pair,
   item,
   choices,
@@ -232,7 +234,12 @@ export function ProductionPaper({
             {layers?.features?.grain && (
               <polyline
                 clipPath={pair ? 'url(#' + clip + ')' : undefined}
-                stroke='var(--color-labelColor)'
+                stroke={
+                  finding?.code === 'grain'
+                    ? 'var(--color-highlightColor)'
+                    : 'var(--color-labelColor)'
+                }
+                strokeWidth={finding?.code === 'grain' ? 2 * unit : undefined}
                 points={coords([layers.features.grain.a, layers.features.grain.b])}
               />
             )}
@@ -240,7 +247,11 @@ export function ProductionPaper({
               <polyline
                 key={i}
                 points={coords(line.pts)}
-                stroke='var(--color-labelColor)'
+                stroke={
+                  finding?.code === 'G16-glyphs' || finding?.code === 'G20-nested-piece'
+                    ? 'var(--color-highlightColor)'
+                    : 'var(--color-labelColor)'
+                }
                 strokeDasharray={2 * unit}
               />
             ))}
@@ -292,6 +303,16 @@ export function ProductionPaper({
                   {gauge.label}
                 </text>
               </g>
+            )}
+            {finding?.at && (
+              <circle
+                data-production-location=''
+                {...point(finding.at)}
+                r={8 * unit}
+                stroke='var(--color-highlightColor)'
+                strokeWidth={2 * unit}
+                pointerEvents='none'
+              />
             )}
             {paths?.map((p, i) => (
               <polyline

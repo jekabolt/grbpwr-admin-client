@@ -144,12 +144,6 @@ try {
   await p.goto(url.href, { waitUntil: 'commit' });
   await p.getByRole('button', { name: 'File actions' }).first().waitFor({ timeout: 60000 });
   const button = (n) => p.getByRole('button', { name: n, exact: true }).first();
-  if (width === 390) {
-    await press(button('View and size'));
-    await press(
-      p.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Pattern' }),
-    );
-  }
   const shape = p.locator('[data-cad-zero-connect-piece] [data-cad-zero-connect-material]').first();
   await shape.waitFor({ timeout: 25000 });
   const box = await shape.boundingBox();
