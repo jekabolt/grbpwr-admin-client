@@ -343,19 +343,21 @@ async function verifyProjectCycle(page, press, enter, outline, changed, settle) 
   const { unzipSync, strFromU8 } = await import('fflate');
   const requests = [];
   let stored;
-  const projectId = 'QA36';
-  await page.route('**/api/admin/pattern-project/' + projectId + '*', (route) => {
-    requests.push('read');
-    return route.fulfill({ json: stored });
-  });
-  await page.route('**/api/admin/pattern-project/save', (route) => {
+  await page.route('**/api/admin/pattern-project/save', async (route) => {
     const body = route.request().postDataJSON();
     const version = Number(body.expectedLockVersion || 0);
+    if (version === 0) {
+      assert.match(body.creationId, /^[A-Z2-7]{26}$/);
+      await page.route('**/api/admin/pattern-project/' + body.creationId + '*', (read) => {
+        requests.push('read');
+        return read.fulfill({ json: stored });
+      });
+    } else assert.equal(body.projectId, stored.project.id);
     requests.push('write ' + version);
     if (version === 2) return route.fulfill({ status: 409, json: { message: 'project changed' } });
     const zip = Buffer.from(body.payload, 'base64');
     const project = {
-      id: projectId,
+      id: body.creationId || body.projectId,
       title: body.title,
       format: body.format,
       techCardId: body.techCardId || 0,

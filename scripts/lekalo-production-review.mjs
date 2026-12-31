@@ -151,7 +151,11 @@ for (const width of process.env.LEKALO_WIDTH
       await status('blocked');
       await invoke('Undo');
       await status('passed');
-      assert.match(await root.innerText(), /notches\s*0/i);
+      // Zero is hidden in the navigation. Both original marks must be resolved.
+      const marks = await root.locator('select[aria-label="Check item"] option').allTextContents();
+      assert.equal(marks.length, 2);
+      for (const [i, mark] of marks.entries()) assert.ok(mark.endsWith('notch ' + (i + 1) + ' ✓'));
+      assert.doesNotMatch(await button('Review notches').innerText(), /[1-9]/);
     }
     await invoke('Review seams');
     assert.match(await root.innerText(), /No seams assigned/i);

@@ -218,6 +218,9 @@ export async function testRepairs({ editor, width, useWebKit }) {
     );
     await paper.waitFor();
     assert.notEqual(await paper.getAttribute('viewBox'), view);
+    const fit = board.getByRole('button', { name: /^fit drawing$/i });
+    // The enlarged chain must not cover the way back to the whole drawing.
+    await fit.click({ trial: true, timeout: 5000 });
     if (width === 390) {
       await page.setViewportSize({ width: 844, height: 390 });
       await snap('rotated');
