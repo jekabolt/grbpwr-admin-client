@@ -238,6 +238,7 @@ export function makeShirtPatternDxf(
 export type ShirtCardPatternDxfOptions = Readonly<{
   explainIncomplete?: boolean;
   sizeSnapshot?: SizeSnapshot;
+  geometry?: WorkspacePatternGeometry;
   techCardId: number;
   scope: DraftScopeTarget;
   fileName: string;
@@ -329,7 +330,10 @@ function shirtCardPatternWriteJob(
   }));
   const currentToken = fixture.projection.sizeToken;
   const peers = new Map<string, Map<string, PieceSpec>>();
-  for (const [token, grade] of options.sizeSnapshot?.peers ?? []) {
+  const snapshot = options.sizeSnapshot;
+  for (const [token, grade] of snapshot?.productionPeers?.(options.geometry) ??
+    snapshot?.peers ??
+    []) {
     const specs = shirtPatternWriteJob(grade, source, options.techCardId).pieces;
     const byId = new Map(specs.map((p) => [p.identity, p]));
     if (byId.size !== specs.length || specs.some((p) => !currentIdentities.has(p.identity)))
@@ -448,6 +452,7 @@ export function cardDownload({ bytes, fileName }: Awaited<ReturnType<typeof veri
 export type CardDxfInput = {
   job: WriteJob;
   ranks: ShirtFixture['sourceRanks'];
+  confirmations?: import('./grading/shared-cut').SharedCut[];
   fileName: string;
   otherFabric?: string;
 };
@@ -486,6 +491,13 @@ export async function prepareCardDxf(
   const input: CardDxfInput = {
     job,
     ranks: fixture.sourceRanks,
+    confirmations: (
+      fixture.gradingOrigin?.geometry ??
+      options.geometry ??
+      sizeSnapshot?.gradingGeometry
+    )?.grading?.sheets.flatMap((s) =>
+      (s.sharedCuts ?? []).map((pair) => ({ ...pair, pieceId: s.pieceId })),
+    ),
     fileName: options.fileName,
     otherFabric,
   };
@@ -496,11 +508,17 @@ export async function prepareCardDxf(
 
 // Run exactly the same writer, gate and editor re-import for a check and a download.
 // Only the serialisable job crosses the worker boundary. No access to live storage.
-export async function verifyCardDxf({ job, ranks, fileName, otherFabric }: CardDxfInput) {
+export async function verifyCardDxf({
+  job,
+  ranks,
+  confirmations,
+  fileName,
+  otherFabric,
+}: CardDxfInput) {
   assertOutputGeometry(job);
   const written = cardIdentities(job);
   const { dxfText, report, detail } = await writeAndGate(written, {
-    gradeOf: gradeEvidence(written, ranks),
+    gradeOf: gradeEvidence(written, ranks, confirmations),
     rules: cardRules,
     sizeTokens: new Set(job.sizes.map(({ token }) => token)),
   });

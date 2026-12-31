@@ -41,7 +41,14 @@
 body:has([role='dialog'][data-grade-review]) .grade-studio {
   z-index: calc(var(--z-modal) - 1);
 }
+/* The canvas is nested in an editor stacking context. Hide the shell while
+   grading instead of placing it above dialogs or intercepting touches. */
+body:has(#lekalo-grade-studio) :is(.workspace-menu, [data-workspace-header]) {
+  visibility: hidden;
+  pointer-events: none;
+}
 .grade-studio {
+  padding-top: env(safe-area-inset-top);
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -970,7 +977,7 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
   .grade-top .grade-title {
     max-width: clamp(2.75rem, calc(100vw - 20rem), 5rem);
   }
-  .grade-top [aria-label='‹ GRADING'] {
+  .grade-top :is([aria-label='‹ GRADING'], [aria-label='Return to DXF check']) {
     order: -1;
   }
   .grade-back-icon {
@@ -981,7 +988,7 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
   }
   /* Reset stays available inside Stack, even when the shortcut would push More off-screen. */
   .grade-top button[aria-label='RESET'],
-  .grade-top [aria-label='‹ GRADING'] b,
+  .grade-top :is([aria-label='‹ GRADING'], [aria-label='Return to DXF check']) b,
   .grade-top button > span:not(.grade-swatch, .grade-back-icon),
   .grade-toggles svg {
     display: none;
@@ -1474,14 +1481,14 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
 }
 @media (width < 49rem) {
   .grade-desk-tabs,
-  .grade-top [aria-label='‹ GRADING'] b,
+  .grade-top :is([aria-label='‹ GRADING'], [aria-label='Return to DXF check']) b,
   .grade-top .grade-divider {
     display: none;
   }
   .grade-top .grade-back-icon {
     display: inline-flex;
   }
-  .grade-top [aria-label='‹ GRADING'] {
+  .grade-top :is([aria-label='‹ GRADING'], [aria-label='Return to DXF check']) {
     order: -1;
   }
   .grade-desk-picker {

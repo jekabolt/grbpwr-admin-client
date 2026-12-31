@@ -88,3 +88,23 @@ LEKALO_PAIR=1 LEKALO_PAIR_SAVE="$LEKALO_REPORT" LEKALO_UI_ALL=1 LEKALO_ZIP_SET=/
 ```
 
 The archive runner matches local ZIP basenames to manifest IDs for the additional save and reopen checks. It exercises projects with a missing stitch line and marked edges, verifies their notch strokes and contours across a mocked server save, and never writes to the input directory. Use a fresh LEKALO_UI_ROOT for each matrix run. A safe refusal to form an outline is recorded in the report. Investigate every new refusal and any changed production error before accepting new baselines.
+
+## Release findings, grading and interrupted saves
+
+Use the local collection and a fresh production build. The browser scripts intercept project requests and keep the original files unchanged. Each run appends to its report folder, so use a separate folder for a new build.
+
+```sh
+export LEKALO_REPORT=test-results/grade-review
+yarn build:check
+LEKALO_PAIRS=1 yarn test:lekalo:collection
+LEKALO_COLLECTION=1 node_modules/.bin/vitest run --maxWorkers=1 scripts/lekalo-regression/grading-production.test.mjs
+for width in 1440 1180 390; do
+  LEKALO_WIDTH=$width LEKALO_UI_ROOT="$LEKALO_REPORT/ui" node scripts/lekalo-regression/production-ui.mjs --dist
+  LEKALO_WIDTH=$width LEKALO_GRADE_EDIT=1 LEKALO_UI_CASES=43ddab60b7e95f LEKALO_UI_ROOT="$LEKALO_REPORT/edit" node scripts/lekalo-regression/production-ui.mjs --dist
+done
+LEKALO_UI_ROOT="$LEKALO_REPORT/recovery" node scripts/lekalo-regression/save-recovery.mjs --dist
+```
+
+The navigation run verifies the first finding, alternate pairs, both visible sizes and the location of a turn. A separate edit run uses the right sleeve without a rule file. It establishes two points with the standard Grading tool, edits L, checks M and exercises undo, redo and a fresh DXF check. The model test uses the dense shirt with a rule file, checks the lock and compares the saved and reopened output.
+
+The recovery run needs the local project with ID `bdb748576c7c20`. Both pages share one isolated version history. It verifies competing writes, dropped requests and replies, a stale reload prompt and unavailable browser storage. The HTTP transport test in `project-store-transport.test.ts` needs a loopback socket.

@@ -298,6 +298,16 @@ it.runIf(!!process.env.LEKALO_MARK_REPORT)(
             storage.set(shirtPieceStorageKey(other), JSON.stringify(trial.edits));
         }
         const all = await checkProduction(fixed, s);
+        if (all.issue?.code === 'G8-monotone') {
+          const pairs = all.issue.gradePairs;
+          expect(pairs?.[0]?.size, id).toBe(all.issue.size);
+          for (const pair of pairs) {
+            const rings = fixed.gradeContours.get(all.issue.pieceId);
+            expect(rings?.has(pair.size), id).toBe(true);
+            expect(rings?.has(pair.peer), id).toBe(true);
+            expect(pair.size, id).not.toBe(pair.peer);
+          }
+        }
         expect(localStorage.setItem).not.toHaveBeenCalled();
         expect(localStorage.removeItem).not.toHaveBeenCalled();
         if (all.status === 'passed') {
@@ -318,6 +328,7 @@ it.runIf(!!process.env.LEKALO_MARK_REPORT)(
           otherSize: next.issue?.size,
           trials,
           range: all.issue?.code ?? all.status,
+          comparison: all.issue?.gradePairs,
           remaining: all.issue?.detail?.slice(0, 200),
         });
       } finally {

@@ -13,7 +13,7 @@ import { ProductionError, productionIssue, type ProductionIssue } from './produc
 
 export type ProductionOptions = Pick<
   ShirtCardPatternDxfOptions,
-  'fileName' | 'techCardId' | 'scope'
+  'fileName' | 'techCardId' | 'scope' | 'geometry'
 >;
 export type CheckedDxf = Awaited<ReturnType<typeof verifyCardDxf>>;
 export type ProductionResult =

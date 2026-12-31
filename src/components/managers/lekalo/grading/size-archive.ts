@@ -6,7 +6,15 @@ import { readShirtPatternSource, type PatternSourceFiles } from '../pattern-sour
 import { shirtWorkspaceIdentity, type ShirtFixture } from '../fixture';
 import { readShirtSizeState, sizeEdits, sizeRangeKey } from '../size-range';
 import { recoverContour } from '../contour-storage';
-import { applyWorkspacePattern, workspacePatternKey } from '../workspace-pieces';
+import {
+  applyWorkspacePattern,
+  workspacePatternKey,
+  readWorkspacePattern,
+  type WorkspacePatternGeometry,
+} from '../workspace-pieces';
+import { projectFittingGrade } from './fitting';
+import { fittingIssue } from './comparison';
+import { ProductionError } from '../production-issue';
 import { applyShirtPieceEdits, shirtPieceStorageKey } from '../piece-edits';
 import { applyShirtCustomSeams, shirtSeamStorageKey } from '../sewing';
 import { filterPatternMarks, patternMarksKey, type PatternMark } from '../pattern-marks';
@@ -23,6 +31,8 @@ import { skippedSeamIdsKey } from '../fitting-operations';
 
 export type SizeSnapshot = {
   peers: ReadonlyMap<string, ShirtFixture>;
+  gradingGeometry?: WorkspacePatternGeometry;
+  productionPeers?: (geometry?: WorkspacePatternGeometry) => ReadonlyMap<string, ShirtFixture>;
   archive?: ArchivedSizeRange;
   assertCurrent: () => void;
 };
@@ -166,6 +176,73 @@ export async function captureSizeRange(
     if (marks !== undefined || drawing?.length) construction.push({ size, sha256, marks: drawing });
     if (seams !== undefined) seamEdits.push({ size, sha256, seams });
   }
+  // ZIP keeps each independently saved document. Only the production reader
+  // projects the owner's rules, exactly once, before the size's local edits.
+  const owner = current.gradingOrigin;
+  if (current.gradingOriginKey) watch(current.gradingOriginKey);
+  const local = !owner && stored ? readWorkspacePattern(current) : undefined;
+  function productionPeers(geometry = local) {
+    assertCurrent();
+    const origin = owner ?? (geometry ? { base: active, geometry } : undefined);
+    const sheets = origin?.geometry.grading?.sheets;
+    if (!origin || !sheets?.length) return peers;
+    const projected = new Map(peers);
+    for (const [size, original] of raw) {
+      if (size === origin.base) continue;
+      const changes = sheets.filter((sheet) =>
+        sheet.rows.some((row) => (row.sourceSize ?? row.size) === size && row.override),
+      );
+      if (!changes.length) continue;
+      let pieceId = changes[0].pieceId;
+      try {
+        const assembly = size === active ? current : projectFittingGrade(original, origin);
+        const document = size !== active && stored ? readShirtSizeState(assembly) : undefined;
+        const state = (size === active ? geometry : document?.geometry) ?? {
+          pieces: [],
+          removed: [],
+        };
+        const output = document?.fixture ?? assembly;
+        const issue = fittingIssue(
+          raw.get(origin.base) ?? current,
+          origin.geometry,
+          size,
+          output,
+          state,
+        );
+        if (issue) throw Error(issue);
+        for (const change of changes) {
+          pieceId = change.pieceId;
+          const before = assembly.pieces.find((p) => p.pieceId === pieceId)?.contours[0].vertices;
+          const after = output.pieces.find((p) => p.pieceId === pieceId)?.contours[0].vertices;
+          if (
+            !before ||
+            !after ||
+            before.length !== after.length ||
+            before.some(
+              ({ pointMm: p }, i) =>
+                Math.hypot(p.x - after[i].pointMm.x, p.y - after[i].pointMm.y) > 0.001,
+            )
+          )
+            throw Error('Review the independent cut on ' + pieceId + '.');
+        }
+        if (size !== active) projected.set(size, output);
+      } catch (error) {
+        throw new ProductionError({
+          code: 'size',
+          size,
+          pieceId,
+          detail:
+            size +
+            ' · ' +
+            pieceId +
+            ' · ' +
+            (error instanceof Error ? error.message : 'Review the grading.'),
+        });
+      }
+    }
+    assertCurrent();
+    return projected;
+  }
   const archive =
     rows.length || construction.length || seamEdits.length
       ? {
@@ -177,6 +254,8 @@ export async function captureSizeRange(
       : undefined;
   return {
     peers,
+    gradingGeometry: owner?.geometry ?? local,
+    productionPeers,
     archive,
     assertCurrent,
   };

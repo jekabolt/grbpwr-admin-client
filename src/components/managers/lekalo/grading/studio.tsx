@@ -11,6 +11,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { Button, Input, Select, ViewSwitch } from 'ui';
+import { pairTitle, type GradePair } from '../production-issue';
 import type { ShirtFixture, ShirtPoint } from '../fixture';
 import type { ShirtPom, ShirtMeasurementSpec } from '../points-of-measure';
 import {
@@ -209,6 +210,9 @@ type Props = {
   pieceId?: string;
   initialSize?: string;
   initialPoint?: string;
+  productionPair?: GradePair;
+  productionChanged?: boolean;
+  fromProduction?: boolean;
   initialView?: GradeContourView;
   onLandmark?: (mark: ReturnType<typeof internalLandmark>) => void;
   onRelink?: (mark: import('../pattern-marks').PatternMark) => void;
@@ -317,6 +321,9 @@ export function GradeStudio({
   pieceId,
   initialSize,
   initialPoint,
+  productionPair,
+  productionChanged,
+  fromProduction,
   initialView,
   onLandmark,
   onRelink,
@@ -345,6 +352,7 @@ export function GradeStudio({
   busy,
   pan,
 }: Props) {
+  const [sharePrompt, askShare] = useState<string>();
   const [dimension, setDimension] = useState<GridAxis>(initialView?.dimension ?? 'size');
   const resolved = useMemo(() => {
     if (!pieceId) return {};
@@ -845,7 +853,7 @@ export function GradeStudio({
     setDimension(initialView?.dimension ?? 'size');
     setSize(initialSize ?? '');
     setPoint(initialPoint ?? '');
-    if (initialPoint) {
+    if (initialPoint || initialView) {
       setRules(initialView?.rules ?? true);
       setLens(initialView?.lens ?? true);
       setMode(initialView?.mode ?? 'base');
@@ -2358,6 +2366,14 @@ export function GradeStudio({
     pickingPoint: hits?.kind === 'points' ? hits.focus : undefined,
     scale,
     revisionVertex: comparison?.item?.change.index,
+    checkedTurn:
+      productionPair?.at &&
+      !productionChanged &&
+      !draft &&
+      !comparison &&
+      active === productionPair.size
+        ? { size: productionPair.size, at: productionPair.at }
+        : undefined,
     influence: reach?.data,
     onReach:
       curve && reach?.data && !curve.keypad
@@ -3161,6 +3177,27 @@ export function GradeStudio({
     direction?.pad !== undefined
       ? offsetInput(direction, direction.pad, (pad) => changeDirection({ ...direction, pad }))
       : undefined;
+  // A DXF can have nested outlines but no RUL. Moving a single bound
+  // vertex would move the entire piece. Use the existing binding tool to
+  // establish both the moving point and the point that limits its reach.
+  const bindings = model.rings.get(active)?.bindings;
+  const needsPoints =
+    productionPair &&
+    (active === productionPair.size || active === productionPair.peer) &&
+    active !== base &&
+    !sheet.constant &&
+    !sheet.locked.includes(active) &&
+    !model.stale.has(active) &&
+    !model.stale.has(base) &&
+    bindings &&
+    bindings.size < 2;
+  // Reuse a point already placed for a previous size before asking for
+  // another vertex on the base. Keep the current selection on cancel.
+  const toMatch = needsPoints
+    ? selected && !bindings.has(selected)
+      ? selected
+      : scene.points.find((id) => !bindings.has(id))
+    : undefined;
   const assignedRule = assignmentOf(model, selected);
   const libraryWrite = edit && !busy && !pan && layers.points === 'pick' && layers.cut === 'pick';
   const expandedRail =
@@ -3225,6 +3262,97 @@ export function GradeStudio({
         {(lens || showMatrix || keypadOpen) && <GradeDivider expanded={expandedRail} />}
         {showMatrix && !keypadOpen && <GradeDivider horizontal expanded={expandedRail} />}
         <div className='grade-header min-w-0 border-b border-hairline bg-bgColor'>
+          {productionPair && (
+            <div
+              role='status'
+              data-grade-check={active}
+              data-grade-compare={visible.join(' ')}
+              className='flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-pageBg px-2 py-1 [@media(any-pointer:coarse)]:[--menu-row:calc(var(--spacing)*11)] [@media(any-pointer:coarse)]:[&_button]:min-h-11'
+            >
+              <span className='min-w-0 break-words'>
+                {productionChanged ? 'Recheck in DXF' : pairTitle(productionPair)} ·{' '}
+                {productionPair.peer} ↔ {productionPair.size}
+              </span>
+              <span className='shrink-0'>
+                {active}
+                {sheet.locked.includes(active)
+                  ? ' · locked'
+                  : active === base
+                    ? ' · base'
+                    : scope === 'only'
+                      ? ' only'
+                      : ''}
+              </span>
+              {!productionChanged && productionPair.share?.reason && (
+                <span className='text-labelColor'>{productionPair.share.reason}</span>
+              )}
+              {needsPoints && (toMatch || !locked.includes(base)) && (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='secondary'
+                  data-grade-bind-next={toMatch ? active : base}
+                  disabled={frozen || !canEditPoint || editing || !!stack || layers.cut !== 'pick'}
+                  onClick={() => {
+                    setMenu(undefined);
+                    setEdit(true);
+                    setScope('only');
+                    setRepair(toMatch);
+                    setBind(toMatch ? active : base);
+                  }}
+                >
+                  {toMatch
+                    ? 'match ' + toMatch + ' on ' + active
+                    : (bindings.size ? 'set limit on ' : 'pick point on ') + base}
+                </Button>
+              )}
+              {!productionChanged &&
+                productionPair.share?.proof &&
+                active === productionPair.size && (
+                  <Button
+                    size='xs'
+                    type='button'
+                    variant='secondary'
+                    disabled={
+                      frozen ||
+                      busy ||
+                      editing ||
+                      sheet.locked.includes(active) ||
+                      sheet.locked.includes(productionPair.peer)
+                    }
+                    onClick={() =>
+                      run(() => {
+                        const proof = productionPair.share?.proof;
+                        if (!proof) return;
+                        if (sharePrompt !== proof) {
+                          askShare(proof);
+                          return;
+                        }
+                        const { peer, size } = productionPair;
+                        const other =
+                          sheet.sharedCuts?.filter((c) => c.peer !== peer || c.size !== size) ?? [];
+                        onChange(
+                          saveGradeSheet(workspace, {
+                            ...sheet,
+                            sharedCuts: [...other, { peer, size, proof }],
+                          }),
+                        );
+                        askShare(undefined);
+                      })
+                    }
+                  >
+                    {sharePrompt === productionPair.share.proof
+                      ? 'confirm shared cut'
+                      : 'share cut'}
+                  </Button>
+                )}
+            </div>
+          )}
+          {fromProduction && !productionPair && (
+            <div role='status' className='border-b border-hairline bg-pageBg px-2 py-1'>
+              Return to DXF to check the current size range
+            </div>
+          )}
           {(fileBlocked || historyError) && (
             <div className='px-2 py-1 text-error' role='alert'>
               {fileBlocked
@@ -3277,13 +3405,13 @@ export function GradeStudio({
                 variant='surface'
                 disabled={protect}
                 onClick={onClose}
-                aria-label='‹ GRADING'
-                title='Return to pattern'
+                aria-label={fromProduction ? 'Return to DXF check' : '‹ GRADING'}
+                title={fromProduction ? 'Return to DXF check' : 'Return to pattern'}
               >
                 <span className='grade-back-icon'>
                   <GradeIcon name='left' />
                 </span>
-                <b>GRADING</b>
+                <b>{fromProduction ? 'DXF' : 'GRADING'}</b>
               </Button>
               {([-1, 1] as const).map((d) => (
                 <Button
@@ -3494,7 +3622,7 @@ export function GradeStudio({
                     </Button>
                   )}
                   <Button type='button' size='xs' variant='secondary' onClick={onClose}>
-                    PATTERN · {sheet.projectSize ?? base}
+                    {fromProduction ? 'DXF' : 'PATTERN'} · {sheet.projectSize ?? base}
                   </Button>
                   {onContourPoint && selected && (
                     <Button
