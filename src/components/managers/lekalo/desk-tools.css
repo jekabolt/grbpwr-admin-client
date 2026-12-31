@@ -257,6 +257,16 @@
   [data-internal-editor][data-drawing-mode='idle'] .internal-commands {
     max-width: 100%;
   }
+  /* Keep the five point actions visible in the shared phone footer. */
+  [data-contour-focus] [data-internal-editor][data-drawing-mode='idle']
+    .internal-commands:has(> button:nth-child(5):last-child) {
+    padding-inline: 4px;
+    column-gap: 2px;
+  }
+  [data-contour-focus] [data-internal-editor][data-drawing-mode='idle']
+    .internal-commands:has(> button:nth-child(5):last-child) > button {
+    padding-inline: 3px;
+  }
 }
 @media (max-width: 740px), (max-height: 590px) {
   [data-contour-focus] [data-desk-tools] {

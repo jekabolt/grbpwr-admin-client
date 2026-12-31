@@ -119,57 +119,93 @@ export function gradeDart(
   prior: readonly ProjectedDart[] = [],
 ) {
   const settings = rule.dart!;
+  const { piece, target, ring } = targetDartFixture(scene, rule.size, prior);
+  if (settings.kind !== 'edge') return placeGradedDart(target, piece, settings, at);
+  const p = rule.placement;
+  if (p.mode !== 'path' || !path) throw new Error('Choose a mouth interval on the cut.');
+  if (rule.from.fixedMouth) {
+    const source = scene.rows.get(scene.sheet.projectSize ?? scene.sheet.base)?.ring;
+    const a = source?.anchors.get(p.start),
+      b = source?.anchors.get(p.end);
+    const legs = rule.from.line?.points;
+    if (
+      !source ||
+      !a ||
+      !b ||
+      legs?.length !== 3 ||
+      dist(legs[0], a) > 1e-6 ||
+      dist(legs[2], b) > 1e-6 ||
+      signedArea(source.outline) < 0 !== p.clockwise ||
+      p.measure !== 'fraction' ||
+      p.value !== 0.5
+    )
+      throw new Error('Match both fixed mouth points to the original dart.');
+  }
+  const forward = signedArea(ring.outline) < 0 === p.clockwise;
+  return placeGradedDart(target, piece, settings, at, {
+    clockwise: p.clockwise,
+    forward,
+    fixed: rule.from.fixedMouth,
+    startId: ring.bindings.get(forward ? p.start : p.end)!,
+    endId: ring.bindings.get(forward ? p.end : p.start)!,
+    points: path.points,
+    mm: path.mm,
+    total: path.total,
+  });
+}
+
+// Grading Studio resolves anchor rules. Edit Contour can also supply a verified
+// run on a physical sibling. Both use the same intake, angle and closure checks.
+export function placeGradedDart(
+  target: ShirtFixture,
+  piece: ShirtFixture['pieces'][number],
+  settings: DartGrade,
+  at: ShirtPoint,
+  path?: {
+    clockwise: boolean;
+    forward: boolean;
+    fixed?: true;
+    blend?: true;
+    startId: string;
+    endId: string;
+    points: readonly ShirtPoint[];
+    mm: number;
+    total: number;
+  },
+) {
   const { width, length, angle, id, toward } = settings;
   if (![width, length, angle].every(Number.isFinite) || width < 2 || length < 10)
     throw new Error('Use an intake ≥ 2 mm and length ≥ 10 mm.');
-  const { piece, target, ring } = targetDartFixture(scene, rule.size, prior);
   const radians = ((angle % 360) * Math.PI) / 180;
   const common = { id, pieceId: piece.pieceId, widthMm: width };
   const fraction = (p: ShirtPoint) => toPieceFraction(piece, p);
   let dart: ShirtDart;
   if (settings.kind === 'edge') {
-    const p = rule.placement;
-    if (p.mode !== 'path' || !path) throw new Error('Choose a mouth interval on the cut.');
+    if (!path) throw Error('Choose a mouth interval on the cut.');
+    const { forward, fixed } = path;
     const walk = pathOf(path.points, false);
-    const fixed = rule.from.fixedMouth;
     if (!walk || (!fixed && (path.mm <= width / 2 || path.total - path.mm <= width / 2)))
       throw new Error('Leave room for both legs on the selected cut.');
     const first = fixed ? path.points[0] : pointAt(walk, path.mm - width / 2),
       last = fixed ? path.points.at(-1)! : pointAt(walk, path.mm + width / 2);
     if (fixed) {
-      const source = scene.rows.get(scene.sheet.projectSize ?? scene.sheet.base)?.ring;
-      const a = source?.anchors.get(p.start),
-        b = source?.anchors.get(p.end);
-      const legs = rule.from.line?.points;
-      if (
-        !source ||
-        !a ||
-        !b ||
-        legs?.length !== 3 ||
-        dist(legs[0], a) > 1e-6 ||
-        dist(legs[2], b) > 1e-6 ||
-        signedArea(source.outline) < 0 !== p.clockwise ||
-        p.measure !== 'fraction' ||
-        p.value !== 0.5
-      )
-        throw new Error('Match both fixed mouth points to the original dart.');
       // The centre is the chord midpoint, even for an asymmetric cap.
       at = { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 };
     }
     const theta =
       Math.atan2(last.y - first.y, last.x - first.x) +
-      ((p.clockwise ? -1 : 1) * Math.PI) / 2 +
+      ((path.clockwise ? -1 : 1) * Math.PI) / 2 +
       radians;
     const tip = { x: at.x + length * Math.cos(theta), y: at.y + length * Math.sin(theta) };
-    const forward = signedArea(ring.outline) < 0 === p.clockwise;
     dart = {
       ...common,
       kind: 'edge',
       style: 'take-in',
       fixedMouth: fixed,
       foldToward: forward ? toward : toward === 'start' ? 'end' : 'start',
-      startId: ring.bindings.get(forward ? p.start : p.end)!,
-      endId: ring.bindings.get(forward ? p.end : p.start)!,
+      startId: path.startId,
+      endId: path.endId,
+      ...(path.blend ? { blend: path.blend } : {}),
       mouth: forward ? path.mm / path.total : 1 - path.mm / path.total,
       tip: fraction(tip),
     };
@@ -195,7 +231,7 @@ export function gradeDart(
   const closure =
     dart.kind === 'edge'
       ? foldDartOutline(
-          projected.cutOutline ?? ring.outline,
+          projected.cutOutline ?? piece.contours[0].vertices.map((v) => v.pointMm),
           projected.guide[0],
           [projected.left[0], projected.right[0]],
           dart.foldToward ?? 'start',

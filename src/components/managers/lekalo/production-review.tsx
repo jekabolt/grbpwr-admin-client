@@ -605,7 +605,11 @@ export function ProductionReview(props: Props) {
             key={item?.key ?? id}
             fixture={item ? base : fixture}
             id={id}
-            paths={row?.paths}
+            paths={
+              section === 'drawing' && !otherSize && issue?.pieceId === id
+                ? issue.paths ?? row?.paths
+                : row?.paths
+            }
             item={item}
             choices={item ? items : undefined}
             internal={internal}

@@ -83,6 +83,7 @@ export function SizeHandles({
   return (
     <g
       data-size-handles=''
+      data-size-selected={selected}
       stroke='var(--color-highlightColor)'
       strokeWidth={unit * 1.5}
       fill='var(--color-bgColor)'
@@ -139,6 +140,7 @@ export function SizeToolbar({
   finish,
   busy,
 }: Props & { row: GradeRow; undo: () => void; finish: () => void }) {
+  const [widthMode, toggleWidth] = useState(false);
   const [amount, change] = useState(''),
     [dir, pick] = useState(0),
     [pad, keypad] = useState<number>(),
@@ -146,70 +148,130 @@ export function SizeToolbar({
   const touch = useMediaQuery('(any-pointer: coarse)');
   const value = Number(amount.replace(',', '.'));
   const last = row.moves?.at(-1);
+  const moved =
+    last &&
+    last.piece === shape.id &&
+    last.vertex === shape.vertices?.[selected] &&
+    last.allowanceMm === undefined;
   const [, x, y] = directions[dir]!;
   return (
     <div data-size-toolbar='' className='shrink-0 border-t border-borderColor px-2 py-1'>
       <div className='flex items-center gap-1 overflow-x-auto whitespace-nowrap'>
-        <span>
-          {row.size} only ·{' '}
-          {selected < 0
-            ? 'Drag or pick a point'
-            : shape.name + (last ? ' · ' + mm(Math.hypot(last.dx, last.dy)) : '')}
+        <span className='shrink-0'>
+          <span className={shape.width === undefined ? undefined : 'hidden md:inline'}>
+            {shape.name} ·{' '}
+          </span>
+          {row.size} only
+          {moved && (
+            <span className={shape.width === undefined ? undefined : 'hidden md:inline'}>
+              {' · ' + mm(Math.hypot(last.dx, last.dy))}
+            </span>
+          )}
         </span>
-        <div className='ml-auto' />
+        {shape.width !== undefined && (
+          <Command
+            label='Edit this size allowance'
+            pressed={widthMode}
+            disabled={busy}
+            onClick={() => {
+              keypad(undefined);
+              change(widthMode ? '' : String(shape.width));
+              toggleWidth(!widthMode);
+            }}
+          >
+            allowance · {mm(shape.width)}
+          </Command>
+        )}
+        {selected < 0 && <span>Drag or pick a point</span>}
+        <div data-size-spacer='' className='ml-auto' />
         <Command disabled={busy || !last} onClick={undo}>
-          Undo move
+          {last?.allowanceMm !== undefined ? 'undo width' : 'Undo move'}
         </Command>
         <Command disabled={busy} onClick={finish}>
           Done
         </Command>
       </div>
-      {selected >= 0 && (
-        <>
-          <div className='flex items-center gap-1 overflow-x-auto'>
-            <Command
-              label='Previous size point'
-              onClick={() => select((selected + shape.overlay.length - 1) % shape.overlay.length)}
-            >
-              ‹
-            </Command>
-            {directions.map(([name], i) => (
-              <Command key={name} onClick={() => pick(i)} pressed={dir === i}>
-                {name}
+      {widthMode && shape.width !== undefined ? (
+        <div className='flex items-center gap-1'>
+          <span className='min-w-0'>Default width</span>
+          <Fields
+            floating
+            items={[{ value: amount, update: change, label: 'mm', description: 'Size allowance' }]}
+            pad={pad}
+            onPad={keypad}
+            touch={touch}
+            right={right}
+            flip={() => flip(!right)}
+          />
+          <Command
+            main
+            disabled={
+              busy ||
+              !amount.trim() ||
+              !Number.isFinite(value) ||
+              value < 0 ||
+              value > 100 ||
+              value === shape.width
+            }
+            label='Update size allowance'
+            onClick={() => {
+              keypad(undefined);
+              commit({ ...move(shape, Math.max(0, selected), 0, 0), allowanceMm: value });
+              change('');
+              toggleWidth(false);
+            }}
+          >
+            set width
+          </Command>
+        </div>
+      ) : (
+        selected >= 0 && (
+          <>
+            <div className='flex items-center gap-1 overflow-x-auto'>
+              <Command
+                label='Previous size point'
+                onClick={() => select((selected + shape.overlay.length - 1) % shape.overlay.length)}
+              >
+                ‹
               </Command>
-            ))}
-            <Command
-              label='Next size point'
-              onClick={() => select((selected + 1) % shape.overlay.length)}
-            >
-              ›
-            </Command>
-          </div>
-          <div className='flex items-center gap-1 [&_[data-contour-field]]:order-none'>
-            <Fields
-              floating
-              items={[
-                { value: amount, update: change, label: 'mm', description: 'Size adjustment' },
-              ]}
-              pad={pad}
-              onPad={keypad}
-              touch={touch}
-              right={right}
-              flip={() => flip(!right)}
-            />
-            <Command
-              main
-              disabled={busy || !Number.isFinite(value) || value <= 0}
-              label='Move size point'
-              onClick={() => {
-                keypad(undefined);
-                commit(move(shape, selected, x * value, y * value));
-              }}
-            >
-              Move
-            </Command>
-          </div>
-        </>
+              {directions.map(([name], i) => (
+                <Command key={name} onClick={() => pick(i)} pressed={dir === i}>
+                  {name}
+                </Command>
+              ))}
+              <Command
+                label='Next size point'
+                onClick={() => select((selected + 1) % shape.overlay.length)}
+              >
+                ›
+              </Command>
+            </div>
+            <div className='flex items-center gap-1'>
+              <Fields
+                floating
+                items={[
+                  { value: amount, update: change, label: 'mm', description: 'Size adjustment' },
+                ]}
+                pad={pad}
+                onPad={keypad}
+                touch={touch}
+                right={right}
+                flip={() => flip(!right)}
+              />
+              <Command
+                main
+                disabled={busy || !Number.isFinite(value) || value <= 0}
+                label='Move size point'
+                onClick={() => {
+                  keypad(undefined);
+                  commit(move(shape, selected, x * value, y * value));
+                }}
+              >
+                Move
+              </Command>
+            </div>
+          </>
+        )
       )}
     </div>
   );

@@ -574,6 +574,17 @@ export const storedGradingSchema = z.unknown().transform((raw, ctx) => {
   return parsed.data;
 });
 
+// Shared by the inline contour tools and by a multi-size contour session.
+export function protectedContourSize(sheet: GradeSheet, size: string) {
+  return !!(
+    sheet.locked.includes(size) ||
+    sheet.omitted?.includes(size) ||
+    sheet.constant ||
+    sheet.rows.some((r) => r.size !== size && r.sourceSize === size) ||
+    sheet.heightGrid?.cells.some((c) => c.key === size)
+  );
+}
+
 export function savedGradeSheet(state: WorkspacePatternGeometry, pieceId: string) {
   return state.grading?.sheets.find((sheet) => sheet.pieceId === pieceId);
 }

@@ -1,4 +1,6 @@
 import { archiveOutlineChanges } from './archive-outlines';
+import { checkedSizeDrawing, checkedSizePoint } from './desk-grading';
+import { productionIssue, withCheckedPiece } from './production-issue';
 import { verifyWrittenSize } from './outline-readback';
 import { expect, it } from 'vitest';
 import { readManifest } from 'lib/pattern-import/manifest';
@@ -51,10 +53,43 @@ it('keeps sampled microsteps without moving the stations and rejects new collaps
 });
 
 it('checks the stitch boundary of every size and identifies the failing layer', async () => {
-  const { job } = await sample();
+  const { job, base } = await sample();
   const p = job.pieces[0]!;
-  p.sizes.push({ ...p.sizes[0]!, sizeToken: 'XXL', seam: crossed });
+  const offset = (v: (typeof box)[number]) => ({ x: v.x + 1200, y: v.y - 830 });
+  p.sizes.push({
+    ...p.sizes[0]!,
+    sizeToken: 'XXL',
+    seam: crossed.map(offset),
+    cut: box.map(offset),
+  });
   expect(() => assertOutputGeometry(job)).toThrow(/XXL · Stitch/);
+  let failure: unknown;
+  try {
+    assertOutputGeometry(job);
+  } catch (e) {
+    failure = e;
+  }
+  const issue = productionIssue(failure);
+  expect(withCheckedPiece(issue, job, 'XXL').checkedPiece).toBeUndefined();
+  const checked = withCheckedPiece(issue, job, 'L');
+  expect(checkedSizeDrawing(base, checked, 'XL')).toBeUndefined();
+  expect(checkedSizeDrawing(base, checked, 'L')).toBeUndefined();
+  const drawing = checkedSizeDrawing(base, checked, 'XXL')!;
+  expect(drawing.shape.id).toBe('SIDE');
+  expect(drawing.shape.overlay).toEqual(crossed);
+  expect(drawing.paths?.at(-1)).toEqual([{ x: 60, y: 100 }]);
+  expect(drawing.shape.before).toEqual(crossed.map(offset));
+  expect(drawing.shape.vertices).toBeUndefined();
+  const selectable = { ...drawing.shape, vertices: ['a', 'b', 'c', 'd'] };
+  expect(checkedSizePoint(selectable, checked)).toBe(-1);
+  const mark = { ...checked, paths: [[selectable.before[2]!]] };
+  expect(checkedSizePoint(selectable, mark)).toBe(2);
+  expect(
+    checkedSizePoint(
+      { ...selectable, before: [...selectable.before, selectable.before[2]!] },
+      mark,
+    ),
+  ).toBe(-1);
 });
 
 it('reserves valid keys, resolves collisions deterministically and restores names from the manifest', async () => {

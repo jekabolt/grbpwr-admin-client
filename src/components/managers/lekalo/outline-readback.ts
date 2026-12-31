@@ -68,8 +68,14 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
     const given = piece.ungraded ? piece.sizes[0] : piece.sizes.find((s) => s.sizeToken === token);
     if (!given) continue;
     const label = [piece.displayName || piece.identity, token].join(' · ');
-    const problem = (detail: string) =>
-      new ProductionError({ code: 'readback', size: token, pieceId: piece.identity, detail });
+    const problem = (detail: string, paths?: Point[][]) =>
+      new ProductionError({
+        code: 'readback',
+        size: token,
+        pieceId: piece.sourceIdentity ?? piece.identity,
+        detail,
+        ...(paths?.length ? { paths } : {}),
+      });
     const recovered = remaining.get(piece.identity);
     const actual = recovered?.sizes[0];
     if (!actual) throw problem(label + ' · Missing piece after DXF readback.');
@@ -92,7 +98,10 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
           [found.b, found.a],
         ].some(([a, b]) => dist(expected.a, align(a!)) < 0.15 && dist(expected.b, align(b!)) < 0.15)
       )
-        throw problem(label + ' · Fold axis or cut quantity changed after DXF readback.');
+        throw problem(
+          label + ' · Fold axis or cut quantity changed after DXF readback.',
+          expected ? [[expected.a, expected.b]] : undefined,
+        );
     }
     if (given.grain?.recenteredNative) {
       const before = given.grain,
@@ -100,13 +109,23 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
       const angle = (arrow: typeof before) =>
         Math.atan2(arrow.b.y - arrow.a.y, arrow.b.x - arrow.a.x);
       if (!after || Math.abs(Math.sin(angle(before) - angle(after))) > 0.001)
-        throw problem(label + ' · Grain axis changed after DXF readback.');
+        throw problem(label + ' · Grain axis changed after DXF readback.', [[before.a, before.b]]);
     }
     for (const layer of ['cut', 'seam'] as const) {
       const expected = given[layer],
         found = actual[layer];
-      if (!!expected !== !!found || (expected && found && !sameCut(expected, found.map(align))))
-        throw problem(label + ' · ' + layer + ' outline changed after DXF readback.');
+      const read = found?.map(align);
+      if (!!expected !== !!found || (expected && read && !sameCut(expected, read))) {
+        const path = expected ?? read ?? [];
+        const diverged =
+          expected?.length && read?.length
+            ? expected.find((p) => closestOnPolyline(p, read, true).d > 0.025)
+            : undefined;
+        throw problem(
+          label + ' · ' + layer + ' outline changed after DXF readback.',
+          diverged ? [[diverged]] : path.length ? [[...path, path[0]!]] : undefined,
+        );
+      }
     }
     for (const layer of ['notches', 'drills'] as const) {
       const points = actual[layer].map(({ at }) => align(at));
@@ -120,6 +139,9 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
             ' → ' +
             points.length +
             ').',
+          given[layer].length > points.length
+            ? given[layer].map((v) => [v.at])
+            : points.map((p) => [p]),
         );
       for (const mark of given[layer]) {
         const at = mark.kind === 'notch' ? expectedNotchAnchor(mark, given) : mark.at;
@@ -133,6 +155,13 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
               ' moved by at least ' +
               delta.toFixed(2) +
               ' mm after DXF readback. Review the mark on the cut edge.',
+            [
+              [at],
+              ...points
+                .filter((p) => dist(p, at) === delta)
+                .slice(0, 1)
+                .map((p) => [at, p]),
+            ],
           );
         }
         points.splice(i, 1);

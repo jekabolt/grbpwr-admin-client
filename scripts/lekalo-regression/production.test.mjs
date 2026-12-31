@@ -58,6 +58,52 @@ function decide(base, edits, item, action, at) {
     },
   };
 }
+it('reopens an explicitly empty notch set without borrowing the sample notches', async () => {
+  const { fixture, source: input } = await source();
+  let edits = {};
+  for (const item of reviewMarks(fixture, edits)) edits = decide(fixture, edits, item, 'edge');
+  const f = applyShirtPieceEdits(fixture, edits);
+  const job = shirtPatternWriteJob(f, input);
+  const piece = job.pieces[0],
+    sample = piece.sizes[0];
+  expect(sample.notches).toHaveLength(2);
+  const medium = { token: 'M', name: 'M', sizeId: 1, sourceLabel: 'M', rank: 0 };
+  const large = { token: 'L', name: 'L', sizeId: 2, sourceLabel: 'L', rank: 1 };
+  const extra = await readShirtPatternSource({
+    file: new File(
+      [
+        nativeSample({ stitch: true, marks: false })
+          .replaceAll('\n300\n', '\n330\n')
+          .replaceAll('\n290\n', '\n320\n'),
+      ],
+      'larger.dxf',
+    ),
+  });
+  const empty = {
+    ...shirtPatternWriteJob(extra.fixture, extra.source).pieces[0].sizes[0],
+    sizeToken: 'L',
+    rank: 1,
+    sizeId: 2,
+    notches: [],
+  };
+  const fileName = 'independent.dxf';
+  const output = await verifyCardDxf({
+    job: {
+      ...job,
+      sizes: [medium, large],
+      pieces: [{ ...piece, sizes: [{ ...sample, sizeToken: 'M' }, empty] }],
+    },
+    ranks: f.sourceRanks,
+    fileName,
+  });
+  const result = async (size) => {
+    const loaded = await readShirtPatternSource({ file: new File([output.bytes], fileName) }, size);
+    return shirtPatternWriteJob(loaded.fixture, loaded.source).pieces[0].sizes[0].notches;
+  };
+  expect(await result('L')).toHaveLength(0);
+  expect(await result('M')).toHaveLength(2);
+});
+
 async function replay(fixture, source, edits, rul) {
   const { blob } = await makeShirtProjectDownload(fixture, source, {
     gradingRules: rul,

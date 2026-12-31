@@ -8,7 +8,14 @@ import type { DeskState, SizeIntent } from './contour-session';
 import type { GradeReader } from './hand-grades';
 import type { Watch } from './desk-measures';
 import { gradeReferences } from './desk-grade-references';
-import { displacement, inspectGrade, baseGradeRow, type GradeRow } from './desk-grading';
+import {
+  checkedSizeDrawing,
+  checkedSizePoint,
+  displacement,
+  inspectGrade,
+  baseGradeRow,
+  type GradeRow,
+} from './desk-grading';
 
 type Shape = GradeRow['shapes'][number];
 export type Inspection = {
@@ -42,6 +49,49 @@ export function GradeInk({
       stroke='var(--color-highlightColor)'
       strokeWidth={unit * 1.5}
     >
+      {shape.stage && (
+        <polygon
+          data-grade-shared=''
+          points={coords(shape.stage)}
+          stroke='var(--color-labelColor)'
+          strokeWidth={unit}
+          strokeDasharray={unit * 2 + ' ' + unit * 3}
+        />
+      )}
+      {shape.stage?.map((p, i) => {
+        const to = shape.overlay[i];
+        if (!to || Math.hypot(p.x - to.x, p.y - to.y) < 0.001) return null;
+        return (
+          <g key={i} data-local-difference=''>
+            <polyline points={coords([p, to])} />
+            <circle cx={to.x} cy={-to.y} r={unit * 4} fill='var(--color-highlightColor)' />
+          </g>
+        );
+      })}
+      {shape.mapped?.map((p, i) => (
+        <circle
+          key={i}
+          data-grade-match=''
+          cx={p.x}
+          cy={-p.y}
+          r={3 * unit}
+          fill='var(--color-bgColor)'
+        />
+      ))}
+      {shape.problem?.map((p, i) => (
+        <circle
+          key={i}
+          data-grade-conflict=''
+          cx={p.x}
+          cy={-p.y}
+          r={7 * unit}
+          stroke='var(--color-error)'
+          strokeWidth={2 * unit}
+        />
+      ))}
+      {shape.darts?.map((p, i) => (
+        <polyline key={i} data-grade-dart='' points={coords(p)} strokeWidth={1.5 * unit} />
+      ))}
       {shape.allowance && (
         <polygon points={coords(shape.allowance)} strokeOpacity={0.45} strokeWidth={unit} />
       )}
@@ -72,12 +122,17 @@ export function GradeInk({
         strokeDasharray={unit * 5 + ' ' + unit * 3}
       />
       {paths?.map((p, i) => (
-        <polyline
+        <g
           key={i}
-          points={coords(p)}
-          strokeWidth={unit * 3}
           stroke={issue ? 'var(--color-error)' : 'var(--color-highlightColor)'}
-        />
+          strokeWidth={unit * 2}
+        >
+          {p.length === 1 ? (
+            <circle cx={p[0]!.x} cy={-p[0]!.y} r={8 * unit} />
+          ) : (
+            <polyline points={coords(p)} strokeWidth={unit * 3} />
+          )}
+        </g>
       ))}
       {delta && (
         <g data-grade-shift={delta.value}>
@@ -122,6 +177,7 @@ export function Sizes({
   load,
   previous,
   initial,
+  initialIssue,
   resume,
   done,
   close,
@@ -138,6 +194,7 @@ export function Sizes({
   load?: GradeReader;
   previous?: RangeSelection;
   initial?: string;
+  initialIssue?: import('./production-issue').ProductionIssue;
   resume?: SizeIntent;
   done: (selection: RangeSelection) => void;
   close: () => void;
@@ -166,7 +223,9 @@ export function Sizes({
       return result;
     };
   });
-  const [base] = useState(() => baseGradeRow(state, review, active));
+  const entry =
+    state.plan.candidate.pieces.find((p) => p.pieceId === initialIssue?.pieceId)?.pieceId ?? active;
+  const [base] = useState(() => baseGradeRow(state, review, entry));
   const transfer = !!review.changedIds.size || gradeReferences(state, review.changedIds).length > 0;
   const [scale, mode] = useState(previous?.scale ?? resume?.scale ?? false);
   const [focus, show] = useState(
@@ -175,9 +234,20 @@ export function Sizes({
       (resume?.focus && sizes.includes(resume.focus) ? resume.focus : sizes[0] ?? review.size),
   );
   const [selected, choose] = useState(previous?.rows.map((r) => r.size) ?? resume?.sizes ?? []);
-  const [piece, switchPiece] = useState(active);
+  const [piece, switchPiece] = useState(entry);
   const [fit, reset] = useState(0);
-  const [cursor, page] = useState(0);
+  const [snapshot] = useState(() =>
+    initialIssue && initial
+      ? checkedSizeDrawing(state.plan.candidate, initialIssue, initial)
+      : undefined,
+  );
+  const [cursor, setCursor] = useState(0);
+  const [showChecked, setShowChecked] = useState(!!snapshot);
+  const checked = showChecked && focus === initial ? snapshot : undefined;
+  function page(i: number) {
+    setShowChecked(false);
+    setCursor(i);
+  }
   const [shown, toggle] = useState(true);
   const [allSeams, browse] = useState(false);
   const baseOnly = focus === review.size;
@@ -197,7 +267,7 @@ export function Sizes({
           size,
           state,
           review,
-          active,
+          entry,
           read,
           pins,
           scale,
@@ -231,9 +301,18 @@ export function Sizes({
     ...(allSeams ? [] : row?.notes ?? []),
   ];
   const check = editing ? undefined : checks[cursor - references.length];
-  const displayed = editing ? piece : check?.pieceId ?? references[cursor]?.pieceId ?? piece;
-  const shape = check?.context ?? row?.shapes.find((s) => s.id === displayed) ?? row?.shapes[0];
-  const id = shape?.id ?? active,
+  const displayed = editing
+    ? piece
+    : (row?.blocked ? row.shapes.find((s) => s.problem?.length)?.id : undefined) ??
+      check?.pieceId ??
+      references[cursor]?.pieceId ??
+      piece;
+  const shape =
+    checked?.shape ??
+    check?.context ??
+    row?.shapes.find((s) => s.id === displayed) ??
+    row?.shapes[0];
+  const id = shape?.id ?? entry,
     delta = shape && displacement(shape);
   function finish() {
     revision.current++;
@@ -262,7 +341,7 @@ export function Sizes({
         focus,
         state,
         review,
-        active,
+        entry,
         read,
         pins,
         scale,
@@ -360,7 +439,7 @@ export function Sizes({
           </header>
           <div className='flex shrink-0 items-center justify-between overflow-x-auto border-b border-borderColor'>
             <div className='flex items-center whitespace-nowrap'>
-              {(row?.shapes.length ?? 0) > 1 ? (
+              {!checked && (row?.shapes.length ?? 0) > 1 ? (
                 row!.shapes.map((s) => (
                   <Command
                     key={s.id}
@@ -391,7 +470,14 @@ export function Sizes({
                   browse(false);
                   switchPiece(id);
                   toggle(true);
-                  selectPoint(0);
+                  selectPoint(
+                    checked && initialIssue
+                      ? checkedSizePoint(
+                          row.shapes.find((s) => s.id === id),
+                          initialIssue,
+                        )
+                      : 0,
+                  );
                   edit(true);
                 }}
               >
@@ -427,8 +513,8 @@ export function Sizes({
             : undefined,
           shape: shown ? shape : undefined,
           size: focus,
-          paths: check?.paths,
-          issue: check?.issue,
+          paths: checked ? checked.paths : row?.blocked ? undefined : check?.paths,
+          issue: !!checked || check?.issue,
           fit,
         })}
       </div>
@@ -439,6 +525,7 @@ export function Sizes({
       )}
       {local && row ? (
         <SizeToolbar
+          key={focus + id}
           {...local}
           row={row}
           undo={() => void adjust((row.moves ?? []).slice(0, -1))}
@@ -461,38 +548,80 @@ export function Sizes({
                 Remove missing sizes · {missing.join(', ')}
               </Command>
             )}
-            {shape && (
-              <div className='flex flex-wrap items-center justify-between gap-1 px-2 py-1'>
-                <span>
-                  {shape.sewing ? 'Stitch' : 'Cut'} · {length(shape.before)}
-                  {shape.after &&
-                    length(shape.before) !== length(shape.after) &&
-                    ' → ' + length(shape.after)}
+            {checked ? (
+              <div
+                data-checked-grade={focus}
+                role='alert'
+                className='flex items-center justify-between gap-1 px-2'
+              >
+                <span className='max-h-24 min-w-0 overflow-y-auto break-words py-1 text-error'>
+                  DXF ·{' '}
+                  {checked.detail.startsWith(id + ' · ')
+                    ? label(id) + checked.detail.slice(id.length)
+                    : checked.detail}
                 </span>
-                {row?.audit && (
-                  <Command
-                    label={allSeams ? 'Review changes' : 'Browse all seams'}
-                    disabled={!row.checks?.length || !!row.blocked}
-                    pressed={allSeams}
-                    onClick={() => {
-                      browse(!allSeams);
-                      page(0);
-                      reset((f) => f + 1);
-                    }}
-                  >
-                    <span data-grade-audit='' className='normal-case'>
-                      {allSeams ? '← Changes' : row.audit.total + ' seams'}
-                      {row.audit.unplanned
-                        ? ' · ' + row.audit.unplanned + ' without planned ease'
-                        : ''}
-                      {!allSeams && ' →'}
-                    </span>
-                  </Command>
-                )}
-                {delta && <span className='text-highlightColor'>Max move · {mm(delta.value)}</span>}
+                <Command
+                  label='Return to size draft'
+                  onClick={() => {
+                    page(-1);
+                    toggle(true);
+                    reset((f) => f + 1);
+                  }}
+                >
+                  view draft
+                </Command>
               </div>
+            ) : (
+              shape && (
+                <div className='flex flex-wrap items-center justify-between gap-1 px-2 py-1'>
+                  <span>
+                    {shape.sewing ? 'Stitch' : 'Cut'} · {length(shape.before)}
+                    {shape.after &&
+                      length(shape.before) !== length(shape.after) &&
+                      ' → ' + length(shape.after)}
+                  </span>
+                  {row?.audit && (
+                    <Command
+                      label={allSeams ? 'Review changes' : 'Browse all seams'}
+                      disabled={!row.checks?.length || !!row.blocked}
+                      pressed={allSeams}
+                      onClick={() => {
+                        browse(!allSeams);
+                        page(0);
+                        reset((f) => f + 1);
+                      }}
+                    >
+                      <span data-grade-audit='' className='normal-case'>
+                        {allSeams ? '← Changes' : row.audit.total + ' seams'}
+                        {row.audit.unplanned
+                          ? ' · ' + row.audit.unplanned + ' without planned ease'
+                          : ''}
+                        {!allSeams && ' →'}
+                      </span>
+                    </Command>
+                  )}
+                  {shape.stage &&
+                    shape.stage.some(
+                      (p, i) =>
+                        Math.hypot(p.x - shape.overlay[i]!.x, p.y - shape.overlay[i]!.y) > 0.001,
+                    ) && (
+                      <span data-grade-compare=''>
+                        <span className='text-labelColor'>Dotted · shared</span> /{' '}
+                        <span className='text-highlightColor'>dashed · {focus} only</span>
+                      </span>
+                    )}
+                  {shape.widthLocal && shape.width !== undefined && (
+                    <span data-size-allowance='' className='text-highlightColor'>
+                      {focus} allowance · {mm(shape.width)}
+                    </span>
+                  )}
+                  {delta && (
+                    <span className='text-highlightColor'>Max move · {mm(delta.value)}</span>
+                  )}
+                </div>
+              )
             )}
-            {!row ? (
+            {checked ? null : !row ? (
               <div role='status' className='p-2'>
                 Checking {focus}…
               </div>
@@ -550,7 +679,7 @@ export function Sizes({
               )
             )}
           </div>
-          {(transfer || selected.length > 0 || rows.some((r) => r.moves?.length)) && (
+          {!checked && (transfer || selected.length > 0 || rows.some((r) => r.moves?.length)) && (
             <div className='flex shrink-0 items-center border-t border-borderColor'>
               <Command pressed={!scale} onClick={() => pick(false)}>
                 Same mm
@@ -591,7 +720,7 @@ export function Sizes({
             <Command onClick={close}>
               {resume ? (state.past.length ? 'Only ' + review.size : 'Discard sizes') : 'Cancel'}
             </Command>
-            <Command main disabled={!ready} label='Keep in draft' onClick={save}>
+            <Command main disabled={!ready || !!checked} label='Keep in draft' onClick={save}>
               Keep in draft
             </Command>
           </footer>

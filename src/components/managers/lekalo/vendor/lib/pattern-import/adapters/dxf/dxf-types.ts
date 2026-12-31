@@ -113,7 +113,7 @@ export type DxfMeta = {
   units: DxfUnits;
   manifest: boolean;
   /** Display names from the validated product manifest, bound to exact native blocks. */
-  pieceNamesByBlock?: ReadonlyMap<string, { identity: string; displayName: string }>;
+  pieceNamesByBlock?: ReadonlyMap<string, { identity: string; displayName: string; writtenNotches?: number }>;
   /** Blocks marked as confirmed single half-on-fold in the validated product manifest. */
   halfFoldBlocks?: ReadonlySet<string>;
   /** Manifest blocks explicitly emitted with a sewing boundary and zero allowance. */

@@ -8,7 +8,8 @@ import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashi
 import type { ShirtPoint } from './fixture';
 import { applyShirtPieceEdits } from './piece-edits';
 import { applyShirtDrawnMarks, markPath, notchCutSpan, type PatternMark } from './pattern-marks';
-import { allowanceLayout, moveAllowanceNotch, projectAllowance, type AllowanceProfile } from './seam-allowance';
+import { assertPatternLayers, LayerError } from './outline-quality';
+import { allowanceJoinPoints, allowanceLayout, moveAllowanceNotch, projectAllowance, type AllowanceProfile } from './seam-allowance';
 import { applyShirtCustomSeams, shirtConstructionFeatures, shirtSeamCheckGeometry } from './sewing';
 import { applyWorkspacePattern } from './workspace-pieces';
 
@@ -21,6 +22,42 @@ function rectangle(x: number, y: number, width: number, height: number) {
 const stations = (points: readonly ShirtPoint[]) => points.map((pointMm, i) => ({ vertexId: 'v' + i, pointMm }));
 
 describe('seam allowance profiles', () => {
+  it.each([-0.001, 0.001])('keeps a width step at its station on a shallow turn %f', (turn) => {
+    const a = { x: 100, y: 0 };
+    const previous = { id: 'a', a: { x: 0, y: 0 }, unit: { x: 1, y: 0 }, width: 10,
+      offset: { x: 0, y: -10 }, end: { x: 100, y: -10 } };
+    const current = { id: 'b', a, unit: { x: 1, y: turn }, width: 20,
+      offset: { x: 100 + turn * 20, y: -20 }, end: { x: 200, y: -20 + turn * 100 } };
+    expect(allowanceJoinPoints({ a, previous, current, hand: 1, mitre: { x: 100 + 10 / turn, y: -10 }, turn }))
+      .toEqual([previous.end, current.offset]);
+  });
+
+  it('marks a crossing inside a concave cut and allows coincident fold edges', () => {
+    const cut = [...rectangle(0, 0, 100, 100).slice(0, 3), { x: 60, y: 100 }, { x: 60, y: 70 },
+      { x: 40, y: 70 }, { x: 40, y: 100 }, { x: 0, y: 100 }];
+    expect(() => assertPatternLayers(cut, rectangle(0, 0, 95, 69))).not.toThrow();
+    for (const ring of [rectangle(5, 5, 90, 90), [{ x: 0, y: 0 }, { x: 50, y: 50 },
+      { x: 50, y: 0 }, { x: 0, y: 50 }]]) {
+      let issue: unknown;
+      try { assertPatternLayers(cut, ring); } catch (e) { issue = e; }
+      expect(issue).toBeInstanceOf(LayerError);
+      expect((issue as LayerError).paths.some((p) => p.length === 1)).toBe(true);
+    }
+  });
+
+  it('preserves the material station and both ends of a reversed notch or refuses a missing cut', () => {
+    const sewing = rectangle(0, 0, 100, 150);
+    const notch = {
+      kind: 'notch' as const, origin: 'operator' as const, ranges: [], confidence: 1, depthMm: 5,
+      at: { x: 110, y: 65 }, seg: [{ x: 106, y: 62 }, { x: 110, y: 65 }] as [ShirtPoint, ShirtPoint],
+    };
+    const old = rectangle(-10, -10, 120, 170);
+    const changed = moveAllowanceNotch(notch, old, sewing, rectangle(-8, -8, 116, 166));
+    expect(changed.seamSourceAt).toEqual({ x: 100, y: 65 });
+    expect(changed.seg).toEqual([{ x: 104, y: 62 }, { x: 108, y: 65 }]);
+    expect(changed.depthMm).toBe(5);
+    expect(() => moveAllowanceNotch(notch, old, sewing, rectangle(-3, 0, 90, 80))).toThrow('notch');
+  });
   it('respects a zero fold edge, an independent west-to-east width, and the original stitch contour', () => {
     const sewing = rectangle(0, 0, 100, 150);
     const vertices = stations(sewing);

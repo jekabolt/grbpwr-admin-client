@@ -293,14 +293,26 @@ export function ProductionPaper({
                 </text>
               </g>
             )}
-            {paths?.map((p, i) => (
-              <polyline
-                key={i}
-                points={coords(p)}
-                stroke='var(--color-highlightColor)'
-                strokeWidth={2 * unit}
-              />
-            ))}
+            {paths?.map((p, i) =>
+              p.length === 1 ? (
+                <circle
+                  key={i}
+                  cx={p[0]!.x}
+                  cy={-p[0]!.y}
+                  r={8 * unit}
+                  stroke='var(--color-error)'
+                  strokeWidth={2 * unit}
+                  fill='none'
+                />
+              ) : (
+                <polyline
+                  key={i}
+                  points={coords(p)}
+                  stroke='var(--color-highlightColor)'
+                  strokeWidth={2 * unit}
+                />
+              ),
+            )}
             {mark && ghost && anchor && tip && (
               <>
                 <polyline

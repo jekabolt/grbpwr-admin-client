@@ -15,6 +15,7 @@ export type GradeReader = (size: string) => Promise<{
   before?: string | null;
   geometryBefore?: string | null;
   seamsBefore?: string | null;
+  dartsBefore?: string | null;
   marksBefore?: string | null;
   check?: (columns?: number[]) => void;
 }>;
