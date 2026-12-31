@@ -136,7 +136,7 @@ async function readProject(service: Pick<PatternProjectService, 'GetPatternProje
   return { project, bytes, digest };
 }
 
-function uncertainWrite(reason: unknown) {
+export function uncertainWrite(reason: unknown) {
   if (!(reason instanceof Error) || reason.name === 'AbortError') return false;
   const status = (reason as Error & { status?: number }).status;
   if (status !== undefined) return status === 408 || status >= 500;
@@ -144,7 +144,7 @@ function uncertainWrite(reason: unknown) {
     reason instanceof TypeError ||
     reason instanceof SyntaxError ||
     reason.name === 'TimeoutError' ||
-    /network|timeout|load failed|failed to fetch/i.test(reason.message)
+    /network|offline|timeout|load failed|failed to fetch/i.test(reason.message)
   );
 }
 

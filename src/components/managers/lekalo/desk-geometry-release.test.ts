@@ -82,6 +82,9 @@ it('checks the stitch boundary of every size and identifies the failing layer', 
   expect(drawing.shape.vertices).toBeUndefined();
   const selectable = { ...drawing.shape, vertices: ['a', 'b', 'c', 'd'] };
   expect(checkedSizePoint(selectable, checked)).toBe(-1);
+  const located = { ...checked, paths: undefined, at: selectable.before[2]! };
+  expect(checkedSizeDrawing(base, located, 'XXL')?.paths).toEqual([[crossed[2]]]);
+  expect(checkedSizePoint(selectable, located)).toBe(2);
   const mark = { ...checked, paths: [[selectable.before[2]!]] };
   expect(checkedSizePoint(selectable, mark)).toBe(2);
   expect(

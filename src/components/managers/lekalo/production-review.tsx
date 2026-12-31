@@ -8,7 +8,7 @@ import type { ShirtFixture } from './fixture';
 import type { MarkDecision } from './native-marks';
 import type { ShirtPieceEdits } from './piece-edits';
 import type { ProductionResult } from './production-check';
-import type { ProductionIssue } from './production-issue';
+import { pairTitle, type GradePair, type ProductionIssue } from './production-issue';
 import { checkMarkSeams, placedMarkIndex, reviewMarks, type ReviewMark } from './production-marks';
 import { ProductionPair } from './production-pair-view';
 import type { PairChange, PairMode } from './production-pair';
@@ -21,6 +21,7 @@ export type ProductionEntry = {
   index?: number;
   file?: boolean;
   pair?: boolean;
+  finding?: ProductionIssue;
 };
 type Props = {
   fixture: ShirtFixture;
@@ -43,12 +44,13 @@ type Props = {
   ) => ShirtFixture;
   changePair: PairChange;
   contour: (id: string) => void;
+  grade: (pieceId: string, pair: GradePair) => void;
   exit: () => void;
   edit: (id: string, seam?: string) => void;
   sew: () => void;
   switchSize?: (size: string, entry: ProductionEntry) => void;
 };
-type Section = 'marks' | 'drawing' | 'seams' | 'file' | 'pair';
+type Section = 'finding' | 'marks' | 'drawing' | 'seams' | 'file' | 'pair';
 const issueTitle = (issue: ProductionIssue) => {
   switch (issue.code) {
     case 'notch':
@@ -169,16 +171,20 @@ export function ProductionReview(props: Props) {
   const startPair = initial.pair
     ? fixture.pieces.findIndex((p) => p.pieceId === initial.pieceId)
     : -1;
+  const [focus, setFocus] = useState(initial.finding);
+  const [pairIndex, selectPair] = useState(0);
   const [section, show] = useState<Section>(
-    startPair >= 0
-      ? 'pair'
-      : initial.file
-        ? 'file'
-        : paper >= 0
-          ? 'drawing'
-          : start >= 0 || remaining.length
-            ? 'marks'
-            : 'file',
+    focus
+      ? 'finding'
+      : startPair >= 0
+        ? 'pair'
+        : initial.file
+          ? 'file'
+          : paper >= 0
+            ? 'drawing'
+            : start >= 0 || remaining.length
+              ? 'marks'
+              : 'file',
   );
   const [cursor, page] = useState(
     startPair >= 0
@@ -192,6 +198,30 @@ export function ProductionReview(props: Props) {
   const [gesture, drag] = useState(false);
   const [mode, selectMode] = useState<PairMode>();
   const paired = section === 'pair';
+  const focused = section === 'finding' ? focus : undefined;
+  // A size switch starts another asynchronous verification. Don't silently
+  // substitute a new finding for the one the operator followed.
+  const directed =
+    focused &&
+    issue &&
+    issue.code === focused.code &&
+    issue.size === focused.size &&
+    issue.pieceId === focused.pieceId &&
+    issue.size === size
+      ? issue
+      : undefined;
+  const activeIssue = focused ? directed : issue;
+  const pairOptions = activeIssue?.gradePairs;
+  const gradePair = pairOptions?.[pairIndex] ?? pairOptions?.[0];
+  const goGrade = () => {
+    if (!gradePair || !activeIssue?.pieceId || disabled || !check || gesture) return;
+    try {
+      check.assertCurrent?.();
+      props.grade(activeIssue.pieceId, gradePair);
+    } catch (error) {
+      warn(errorText(error));
+    }
+  };
   const [pairBack, backTo] = useState<Section>('drawing');
   const [error, warn] = useState('');
   const [pending, preview] = useState<MarkDecision>();
@@ -242,6 +272,7 @@ export function ProductionReview(props: Props) {
       ? issue.pieceId
       : undefined;
   const id =
+    focused?.pieceId ??
     (paired ? fixture.pieces[cursor]?.pieceId : item?.id ?? row?.id) ??
     current ??
     fixture.pieces[0]!.pieceId;
@@ -252,6 +283,7 @@ export function ProductionReview(props: Props) {
   const count = paired ? fixture.pieces.length : section === 'marks' ? items.length : rows.length;
   const pick = (tab: Section, index = 0) => {
     selectMode(undefined);
+    if (tab !== 'pair' && tab !== 'finding') selectPair(0);
     show(tab);
     page(Math.max(0, index));
     preview(undefined);
@@ -309,17 +341,38 @@ export function ProductionReview(props: Props) {
       aria-pressed={section === tab}
       disabled={empty || gesture}
       aria-label={'Review ' + label}
-      onClick={() => pick(tab, tab === 'marks' ? items.indexOf(remaining[0]) : 0)}
+      onClick={() =>
+        pick(
+          tab,
+          tab === 'marks'
+            ? items.indexOf(remaining[0])
+            : tab === 'drawing' && focused
+              ? pieceFinding(id)
+              : 0,
+        )
+      }
     >
       {label} {count}
     </Button>
   );
   function inspectFile() {
     if (!issue) return;
+    try {
+      check?.assertCurrent?.();
+    } catch (error) {
+      warn(errorText(error));
+      retry();
+      return;
+    }
     const { pieceId, mark } = issue;
     const source = findMark(issue);
     if (otherSize) {
-      switchSize?.(otherSize, { pieceId, mark, index: issue.index });
+      switchSize?.(otherSize, {
+        pieceId,
+        mark,
+        index: issue.index,
+        finding: mark ? undefined : issue,
+      });
       return;
     }
     if (mark && source >= 0) {
@@ -327,18 +380,40 @@ export function ProductionReview(props: Props) {
       return;
     }
     if (current) {
-      // Stay over the live drawing until the operator explicitly wants to edit.
-      // Dismissing this preview leaves the original selection and zoom untouched.
-      const related = pieceFinding(current);
-      if (related < 0) edit(current);
-      else pick('drawing', related);
+      setFocus(issue);
+      pick('finding');
     }
   }
+  const gradeAction = gradePair && (
+    <Command main disabled={disabled || gesture} label='Compare sizes' onClick={goGrade}>
+      grading ·{' '}
+      <span className='normal-case'>
+        {gradePair.peer} ↔ {gradePair.size}
+      </span>
+    </Command>
+  );
+  const choosePair =
+    pairOptions && pairOptions.length > 1 && gradePair ? (
+      <Select
+        native
+        className='min-w-0 max-w-full text-small [@media(any-pointer:coarse)]:min-h-11'
+        aria-label='Compare size pair'
+        value={String(pairOptions.indexOf(gradePair))}
+        onChange={(e) => selectPair(Number(e.target.value))}
+      >
+        {pairOptions.map((p, i) => (
+          <option key={i} value={i}>
+            {p.peer} ↔ {p.size} · {pairTitle(p)}
+          </option>
+        ))}
+      </Select>
+    ) : undefined;
   const message = error || result?.error;
   return (
     <dialog
       ref={dialog}
       data-production-review=''
+      data-review-issue={focused?.code}
       data-review-size={size}
       data-review-piece={section === 'file' ? undefined : id}
       aria-label='Production check'
@@ -347,6 +422,7 @@ export function ProductionReview(props: Props) {
         e.preventDefault();
         if (mode) selectMode(undefined);
         else if (paired) leavePair();
+        else if (focused) pick('file');
         else if (!gesture) exit();
       }}
       onKeyDown={(e) => {
@@ -395,6 +471,13 @@ export function ProductionReview(props: Props) {
             {nav('drawing', 'drawing', String(blocked + warnings), !drawing.length)}
             {nav('seams', 'seams', seams.length ? String(reviewSeams) : '–')}
             {nav('file', 'DXF', issue ? '!' : check ? '✓' : '…')}
+          </div>
+        )}
+        {focused && (
+          <div className='flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-borderColor px-2 py-1'>
+            <span data-review-title='' className='min-w-0 break-words'>
+              {name(id)} · {issueTitle(focused)}
+            </span>
           </div>
         )}
         {!!count && (
@@ -503,7 +586,8 @@ export function ProductionReview(props: Props) {
               >
                 {issue ? (
                   <>
-                    <span className='text-error'>{issueTitle(issue)}</span>
+                    <span className='font-medium'>{issueTitle(issue)}</span>
+                    {choosePair}
                     <span>
                       {[issue.pieceId && name(issue.pieceId), issue.size]
                         .filter(Boolean)
@@ -562,10 +646,11 @@ export function ProductionReview(props: Props) {
                       stitch & cut
                     </Command>
                   )}
+                {gradeAction}
                 {issue && (current || otherSize) && (
                   <Button
                     type='button'
-                    variant='main'
+                    variant={gradePair ? 'secondary' : 'main'}
                     size='sm'
                     disabled={disabled || (!!otherSize && !switchSize)}
                     onClick={inspectFile}
@@ -606,10 +691,12 @@ export function ProductionReview(props: Props) {
             fixture={item ? base : fixture}
             id={id}
             paths={
-              section === 'drawing' && !otherSize && issue?.pieceId === id
+              directed?.paths ??
+              (section === 'drawing' && !otherSize && issue?.pieceId === id
                 ? issue.paths ?? row?.paths
-                : row?.paths
+                : row?.paths)
             }
+            finding={directed}
             item={item}
             choices={item ? items : undefined}
             internal={internal}
@@ -626,7 +713,7 @@ export function ProductionReview(props: Props) {
           <footer className='flex max-h-[42%] shrink-0 flex-col gap-1 overflow-y-auto border-t border-borderColor px-2 py-1 sm:flex-row sm:items-center sm:justify-between'>
             <div className='min-w-0'>
               <p className='flex flex-wrap gap-x-2'>
-                <span className='text-error'>Source</span>
+                <span>Source</span>
                 <span className='text-highlightColor'>
                   {internal
                     ? 'Internal line'
@@ -701,12 +788,48 @@ export function ProductionReview(props: Props) {
             </div>
           </footer>
         )}
-        {!item && !paired && section !== 'file' && (
+        {focused && (
+          <footer className='flex max-h-[38%] shrink-0 flex-wrap items-center justify-between gap-2 overflow-auto border-t border-borderColor p-2'>
+            {!check ? (
+              <span role='status'>Checking this size…</span>
+            ) : !directed ? (
+              <>
+                <span role='status'>The check changed. Review the current result.</span>
+                <Command onClick={() => pick('file')}>review dxf</Command>
+              </>
+            ) : (
+              <>
+                <span className='min-w-0 flex-1 basis-44 break-words'>
+                  {nextStep(directed) ?? directed.detail}
+                </span>
+                <div className='ml-auto flex max-w-full flex-wrap items-center justify-end gap-1'>
+                  {choosePair}
+                  {(directed.code === 'cut' ||
+                    directed.code === 'stitch' ||
+                    directed.code === 'readback') && (
+                    <Command main label='Stitch and cut' disabled={disabled} onClick={inspectPair}>
+                      stitch & cut
+                    </Command>
+                  )}
+                  {gradeAction}
+                  {!gradePair && (
+                    <Command
+                      main={directed.code !== 'cut' && directed.code !== 'stitch'}
+                      disabled={disabled}
+                      onClick={() => edit(id)}
+                    >
+                      edit piece
+                    </Command>
+                  )}
+                </div>
+              </>
+            )}
+          </footer>
+        )}
+        {!item && !paired && !focused && section !== 'file' && (
           <footer className='flex max-h-40 shrink-0 flex-wrap items-center justify-between gap-x-2 overflow-auto border-t border-borderColor p-2'>
             <span className={row?.level === 'blocked' ? 'text-error' : ''}>
-              {row && section === 'drawing' && issue && issue.pieceId === id && !otherSize
-                ? issueTitle(issue) + ' · ' + (suggestion ?? issue.detail)
-                : row?.why ?? 'No seams assigned. Connect two edges in Sewing.'}
+              {row?.why ?? 'No seams assigned. Connect two edges in Sewing.'}
             </span>
             <div className='ml-auto flex items-center gap-1'>
               {section === 'drawing' && row && (

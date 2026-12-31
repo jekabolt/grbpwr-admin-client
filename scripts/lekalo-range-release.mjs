@@ -86,14 +86,6 @@ async function run(width, engine) {
         .sort(),
     );
     assert.deepEqual(moved, ['L', 'M']);
-    if (width === 390) {
-      await press(button('View and size'));
-      await press(
-        page
-          .getByRole('group', { name: 'Workspace view' })
-          .getByRole('button', { name: 'Pattern' }),
-      );
-    }
     const back = page
       .locator('[data-cad-zero-connect-piece="BP_1"] [data-cad-zero-connect-material]')
       .first();
@@ -115,10 +107,11 @@ async function run(width, engine) {
           .first(),
       );
     await save();
-    await page.waitForFunction(() => document.body.innerText.toLowerCase().includes('save failed'));
+    const review = page.locator('[data-project-recovery="unchanged"]');
+    await review.waitFor();
+    assert.match(await review.innerText(), /ZIP kept on this device/i);
     assert.equal(writes, 1);
-    await press(button('File actions'));
-    await save();
+    await press(review.getByRole('button', { name: 'retry save', exact: true }));
     await page.waitForFunction(() => document.body.innerText.toLowerCase().includes('saved'));
     assert.equal(writes, 2);
     assert.equal(saved.projectId, project.id);

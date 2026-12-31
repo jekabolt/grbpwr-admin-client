@@ -1,3 +1,4 @@
+import { contourFindingPaths, type ProductionIssue } from './production-issue';
 import { assertGradeOutline } from './grading/contour';
 import { readPieceGrading, type PieceGrading } from './grading/operations';
 import { registeredCutSamples, storeContourGrades } from './desk-grade-studio';
@@ -228,12 +229,9 @@ export function gradeAudit(current: Checks, prior: Checks = current) {
 }
 // A report can mention a line segment or an intersection far from any
 // material station. Never arm an arbitrary point for precision entry.
-export function checkedSizePoint(
-  shape: Shape | undefined,
-  issue: import('./production-issue').ProductionIssue,
-) {
-  if (!shape?.vertices || shape.id !== issue.pieceId || !issue.paths) return -1;
-  const point = issue.paths.find((p) => p.length === 1)?.[0];
+export function checkedSizePoint(shape: Shape | undefined, issue: ProductionIssue) {
+  if (!shape?.vertices || shape.id !== issue.pieceId) return -1;
+  const point = contourFindingPaths(issue)?.find((p) => p.length === 1)?.[0];
   if (!point) return -1;
   const matches = shape.before.flatMap((p, i) => (dist(p, point) < 0.001 ? [i] : []));
   return matches.length === 1 && shape.vertices[matches[0]!] ? matches[0]! : -1;
@@ -241,11 +239,7 @@ export function checkedSizePoint(
 
 // The saved size in a production check may differ from the size proposed by
 // this draft. This read-only drawing is never inserted into GradeRow.shapes.
-export function checkedSizeDrawing(
-  base: ShirtFixture,
-  issue: import('./production-issue').ProductionIssue,
-  size: string,
-) {
+export function checkedSizeDrawing(base: ShirtFixture, issue: ProductionIssue, size: string) {
   if (
     size !== issue.size ||
     size === base.projection.sizeToken ||
@@ -271,7 +265,7 @@ export function checkedSizeDrawing(
     overlay: shift(ring),
     allowance: ring === seam ? shift(cut) : undefined,
   };
-  return { shape, paths: issue.paths?.map(shift), detail: issue.detail };
+  return { shape, paths: contourFindingPaths(issue)?.map(shift), detail: issue.detail };
 }
 
 // An issue on a neighbouring piece needs a drawing, but that piece must

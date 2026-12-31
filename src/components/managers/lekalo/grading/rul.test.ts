@@ -5,6 +5,9 @@ import { bboxOf, closestOnPolyline, simplify } from 'lib/pattern-import/write/ge
 import { makeShirtProjectDownload, readShirtProjectArchive } from '../export-project';
 import { readLekaloShirtCatalog } from '../fixture';
 import { makeShirtGradedCutsDxf, makeShirtGradedDxf } from '../export-pattern';
+import { captureSizeRange } from './size-archive';
+import { defaultProduction } from '../production-check';
+import { prepareCardDxf } from '../export-pattern';
 import { checkGradedCuts } from './cut-check';
 import { checkRulePackage } from './exchange-rules';
 import { zipRulPair } from 'lib/pattern-import/adapters/rul';
@@ -170,6 +173,18 @@ describe('RUL correspondence', () => {
     const cut = (f: typeof target) => f.pieces[0].contours[0].vertices.map((v) => v.pointMm);
     expect(cut(target)[3].x).toBe(203);
     expect(cut(projection)[3].x).toBe(212);
+    const edited = applyWorkspacePattern(owner.fixture, geometry);
+    const snapshot = await captureSizeRange(edited, owner.source, rul);
+    const prepared = await prepareCardDxf(edited, owner.source, {
+      ...defaultProduction(edited),
+      geometry,
+      sizeSnapshot: snapshot,
+      explainIncomplete: true,
+    });
+    expect(prepared?.input.job.pieces[0].sizes.find((s) => s.sizeToken === '38')?.cut).toEqual(
+      cut(projection),
+    );
+    expect(cut(snapshot!.peers.get('38')!)[3].x).toBe(203);
     expect(cut(projection)).toEqual(expected.get('38'));
     expect(projection.gradeContours.get(pieceId)!.get('40')).toEqual(expected.get('40'));
     expect(projection.tableProjection.pieces[0].contours[0].vertices.map((v) => v.pointMm)).toEqual(
@@ -183,6 +198,12 @@ describe('RUL correspondence', () => {
     });
     expect(cut(applyWorkspacePattern(projection, independent))[3].x).toBe(204);
     expect(localFittingCuts(projection, independent)).toHaveLength(1);
+    const conflict = await captureSizeRange(
+      applyWorkspacePattern(projection, independent),
+      source,
+      rul,
+    );
+    expect(() => conflict!.productionPeers!(independent)).toThrow(/independent cuts/);
     expect(localFittingCuts(projection, state)).toEqual([]);
     expect(cut(projection)[3].x).toBe(212);
     const { blob } = await makeShirtProjectDownload(projection, source, {

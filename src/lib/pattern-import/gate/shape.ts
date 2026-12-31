@@ -238,10 +238,14 @@ function issuesOf(
   for (const i of named) {
     if (!held.has(i)) continue;
     const r = res.byRank.get(i);
-    const at =
-      r?.kinks[0]?.at ?? (h.first.a === i ? h.first.at?.[0] : undefined) ?? centre(rows[i].cut);
+    const location = r?.kinks[0]?.at ?? (h.first.a === i ? h.first.at?.[0] : undefined);
+    const at = location ?? centre(rows[i].cut);
+    const peer =
+      h.first.a === i ? h.first.b : h.first.b === i ? h.first.a : canon.find((c) => c !== i);
     out.push({
       identity,
+      ...(peer != null && peer !== i ? { peerSize: rows[peer].token } : {}),
+      located: !!location,
       seed,
       size: rows[i].token,
       at: { x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10 },

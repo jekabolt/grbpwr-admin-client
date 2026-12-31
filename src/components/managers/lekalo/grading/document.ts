@@ -234,6 +234,9 @@ export const gradeSheetSchema = z
     // Fixed components reference their physical outline, never an edited
     // copy. Empty group slots stay missing until a constructor fills them.
     constant: z.object({ missing: z.array(name).refine(unique) }).optional(),
+    sharedCuts: z
+      .array(z.object({ peer: name, size: name, proof: z.string().regex(/^[0-9a-f]{64}$/) }))
+      .optional(),
     omitted: z.array(name).refine(unique).optional(),
     // Virtual stations subdivide straight segments in the grading view only.
     // The base pattern and its seam vertex identifiers stay untouched.

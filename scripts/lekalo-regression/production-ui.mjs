@@ -1,3 +1,4 @@
+import { correctSleeve } from './grading-from-dxf.mjs';
 import { inspectPairUI } from './pair-ui.mjs';
 import { chromium, webkit } from '@playwright/test';
 import { setupRelease, releaseUrl } from '../lekalo-desk-release.mjs';
@@ -125,13 +126,6 @@ try {
           continue;
         }
         await btn('File actions').waitFor();
-        if (width === 390 && !(await page.locator(shapes).first().isVisible())) {
-          await btn('View and size').tap();
-          await page
-            .getByRole('group', { name: 'Workspace view' })
-            .getByRole('button', { name: 'Pattern' })
-            .tap();
-        }
         await page.waitForFunction(
           ([s, n]) => document.querySelectorAll(s).length === n,
           [shapes, old.pieces],
@@ -160,8 +154,68 @@ try {
         r.file = (await outcome.innerText()).slice(0, 200);
         if (r.file.includes('interrupted') || r.status !== old.preflight)
           throw Error('Incorrect readiness ' + r.status + ' / ' + old.preflight + ' ' + r.file);
-        if (old.issue) {
+        if (process.env.LEKALO_GRADE_EDIT && id === '43ddab60b7e95f') {
+          r.adjustment = await correctSleeve({ page, review, press, touch, folder, width });
+        } else if (old.issue) {
           const { size, pieceId, code } = old.issue;
+          if (
+            old.issue.pairs?.length ||
+            (await review.getByRole('button', { name: 'Compare sizes', exact: true }).isVisible())
+          ) {
+            const compare = review.getByRole('button', { name: 'Compare sizes', exact: true });
+            for (const [k, pair] of (old.issue.pairs ?? []).entries()) {
+              if (!k) continue;
+              await review.getByLabel('Compare size pair').selectOption(String(k));
+              await press(compare);
+              const studio = page.locator('#lekalo-grade-studio');
+              const banner = studio.locator('[data-grade-check]');
+              await banner.waitFor({ timeout: 25000 });
+              const chosen = await banner.getAttribute('data-grade-check');
+              const visible = (await banner.getAttribute('data-grade-compare')).split(' ');
+              if (pair.size !== chosen || !visible.includes(pair.peer) || visible.length !== 2)
+                throw Error('Incorrect secondary grade jump ' + chosen + ' ' + visible);
+              (r.switches ??= []).push([pair.peer, pair.size]);
+              await press(studio.getByRole('button', { name: 'Return to DXF check' }));
+              await review.locator('[data-production-file=blocked]').waitFor({ timeout: 65000 });
+            }
+            const label = await compare.innerText({ timeout: 22000 });
+            await press(compare);
+            const grade = page.locator('#lekalo-grade-studio');
+            const address = grade.locator('[data-grade-check]');
+            await address.waitFor({ timeout: 25000 });
+            if ((await grade.getAttribute('data-lens')) === 'true')
+              throw Error('Unexpected grading lens');
+            const active = await address.getAttribute('data-grade-check');
+            const visible = (await address.getAttribute('data-grade-compare')).split(' ');
+            const selected = await grade
+              .getByLabel('Graded piece', { exact: true })
+              .first()
+              .inputValue();
+            r.grade = {
+              active,
+              visible,
+              selected,
+              label,
+              summary: await address.innerText(),
+              loc: await grade.locator('[data-grade-checked-turn]').count(),
+            };
+            await page.screenshot({ path: folder + '/grade-' + width + '-' + id + '.png' });
+            if (
+              old.issue.pairs &&
+              (!visible.includes(old.issue.pairs[0].peer) ||
+                !!r.grade.loc !== !!old.issue.pairs[0].at)
+            )
+              throw Error('Incorrect peer or marker');
+            if (
+              active !== size ||
+              selected !== pieceId ||
+              visible.length !== 2 ||
+              !visible.every((v) => label.toUpperCase().includes(v.toUpperCase()))
+            )
+              throw Error('Wrong grade target ' + JSON.stringify(r.grade));
+            await press(grade.getByRole('button', { name: 'Return to DXF check' }));
+            await review.locator('[data-production-file=blocked]').waitFor({ timeout: 30000 });
+          }
           if (size === old.size) {
             await command(code === 'notch' ? /^show notch$/i : /^show piece$/i);
           } else {
@@ -181,6 +235,19 @@ try {
           if (target[0] !== size || target[1] !== pieceId)
             throw Error('Target mismatch ' + target.join('/'));
           r.focus = true;
+          if (code !== 'notch') {
+            await page
+              .locator('[data-production-status]:not([data-production-status=pending])')
+              .first()
+              .waitFor({ state: 'attached', timeout: 65000 });
+            r.title = await review.locator('[data-review-title]').innerText();
+            if (
+              !r.title.includes(r.file.split('\n')[0]) ||
+              (await review.getAttribute('data-review-issue')) !== code
+            )
+              throw Error('Different issue ' + r.title + ' ' + code);
+            r.footer = await review.locator('footer').innerText();
+          }
           if (process.env.LEKALO_PAIR && (code === 'cut' || code === 'stitch')) {
             r.pair = await inspectPairUI(
               page,

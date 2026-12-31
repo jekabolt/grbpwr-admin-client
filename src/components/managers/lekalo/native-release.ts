@@ -1,5 +1,6 @@
 import type { DxfBlockPiece } from './vendor/lib/pattern-import/adapters/dxf/dxf-types';
 import type { WriteJob, GrainFeature, PtMm } from 'lib/pattern-import/types';
+import { sharedCutReview, type SharedCut } from './grading/shared-cut';
 import { sameDxfRankOutline } from 'lib/pattern-import/pieces/gfit/silent';
 import {
   pointOnRings,
@@ -27,7 +28,7 @@ export function nativeRanks(blocks: DxfBlockPiece[]) {
 
 // Same physical shape is legal only where independent labelled blocks prove it.
 // A single copied CLO cut around different sewing lines is NOT a shared grade.
-export function gradeEvidence(job: WriteJob, source?: NativeRanks) {
+export function gradeEvidence(job: WriteJob, source?: NativeRanks, confirmations?: SharedCut[]) {
   const byCode = new Map(job.pieces.map((p) => [p.identity, p]));
   return (code: string, rank: number) => {
     const piece = byCode.get(code);
@@ -36,6 +37,17 @@ export function gradeEvidence(job: WriteJob, source?: NativeRanks) {
     const a = piece.sizes.find((s) => s.rank === rank - 1);
     const b = piece.sizes.find((s) => s.rank === rank);
     if (!a || !b) return;
+    const confirmed = confirmations?.find(
+      (pair) =>
+        pair.pieceId === (piece.sourceIdentity ?? code) &&
+        pair.size === b.sizeToken &&
+        pair.peer === a.sizeToken,
+    );
+    if (
+      confirmed?.proof &&
+      sharedCutReview(piece, confirmed.peer, confirmed.size).proof === confirmed.proof
+    )
+      return { confirmedRank: rank - 1 };
     const x = sizes?.get(a.sizeToken),
       y = sizes?.get(b.sizeToken);
     if (

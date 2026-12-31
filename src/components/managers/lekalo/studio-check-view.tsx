@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { contourFindingPaths } from './production-issue';
 import { useProductionCheck } from './use-production-check';
 import { Select } from 'ui';
 import type { ShirtDxfSource } from './export-project';
@@ -93,7 +94,7 @@ export function CheckBoard({
   const focused = located && row === checks[finding] ? blocked : undefined;
   const productionPath =
     finding >= 0 && blocked?.pieceId === id && (showProduction || !!focused)
-      ? blocked.paths
+      ? contourFindingPaths(blocked)
       : undefined;
   const change = useMemo(() => {
     if (!row.seam || skipped.has(row.seam)) return;

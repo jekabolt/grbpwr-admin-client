@@ -2290,6 +2290,9 @@ export type KinkRecord = { at: PtMm; mm: number; spanMm: number; rule: KinkRule 
  * api.fixShape(identity, size) can straighten it (else `why`); api.dropSize is always offered.
  */
 export type ShapeIssue = {
+  /** A witnessed peer in the turn test. A centre fallback isn't a measured location. */
+  peerSize?: string;
+  located?: boolean;
   identity: string;
   seed: SeedId | null;
   size: string;
@@ -3735,6 +3738,8 @@ export type GradeEvidence = {
   drawsOwn?: boolean;
   /** An independently labelled source DXF block draws the same contour at this other rank. */
   coincidentDxfRank?: number;
+  /** A constructor confirmed an identical cut, stitch line and construction on consecutive ranks. */
+  confirmedRank?: number;
 };
 
 /**
@@ -3802,6 +3807,13 @@ export type GateCheck = {
   noPrint?: GatePlace[];
   /** SHAPE-KINK: the G5 one-shape hold, per held size (the check step's fixShape / dropSize). */
   shapeIssues?: ShapeIssue[];
+  /** Blocks includes the entire family for G8. Only these adjacent pairs triggered it. */
+  sizePairs?: {
+    identity: string;
+    size: string;
+    peer: string;
+    kind: 'area' | 'perimeter-drop' | 'perimeter-spike' | 'collapse';
+  }[];
   /**
    * SHAPE-KINK: where this failure is answered when it is not the check id's usual step — 'check'
    * = on the check step itself (shapeIssues: api.fixShape / api.dropSize). Absent = the id's step.

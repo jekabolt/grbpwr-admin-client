@@ -313,7 +313,18 @@ async function dxf(file, rul, r) {
   r.preflight = readiness.status;
   if (readiness.status === 'blocked') {
     const { code, pieceId, size, mark } = readiness.issue;
-    r.issue = { code, pieceId, size, mark };
+    const pairs = readiness.issue.gradePairs;
+    r.issue = { code, pieceId, size, mark, pairs };
+    if (pairs) {
+      check(pairs.length && pairs[0].size === size, 'Inconsistent primary grading target');
+      const rings = f.gradeContours.get(pieceId);
+      for (const pair of pairs) {
+        check(
+          pair.peer !== pair.size && rings?.has(pair.peer) && rings?.has(pair.size),
+          'Comparison needs two actual outlines for the same piece',
+        );
+      }
+    }
     const target =
       size === f.projection.sizeToken
         ? f

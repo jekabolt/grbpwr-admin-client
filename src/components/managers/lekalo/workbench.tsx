@@ -1,4 +1,16 @@
+import { useCurrentAccount } from 'components/managers/accounts/utils/hooks';
+import { ProjectRecovery, type InterruptedSave } from './project-recovery-view';
+import {
+  copyInfo,
+  keepSaveCopy,
+  forgetSaveCopy,
+  loadSaveCopy,
+  listSaveCopies,
+  type SaveAttempt,
+} from './project-recovery';
+import { uncertainWrite, requireCurrentProject } from './project-store';
 import { ProductionReview, type ProductionEntry } from './production-review';
+import { defaultProduction } from './production-check';
 import { useProductionCheck } from './use-production-check';
 import { checkPairTransaction, pairEdit } from './production-pair';
 import { changeSourceMark, checkPlacedMark } from './production-marks';
@@ -2973,7 +2985,7 @@ function ShirtWorkbench({
           (initialSource.draft || (finishing && window.matchMedia('(max-width: 608px)').matches))
         ? 'desktop-only'
         : window.matchMedia('(max-width: 608px)').matches
-          ? 'mannequin-only'
+          ? 'desktop-only'
           : 'split',
   );
 
@@ -5364,6 +5376,55 @@ function ShirtWorkbench({
   const [contourWrite, setContourWrite] = useState(0);
   const [savedSnapshot, setSavedSnapshot] = useState<{ project: ShirtProjectState; contourWrite: number }>();
   const [backupsOpen, setBackupsOpen] = useState(false);
+  const rescueAccount = useCurrentAccount().data?.account?.username ?? '';
+  type Interrupted = InterruptedSave & {
+    snapshot: ShirtProjectState;
+    contour: number;
+    generation: number;
+  };
+  const [interrupted, setInterrupted] = useState<Interrupted>();
+  const lastFailure = useRef<Interrupted | undefined>(undefined);
+  const [rescue, setRescue] = useState<'last' | 'copies'>();
+  const [hasCopies, setHasCopies] = useState(false);
+  const [storedForProject, setStoredForProject] = useState(false);
+  const newerCopy = useRef<Interrupted | undefined>(undefined);
+  const liveReceipt = useRef({ project, contourWrite });
+  liveReceipt.current = { project, contourWrite };
+  useEffect(() => {
+    let live = true;
+    if (rescueAccount)
+      void listSaveCopies(rescueAccount)
+        .then((rows) => {
+          if (live) {
+            setHasCopies(rows.length > 0);
+            setStoredForProject(
+              !!remoteProject?.id && rows.some((c) => c.projectId === remoteProject.id),
+            );
+          }
+        })
+        .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [rescueAccount, rescue, interrupted, remoteProject?.id]);
+  useEffect(() => {
+    // Navigation must not discard a failed request that couldn't reach disk
+    // or an edit made since the recoverable snapshot.
+    if (serverState !== 'saving' && !interrupted && serverState !== 'conflict') return;
+    if (
+      serverState !== 'saving' &&
+      interrupted?.stored &&
+      interrupted.snapshot === project &&
+      interrupted.contour === contourWrite
+    )
+      return;
+    const pending = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', pending);
+    return () => window.removeEventListener('beforeunload', pending);
+  }, [interrupted, project, contourWrite, serverState]);
   const entryProject = entryParams.current.get('project');
   const localDesk = !remoteProject && !techCardEntry && (!entryProject || entryProject === sampleProject);
   const backupStatus = useGradeBackup({
@@ -5447,6 +5508,94 @@ function ShirtWorkbench({
     navigate({ search: params.toString() }, { replace: true, state: window.history.state?.usr });
   }
 
+  function updateInterrupted(value?: Interrupted) {
+    if (!value) newerCopy.current = undefined;
+    lastFailure.current = value;
+    setInterrupted(value);
+  }
+
+  async function preserveCurrentProject(reviewOnly = false) {
+    const generation = documentGeneration.current;
+    const failure = lastFailure.current;
+    const current = newerCopy.current ?? failure;
+    if (current?.stored && current.snapshot === project && current.contour === contourWrite) {
+      // The copy may have been deleted in another tab.
+      try {
+        await loadSaveCopy(rescueAccount, current.copy.key);
+        return;
+      } catch {
+        /* write a fresh copy */
+      }
+    }
+    const sizeSnapshot = await captureSizeRange(fixture, source, project.gradingRules);
+    const archive = await makeShirtProjectDownload(
+      fixture,
+      source,
+      { ...project, sizeSnapshot },
+      'recovery',
+    );
+    const remote = latestProject.current;
+    const info = copyInfo(remote?.title ?? designName, fixture.projection.sizeToken, remote);
+    const backup: Interrupted = {
+      copy: info,
+      blob: archive.blob,
+      stored: false,
+      snapshot: project,
+      contour: contourWrite,
+      generation,
+      reason: 'conflict',
+    };
+    try {
+      await keepSaveCopy(rescueAccount, info, archive.blob);
+      backup.stored = true;
+    } catch (reason) {
+      if (!reviewOnly) throw reason;
+    }
+    sizeSnapshot?.assertCurrent();
+    if (
+      generation !== documentGeneration.current ||
+      liveReceipt.current.project !== project ||
+      liveReceipt.current.contourWrite !== contourWrite
+    )
+      throw Error('Project changed while keeping a local copy. Try again.');
+    if (backup.stored) setHasCopies(true);
+    if (failure !== lastFailure.current) return;
+    if (reviewOnly) {
+      updateInterrupted(backup);
+      setRescue('last');
+    } else if (failure && backup.stored) {
+      // Rotate only this tab's follow-up snapshot. The ZIP sent to the
+      // server remains immutable for receipt verification.
+      const previous = newerCopy.current;
+      newerCopy.current = backup;
+      if (previous && previous.generation === generation)
+        await forgetSaveCopy(rescueAccount, previous.copy.key).catch(() => {});
+    }
+  }
+
+  useEffect(() => {
+    if (
+      !interrupted ||
+      serverState === 'saving' ||
+      importing ||
+      (interrupted.snapshot === project && interrupted.contour === contourWrite)
+    )
+      return;
+    const persist = () => void preserveCurrentProject().catch(() => {});
+    const timer = setTimeout(persist, 1500);
+    const hide = () => {
+      if (document.hidden) {
+        clearTimeout(timer);
+        persist();
+      }
+    };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [interrupted, project, contourWrite, serverState, importing]);
+
   function queueServerWrite<T>(write: () => Promise<T>) {
     const turn = serverWrites.current.then(write);
     serverWrites.current = turn.catch(() => undefined);
@@ -5457,11 +5606,17 @@ function ShirtWorkbench({
     asNew = false,
     title?: string,
     snapshot: ShirtProjectState = project,
+    retryKey?: string,
   ) => {
     const generation = documentGeneration.current;
-    return queueServerWrite(() => generation === documentGeneration.current
-      ? writeServerProject(asNew, title, snapshot, generation)
-      : Promise.resolve(undefined));
+    return queueServerWrite(async () => {
+      if (generation !== documentGeneration.current) return;
+      if (!asNew && lastFailure.current && lastFailure.current.copy.key !== retryKey) {
+        setRescue('last');
+        return;
+      }
+      return writeServerProject(asNew, title, snapshot, generation);
+    });
   };
 
   async function writeServerProject(
@@ -5471,6 +5626,7 @@ function ShirtWorkbench({
     generation: number,
   ) {
     const remoteProject = latestProject.current;
+    let attempt: SaveAttempt | undefined;
     setServerState('saving');
     setFileIssue('');
     setError(false);
@@ -5479,21 +5635,37 @@ function ShirtWorkbench({
       const sizeSnapshot = snapshot.sizeSnapshot ?? await captureSizeRange(fixture, source, snapshot.gradingRules);
       const archive = await makeShirtProjectDownload(fixture, source, { ...snapshot, sizeSnapshot });
       if (generation !== documentGeneration.current) return;
+      const projectTitle = techCardEntry
+        ? techCardPatternProjectTitle(
+            techCardEntry.cardName,
+            techCardEntry.slotLabel,
+            techCardEntry.scopeKey,
+            {
+              patternId: techCardEntry.targetRowId,
+              version: techCardEntry.sourceVersion,
+              url: techCardEntry.sourceUrl,
+            },
+          )
+        : title?.trim() ||
+          (remoteProject ? displayPatternProjectTitle(remoteProject.title) : designName);
+      const copy = copyInfo(
+        projectTitle,
+        fixture.projection.sizeToken,
+        asNew ? undefined : remoteProject
+      );
+      attempt = { copy, blob: archive.blob, stored: false };
+      // A refused local IndexedDB operation must not prevent a normal online save.
+      try {
+        await keepSaveCopy(rescueAccount, copy, archive.blob);
+        attempt.stored = true;
+      } catch {
+        /* expose in recovery */
+      }
+      if (generation !== documentGeneration.current) return;
+      sizeSnapshot?.assertCurrent();
       const saved = await savePatternProjectArchive(adminService, {
         archive: archive.blob,
-        title: techCardEntry
-          ? techCardPatternProjectTitle(
-              techCardEntry.cardName,
-              techCardEntry.slotLabel,
-              techCardEntry.scopeKey,
-              {
-                patternId: techCardEntry.targetRowId,
-                version: techCardEntry.sourceVersion,
-                url: techCardEntry.sourceUrl,
-              },
-            )
-          : title?.trim() ||
-            (remoteProject ? displayPatternProjectTitle(remoteProject.title) : designName),
+        title: projectTitle,
         project: asNew ? undefined : remoteProject,
         techCardId: asNew ? 0 : remoteProject?.techCardId,
       });
@@ -5504,11 +5676,43 @@ function ShirtWorkbench({
       // the range in the meantime. Never stage a stale DXF on the card.
       sizeSnapshot?.assertCurrent();
       setSavedSnapshot({ project: snapshot, contourWrite });
+      const previous = lastFailure.current;
+      if (
+        !asNew &&
+        previous?.stored &&
+        previous.snapshot === snapshot &&
+        previous.contour === contourWrite &&
+        previous.copy.projectId === copy.projectId &&
+        previous.copy.lock === copy.lock &&
+        previous.generation === generation &&
+        previous.reason !== 'conflict'
+      )
+        void forgetSaveCopy(rescueAccount, previous.copy.key).catch(() => setHasCopies(true));
+      updateInterrupted();
+      setRescue(undefined);
       setServerState('saved');
+      if (attempt.stored)
+        void forgetSaveCopy(rescueAccount, copy.key).catch(() => setHasCopies(true));
+      attempt = undefined;
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
       return generation === documentGeneration.current ? saved : undefined;
     } catch (reason) {
       if (generation !== documentGeneration.current) return;
+      if (attempt) {
+        updateInterrupted({
+          ...attempt,
+          snapshot,
+          contour: contourWrite,
+          generation,
+          reason:
+            reason instanceof PatternProjectConflictError
+              ? 'conflict'
+              : uncertainWrite(reason)
+                ? 'unknown'
+                : 'rejected',
+        });
+        setRescue('last');
+      }
       if (reason instanceof PatternProjectConflictError) {
         setServerState('conflict');
         setError(true);
@@ -5517,8 +5721,15 @@ function ShirtWorkbench({
       } else {
         setServerState('idle');
         setError(true);
-        const failure = reason instanceof Error && /^(Project exceeds|Size data changed|Review outdated|Missing saved pattern)/.test(reason.message)
-          ? reason.message : 'save failed';
+        const failure =
+          reason instanceof Error &&
+          /^(Project exceeds|Size data changed|Review outdated|Missing saved pattern)/.test(
+            reason.message,
+          )
+            ? reason.message
+            : uncertainWrite(reason)
+              ? 'Save unconfirmed. Check the server before retrying.'
+              : 'save failed';
         setMessage(failure);
         setFileIssue(failure);
       }
@@ -5558,14 +5769,20 @@ function ShirtWorkbench({
     });
   }
 
-  async function openRemoteProject(id: string) {
+  async function openRemoteProject(id: string, reviewed?: PatternProject) {
+    if (!reviewed && lastFailure.current && id === latestProject.current?.id) {
+      setRescue('last');
+      return false;
+    }
     setImporting(true);
     setError(false);
     setMessage('');
     try {
       await serverWrites.current;
       setFileIssue('');
-      const stored = await getPatternProjectArchive(adminService, id);
+      const stored = reviewed
+        ? await requireCurrentProject(adminService, reviewed)
+        : await getPatternProjectArchive(adminService, id);
       const archive = await readShirtProjectArchive(stored.archive);
       if (!(await openDocument(archive.document, archive, true, stored.archive))) return false;
       acceptServerProject(stored.project);
@@ -13627,8 +13844,9 @@ function ShirtWorkbench({
     const text = projectOpenMessage(reason);
     setError(true);
     setMessage(text);
-    // The fitting status is hidden while only the pattern canvas is visible.
-    if (viewMode === 'desktop-only') useSnackBarStore.getState().showMessage(text, 'error');
+    // A timed toast can disappear before a large import finishes painting.
+    // Keep the reason beside the drawing until dismissal or the next open.
+    if (viewMode === 'desktop-only') setFileIssue(text);
   }
 
   function blockedByGrading() {
@@ -13660,11 +13878,13 @@ function ShirtWorkbench({
   ) {
     if (blockedByGrading()) return false;
     setImporting(true);
+    setFileIssue('');
     setError(false);
     setMessage('');
     try {
       // A save on its way belongs to the document that is still open.
       await serverWrites.current;
+      if (lastFailure.current || serverState === 'conflict') await preserveCurrentProject();
       const loaded = isShirtDraftProject(next)
         ? await readShirtDraftProject(next)
         : await readDeskPattern(next, next.size, archive?.editable.gradingOrigin);
@@ -13778,6 +13998,9 @@ function ShirtWorkbench({
         continuesPatternProject(next, activeDocument, fixture.pieces.length === 0);
       if (!sameProject) {
         documentGeneration.current++;
+        setCheckReturn(undefined);
+        updateInterrupted();
+        setRescue(undefined);
         setContourWrite(0);
         setSavedSnapshot(undefined);
         setServerState('idle');
@@ -13806,6 +14029,10 @@ function ShirtWorkbench({
       setSizeRangeSources(new Map());
       setSourceFixture(imported);
       setWorkspacePattern(savedGeometry);
+      if (sameProject && sourceFixture.gradingOrigin?.base === imported.projection.sizeToken)
+        setCheckReturn((previous) =>
+          previous ? { ...previous, geometry: savedGeometry } : undefined,
+        );
       setDraftSheets(readDraftSheets(shirtWorkspaceIdentity(imported)));
       setDarts(readShirtDarts(shirtWorkspaceIdentity(imported)));
       setElasticOperations(readElastic(shirtWorkspaceIdentity(imported), imported));
@@ -13839,8 +14066,11 @@ function ShirtWorkbench({
       setSource(loadedSource);
       setActiveDocument(active);
       selectCanvasTool();
-      if (!nextMannequin)
-        setViewMode(window.matchMedia('(max-width: 608px)').matches ? 'mannequin-only' : 'split');
+      if (window.matchMedia('(max-width: 608px)').matches) {
+        // Only a deliberate fitting entry should hide a newly opened pattern.
+        if (!sameProject || (viewMode === 'mannequin-only' && !nextMannequin))
+          setViewMode(requestedFitting.current && fromServer ? 'mannequin-only' : 'desktop-only');
+      } else if (!nextMannequin) setViewMode('split');
       else if (isShirtDraftProject(next)) setViewMode('desktop-only');
       setSelectedMarkId(undefined);
       setEditingGraphicId(undefined);
@@ -14558,6 +14788,13 @@ function ShirtWorkbench({
   }
 
   const [productionEntry, setProductionEntry] = useState<ProductionEntry>();
+  const [checkReturn, setCheckReturn] = useState<{
+    id: string;
+    pair: import('./production-issue').GradePair;
+    selection: GradeSelection;
+    geometry: WorkspacePatternGeometry;
+    document: number;
+  }>();
   const checkOptions = useMemo(
     () =>
       techCardEntry
@@ -14565,9 +14802,10 @@ function ShirtWorkbench({
             techCardId: techCardEntry.techCardId,
             fileName: lekaloDoneFileName(techCardEntry),
             scope: lekaloEntryScope(techCardEntry),
+            geometry: workspacePattern,
           }
-        : undefined,
-    [techCardEntry],
+        : { ...defaultProduction(fixture), geometry: workspacePattern },
+    [techCardEntry, fixture, workspacePattern],
   );
   const checkEnabled = !importing && !editingCurve && !gradePiece;
   const assertLoadedDrawing = useMemo(
@@ -16414,7 +16652,7 @@ function ShirtWorkbench({
         if (!ok) return;
         setTechPackOpen(false);
         setViewMode('desktop-only');
-        setGradeReturn({ id, size: checkedSize ?? size, point });
+        setGradeReturn({ id, size: checkedSize ?? size, point, view });
         pendingGradeFocus.current = id;
         setGradePiece(id);
       });
@@ -16428,12 +16666,42 @@ function ShirtWorkbench({
     if (view?.display) setGradeSelection(view.display.shown);
     chooseGradedPiece(id);
   }
+  function gradeFromCheck(id: string, pair: import('./production-issue').GradePair) {
+    if (toolUnavailable || gradeInProgress.current || draft.dirty)
+      throw Error('Finish the current edit before comparing sizes.');
+    assertLoadedDrawing();
+    const model = readPieceGrading(baseFixture, workspacePattern, id);
+    for (const size of [pair.size, pair.peer]) {
+      if (!model.rings.has(size) || model.stale.has(size))
+        throw Error('Review the source outline of ' + id + ' in ' + size + ' before grading.');
+    }
+    const document = documentGeneration.current;
+    setProductionEntry(undefined);
+    openGrading(id, pair.size, undefined, {
+      dimension: 'size',
+      mode: 'base',
+      lens: false,
+      rules: false,
+      zoom: 4,
+      edit: false,
+    });
+    setCheckReturn({ id, pair, selection: gradeSelection, geometry: workspacePattern, document });
+    setGradeSelection([pair.peer, pair.size]);
+  }
   function closeGrading() {
     setGradeHistoryError('');
     if (gradeInProgress.current) return;
     if (facingPair) focusPattern(false, gradePiece);
     setGradeReturn(undefined);
     setGradePiece(undefined);
+    if (checkReturn) {
+      setCheckReturn(undefined);
+      if (checkReturn.document === documentGeneration.current) {
+        setGradeSelection(checkReturn.selection);
+        setProductionEntry({ file: true });
+        return;
+      }
+    }
     requestAnimationFrame(() => gradeStudioButton.current?.focus({ preventScroll: true }));
   }
 
@@ -18569,9 +18837,22 @@ function ShirtWorkbench({
   const documentTitle = techCardEntry
     ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
     : designName;
-  const savedDocument = serverState === 'saved' && savedSnapshot?.project === project && savedSnapshot.contourWrite === contourWrite;
-  const localChanges = contourWrite > 0 && !savedDocument && serverState !== 'saving';
-  const compactStatus = serverState === 'saving' ? 'saving' : savedDocument ? 'saved' : localChanges ? 'local changes' : '';
+  const savedDocument =
+    serverState === 'saved' &&
+    savedSnapshot?.project === project &&
+    savedSnapshot.contourWrite === contourWrite;
+  const localChanges =
+    (contourWrite > 0 || !!interrupted || serverState === 'conflict' || !!savedSnapshot) &&
+    !savedDocument &&
+    serverState !== 'saving';
+  const compactStatus =
+    serverState === 'saving'
+      ? 'saving'
+      : savedDocument
+        ? 'saved'
+        : localChanges
+          ? 'local changes'
+          : '';
   const documentStatus = (
     <>
       {localChanges && (
@@ -18589,14 +18870,31 @@ function ShirtWorkbench({
           saving
         </Text>
       )}
-      {serverState === 'conflict' && remoteProject?.id && (
+      {storedForProject && !interrupted && serverState === 'idle' && (
+        <Button
+          type='button'
+          variant='underline'
+          size='xs'
+          disabled={importing || running || draft.dirty}
+          onClick={() => setRescue('copies')}
+        >
+          local copies
+        </Button>
+      )}
+      {(interrupted || serverState === 'conflict') && (
         <Button
           type='button'
           size='xs'
           variant='underline'
-          onClick={() => void openRemoteProject(remoteProject.id!)}
+          onClick={() =>
+            interrupted
+              ? setRescue('last')
+              : void preserveCurrentProject(true).catch(() =>
+                  setFileIssue('Could not prepare a local copy. Keep this tab open.'),
+                )
+          }
         >
-          reload
+          review save
         </Button>
       )}
       {compareRunners && (
@@ -18715,6 +19013,7 @@ function ShirtWorkbench({
             selectPiece(id);
             focusContour(id);
           }}
+          grade={gradeFromCheck}
           changePair={(id, choice, apply) => {
             const original = baseFixture.pieces.find((p) => p.pieceId === id);
             if (!original) throw Error('Missing source piece.');
@@ -18780,7 +19079,80 @@ function ShirtWorkbench({
           }}
         />
       )}
-      {fileIssue && (
+      {rescue && (interrupted || rescue === 'copies') && (
+        <ProjectRecovery
+          key={rescue === 'copies' ? 'copies' : interrupted?.copy.key}
+          account={rescueAccount}
+          attempt={rescue === 'last' ? interrupted : undefined}
+          changed={interrupted?.snapshot !== project || interrupted?.contour !== contourWrite}
+          projectId={remoteProject?.id}
+          canCopy={!techCardEntry}
+          close={() => setRescue(undefined)}
+          saveAs={() => {
+            setRescue(undefined);
+            setSaveAsTitle(
+              displayPatternProjectTitle(interrupted?.copy.name).slice(0, 245) + ' · copy',
+            );
+          }}
+          retry={async (receipt) => {
+            if (
+              !interrupted ||
+              interrupted.generation !== documentGeneration.current ||
+              lastFailure.current !== interrupted
+            )
+              return;
+            if (receipt?.state === 'saved' || receipt?.state === 'match') {
+              await requireCurrentProject(adminService, receipt.server.project);
+              if (
+                interrupted.generation !== documentGeneration.current ||
+                lastFailure.current !== interrupted
+              )
+                return;
+              setRescue(undefined);
+              acceptServerProject(receipt.server.project);
+              documentOnServer.current = true;
+              setSavedSnapshot({
+                project: interrupted.snapshot,
+                contourWrite: interrupted.contour,
+              });
+              setServerState('saved');
+              setFileIssue('');
+              setError(false);
+              setMessage('');
+              updateInterrupted();
+              if (interrupted.stored)
+                await forgetSaveCopy(rescueAccount, interrupted.copy.key).catch(() =>
+                  setHasCopies(true),
+                );
+              void queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
+            } else if (receipt?.state === 'unchanged') {
+              setRescue(undefined);
+              await saveServerProject(false, undefined, project, interrupted.copy.key);
+            }
+          }}
+          reload={async (server) => {
+            if (
+              !server.project.id ||
+              server.project.id !== latestProject.current?.id ||
+              blockedByGrading() ||
+              draft.dirty ||
+              running
+            )
+              return false;
+            return openRemoteProject(server.project.id, server.project);
+          }}
+          open={
+            techCardEntry
+              ? undefined
+              : async (file) => {
+                  if (blockedByGrading() || draft.dirty || running || importing) return false;
+                  const archive = await readShirtProjectArchive(file);
+                  return openDocument(archive.document, archive, false, file);
+                }
+          }
+        />
+      )}
+      {fileIssue && !rescue && (
         <div className='flex shrink-0 items-center justify-between gap-2 border-b px-3' role='alert'>
           <Text component='span' variant='errorLabel' className='max-h-24 min-w-0 overflow-y-auto break-words'>
             {fileIssue}
@@ -20208,6 +20580,24 @@ function ShirtWorkbench({
                     run: () => setHistoryExchange(true),
                     disabled: importing || running || draft.dirty || !!gradeInProgress.current || !!sourceFixture.gradingOrigin,
                   },
+                  ...(interrupted
+                    ? [
+                        {
+                          label: 'review save',
+                          run: () => setRescue('last'),
+                          disabled: importing || serverState === 'saving',
+                        },
+                      ]
+                    : []),
+                  ...(hasCopies
+                    ? [
+                        {
+                          label: 'local copies',
+                          run: () => setRescue('copies'),
+                          disabled: importing || running || draft.dirty || serverState === 'saving',
+                        },
+                      ]
+                    : []),
                   {
                     label: backupStatus === 'failed' ? 'grading backups · save failed' :
                       backupStatus === 'saving' ? 'grading backups · saving' : 'grading backups',
@@ -21282,6 +21672,9 @@ function ShirtWorkbench({
                 }}
                 onZoom={(action) => setKeyboardView((prior) => ({ action, sequence: (prior?.sequence ?? 0) + 1 }))}
                 pieceId={gradePiece}
+                fromProduction={!!checkReturn}
+                productionPair={checkReturn?.id === gradePiece ? checkReturn?.pair : undefined}
+                productionChanged={!!checkReturn && checkReturn.geometry !== workspacePattern}
                 initialSize={gradeReturn?.id === gradePiece ? gradeReturn?.size : undefined}
                 initialPoint={gradeReturn?.id === gradePiece ? gradeReturn?.point : undefined}
                 initialView={gradeReturn?.id === gradePiece ? gradeReturn?.view : undefined}
