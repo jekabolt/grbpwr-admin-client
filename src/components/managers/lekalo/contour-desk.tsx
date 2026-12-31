@@ -260,12 +260,22 @@ function Pane({
     if (paper.anchor?.pointer === event.pointerId) handoff.current = { ...paper.anchor, client };
     paper.anchor = undefined;
   }, [contact]);
+  // A finger on an edge can be the first contact of a pinch. Keep the
+  // current tool until a tap ends or a one-finger drag crosses the tap slop.
+  const pendingGrab = useRef<
+    | {
+        start: globalThis.PointerEvent;
+        grab: (contact?: globalThis.PointerEvent) => void;
+      }
+    | undefined
+  >(undefined);
   const moving = useRef(false);
   const tap = useRef<XY | undefined>(undefined);
   const reset = () => {
     tap.current = undefined;
     contact.current = undefined;
     handoff.current = undefined;
+    pendingGrab.current = undefined;
     touches.current.clear();
     moving.current = false;
   };
@@ -364,6 +374,7 @@ function Pane({
     if (!e.nativeEvent.composedPath().includes(e.currentTarget)) return;
     const t = touches.current;
     handoff.current = undefined;
+    pendingGrab.current = undefined;
     t.set(e.pointerId, point(e));
     const hit = e.target instanceof Element ? e.target.closest('[data-layout-piece]') : null;
     tap.current =
@@ -389,6 +400,16 @@ function Pane({
   function move(e: PointerEvent<SVGGElement>) {
     const t = touches.current;
     if (!t.has(e.pointerId)) return;
+    const pending = pendingGrab.current;
+    if (pending?.start.pointerId === e.pointerId) {
+      t.set(e.pointerId, point(e));
+      const { start, grab } = pending;
+      if (Math.hypot(start.clientX - e.clientX, start.clientY - e.clientY) > 5) {
+        pendingGrab.current = undefined;
+        grab(start);
+      }
+      return;
+    }
     if (tap.current && span(tap.current, point(e)) > 5) tap.current = undefined;
     const a = Array.from(t.values());
     t.set(e.pointerId, point(e));
@@ -402,6 +423,11 @@ function Pane({
   function end(e: PointerEvent) {
     const t = touches.current;
     if (!t.has(e.pointerId)) return;
+    const pending = pendingGrab.current;
+    if (pending?.start.pointerId === e.pointerId) {
+      pendingGrab.current = undefined;
+      if (e.type === 'pointerup') pending.grab();
+    }
     if (
       pick &&
       tap.current &&
@@ -472,6 +498,10 @@ function Pane({
               value={{
                 layer,
                 contact,
+                deferGrab: (start, grab) => {
+                  tap.current = undefined;
+                  pendingGrab.current = { start, grab };
+                },
                 center,
                 w,
                 h,
@@ -511,7 +541,7 @@ function BoardSheet({
   memory: ReturnType<typeof useLayoutMemory>;
   cameras: PaneProps['cameras'];
   name: (id: string) => string;
-  edit: (id: string, at: XY, event: globalThis.PointerEvent) => void;
+  edit: (id: string, at: XY, event?: globalThis.PointerEvent) => void;
 }) {
   const { id, fixture, change, seamId, choosePiece, canEdit } = drawing;
   const [reset, refit] = useState(0);
@@ -1527,7 +1557,7 @@ export function ContourDesk({
             setShared(true);
             showTable(set.length > 1 ? set : undefined);
             const matrix = paper.svg.getScreenCTM();
-            if (matrix)
+            if (matrix && event)
               paper.anchor = {
                 pointer: event.pointerId,
                 at: new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()),
@@ -1537,7 +1567,7 @@ export function ContourDesk({
             setEnterEdge({
               ...at,
               inverse:
-                event.target instanceof SVGGraphicsElement
+                event?.target instanceof SVGGraphicsElement
                   ? event.target.getScreenCTM()?.inverse()
                   : undefined,
             });

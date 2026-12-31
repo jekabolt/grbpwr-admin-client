@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 export async function testRepairs({ editor, width, useWebKit }) {
+  const four = process.argv.includes('--four');
   const touch = width !== 1440;
   const { page, button, settle } = await editor(touch, true, {
     width,
@@ -31,9 +32,35 @@ export async function testRepairs({ editor, width, useWebKit }) {
     );
   const before = await saved();
   const snap = async (label) => {
+    // Let the shared viewport and the floating menu settle after rotation.
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
+        ),
+    );
+    const menu = board.locator('[data-at-drawing="chain"]');
+    if (four && width !== 390 && (await menu.isVisible())) {
+      // The fixture uses straight seams. Include zero-width vertical strokes.
+      const covered = await menu.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const drawing = el.closest('[data-fit-board]');
+        return Array.from(drawing.querySelectorAll('[data-chain-span],[data-chain-link]'))
+          .filter((node) => {
+            const r = node.getBoundingClientRect();
+            return (
+              r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top
+            );
+          })
+          .map(
+            (node) => node.getAttribute('data-chain-link') ?? node.getAttribute('data-chain-span'),
+          );
+      });
+      assert.deepEqual(covered, [], label + ' covers seam geometry');
+    }
     await page.screenshot({
       path:
-        'test-results/repair-chain/' +
+        (four ? 'test-results/repair-four/' : 'test-results/repair-chain/') +
         (useWebKit ? 'wk' : 'cr') +
         '-' +
         width +
@@ -107,10 +134,20 @@ export async function testRepairs({ editor, width, useWebKit }) {
     console.log('Production cut, cancel, undo and redo', width);
     await open(/^fit pattern$/i);
     await action(/^balance$/i);
-    const selector = board.getByRole('combobox', { name: /choose section/i });
+    const sections = board.getByRole('combobox', { name: /choose section/i });
+    const selector = sections.last();
     await selector.waitFor();
-    assert.equal(await board.locator('[data-chain-span]').count(), 3);
-    assert.equal(await board.locator('[data-layout-piece]').count(), 3);
+    if (four) {
+      assert.equal(await sections.count(), 2);
+      await sections.first().selectOption('1');
+      assert.match(await sections.first().locator('option:checked').innerText(), /Side d/i);
+      const links = await board
+        .locator('[data-chain-link]')
+        .evaluateAll((nodes) => nodes.map((el) => el.getAttribute('data-chain-link')).sort());
+      assert.deepEqual(links, ['a b', 'a c', 'd b']);
+    }
+    assert.equal(await board.locator('[data-chain-span]').count(), four ? 4 : 3);
+    assert.equal(await board.locator('[data-layout-piece]').count(), four ? 4 : 3);
     assert.match(await selector.locator('option').first().innerText(), /Side c/i);
     await selector.selectOption('1');
     assert.equal(await board.locator('[data-layout-delta]').count(), 0);
@@ -122,7 +159,7 @@ export async function testRepairs({ editor, width, useWebKit }) {
       { timeout: 30000 },
     );
     assert.ok(await share.isEnabled());
-    assert.equal(await board.locator('[data-chain-link]').count(), 2);
+    assert.equal(await board.locator('[data-chain-link]').count(), four ? 3 : 2);
     await snap('sections');
     const paper = board.locator('[data-desk-piece]');
     const box = await paper.boundingBox();
@@ -133,8 +170,31 @@ export async function testRepairs({ editor, width, useWebKit }) {
       const cdp = await page.context().newCDPSession(page);
       const send = (type, ...touchPoints) =>
         cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
-      await send('touchStart', { x: x - 28, y, id: 1 }, { x: x + 28, y, id: 2 });
-      await send('touchMove', { x: x - 65, y, id: 1 }, { x: x + 65, y, id: 2 });
+      // A pinch may begin right on a peer edge, with the second finger
+      // arriving after the first. A cancelled contact must not enter Edit.
+      const first = four
+        ? await board.locator('[data-grab-contour="d"]').evaluate((el) => {
+            const m = el.getScreenCTM();
+            for (let i = 1; i < 100; i++) {
+              const p = el.getPointAtLength((el.getTotalLength() * i) / 100).matrixTransform(m);
+              if (p.x > 40 && p.x + 98 < innerWidth && document.elementFromPoint(p.x, p.y) === el)
+                return { x: p.x, y: p.y, id: 1 };
+            }
+          })
+        : { x: x - 28, y, id: 1 };
+      assert.ok(first, 'Reachable start of pinch');
+      if (four) {
+        await send('touchStart', first);
+        await send('touchCancel');
+        assert.equal(await sections.count(), 2);
+        await send('touchStart', first);
+      }
+      await send('touchStart', first, { x: first.x + 56, y: first.y, id: 2 });
+      await send(
+        'touchMove',
+        { ...first, x: first.x - 37 },
+        { x: first.x + 93, y: first.y, id: 2 },
+      );
       await send('touchCancel');
       await cdp.detach();
     } else if (touch) {
@@ -149,7 +209,10 @@ export async function testRepairs({ editor, width, useWebKit }) {
       await page.mouse.wheel(0, -95);
     }
     await page.waitForFunction(
-      (before) => document.querySelector('[data-desk-piece]')?.getAttribute('viewBox') !== before,
+      (before) => {
+        const svg = document.querySelector('[data-fit-board] [data-desk-piece]');
+        return svg && svg.getAttribute('viewBox') !== before;
+      },
       view,
       { timeout: 5000 },
     );
@@ -162,6 +225,13 @@ export async function testRepairs({ editor, width, useWebKit }) {
     }
     assert.equal(await selector.inputValue(), '1');
     assert.equal((await history()).past.length, 0);
+    if (four && width === 1180) {
+      await page.setViewportSize({ width: 820, height: 1180 });
+      await snap('portrait');
+      assert.equal(await selector.inputValue(), '1');
+      assert.equal(await sections.first().inputValue(), '1');
+      await page.setViewportSize({ width: 1180, height: 820 });
+    }
     await action(/^fit drawing$/i);
     assert.equal(await selector.inputValue(), '1');
     await action(/^adjust side c$/i);
@@ -181,17 +251,57 @@ export async function testRepairs({ editor, width, useWebKit }) {
     assert.equal(draft.past.length, 1);
     assert.deepEqual(
       draft.past[0].steps.map((s) => s.pieceId),
-      ['a', 'c'],
+      four ? ['d', 'c'] : ['a', 'c'],
     );
     assert.deepEqual(await saved(), before);
     await header(/^undo$/i);
     await header(/^redo$/i);
     assert.deepEqual((await history()).past, draft.past);
+    if (four) {
+      await header(/^apply all$/i);
+      const warning = page.locator('[data-desk-panel="warnings"]');
+      if (await warning.isVisible())
+        await press(warning.getByRole('button', { name: /apply anyway/i }));
+      await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 12000 });
+      assert.equal(await history(), null);
+      const savedNow = await saved();
+      assert.notDeepEqual(savedNow, before);
+      const edits = JSON.parse(savedNow.find(([k]) => k.includes('shirt-pieces:'))[1]);
+
+      assert.deepEqual(
+        Object.keys(edits)
+          .filter((k) => edits[k].moves?.length)
+          .sort(),
+        ['c', 'd'],
+      );
+      assert.deepEqual(
+        savedNow.filter(([k]) => k.includes('shirt-seams:')),
+        before.filter(([k]) => k.includes('shirt-seams:')),
+      );
+      await main(/^back to pattern$/i);
+      await settle();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page
+        .locator('[data-cad-zero-connect-piece="b"]')
+        .waitFor({ state: 'attached', timeout: 90000 });
+      assert.deepEqual(await saved(), savedNow);
+      assert.equal(await history(), null);
+      assert.equal(await page.locator('[data-cad-zero-connect-piece]').count(), 4);
+      await page
+        .locator('[data-cad-zero-connect-piece="d"] [data-cad-zero-connect-material]')
+        .waitFor({ state: 'attached' });
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      console.log(
+        'Four pieces, both chains, reverse walk, shared correction, undo/redo, commit, reload, bindings intact',
+        width,
+      );
+    }
     await settle();
-    console.log(
-      'Three pieces, reverse walk, change selection, shared correction and replay',
-      width,
-    );
+    if (!four)
+      console.log(
+        'Three pieces, reverse walk, change selection, shared correction and replay',
+        width,
+      );
   } catch (e) {
     console.log(
       'Board',

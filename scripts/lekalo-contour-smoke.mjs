@@ -6,7 +6,8 @@ import { createServer } from 'vite';
 import { setupRelease, releaseUrl } from './lekalo-desk-release.mjs';
 function pairedFixture() {
   const chain = process.argv.includes('--repair-chain');
-  const ids = chain ? ['a', 'b', 'c'] : ['a', 'b'];
+  const four = chain && process.argv.includes('--four');
+  const ids = four ? ['a', 'b', 'c', 'd'] : chain ? ['a', 'b', 'c'] : ['a', 'b'];
   const pieces = ids.map((id, i) => ({
     id,
     name: 'Side ' + id,
@@ -47,7 +48,8 @@ function pairedFixture() {
   }));
   if (chain) {
     for (const [i, piece] of pieces.entries()) {
-      const height = [270, 200, 84][i];
+      // Split 270 mm across two pieces to keep the same ease and 8.6 mm excess.
+      const height = (four ? [120, 200, 84, 150] : [270, 200, 84])[i];
       piece.outline = piece.outline.map((p) => ({ ...p, y: (p.y * height) / 200 }));
     }
   }
@@ -72,6 +74,7 @@ function pairedFixture() {
     points: [{ x: 1, y: 0.5 }],
   }));
   if (chain) {
+    if (four) seams[0].aTail = [span('d')];
     seams[0].bTail = [{ ...span('c'), walkBackward: true }];
     seams[0].plannedRatio = 1.02;
   }

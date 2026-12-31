@@ -319,14 +319,16 @@ export async function onePaper({ editor, center, useWebKit, width }) {
   }
   const grab = svg.locator('[data-grab-contour]').first();
   const peer = await grab.getAttribute('data-grab-contour');
-  const from = await grab.evaluate((el) => {
-    const len = el.getTotalLength(),
-      m = el.getScreenCTM();
-    for (let i = 1; i < 100; i++) {
-      const p = el.getPointAtLength((i * len) / 100).matrixTransform(m);
-      if (document.elementFromPoint(p.x, p.y) === el && p.y > 180) return { x: p.x, y: p.y };
-    }
-  });
+  const reachableEdge = () =>
+    grab.evaluate((el) => {
+      const len = el.getTotalLength(),
+        m = el.getScreenCTM();
+      for (let i = 1; i < 100; i++) {
+        const p = el.getPointAtLength((i * len) / 100).matrixTransform(m);
+        if (document.elementFromPoint(p.x, p.y) === el && p.y > 180) return { x: p.x, y: p.y };
+      }
+    });
+  const from = await reachableEdge();
   assert.ok(from, 'Reachable peer edge');
   const handle = await grab.evaluate((el, pt) => {
     const p = new DOMPoint(pt.x, pt.y).matrixTransform(el.getScreenCTM().inverse());
@@ -351,8 +353,9 @@ export async function onePaper({ editor, center, useWebKit, width }) {
     const send = (type, ...touchPoints) =>
       session.send('Input.dispatchTouchEvent', { type, touchPoints });
     await send('touchStart', { ...from, id: 1 });
-    await attached();
+    assert.ok(await page.locator('[data-fit-board]').isVisible(), 'A pinch may still follow');
     await send('touchMove', { x: from.x + 8, y: from.y + 4, id: 1 });
+    await attached();
     await send('touchMove', { x: from.x + 14, y: from.y + 6, id: 1 });
     await send('touchEnd');
     await session.detach();
@@ -370,6 +373,17 @@ export async function onePaper({ editor, center, useWebKit, width }) {
   assert.ok(await cancel.isEnabled({ timeout: 4000 }), 'pending edit');
   await press(cancel);
   await settle();
+  if (touch) {
+    await ctl(/^fit all$/i);
+    const next = await grab.getAttribute('data-grab-contour');
+    const at = await reachableEdge();
+    assert.ok(at, 'Second peer edge reachable after cancel');
+    await page.touchscreen.tap(at.x, at.y);
+    await settle();
+    assert.equal(await svg.getAttribute('data-desk-piece'), next, 'Single tap selects peer');
+    assert.ok((await picked()).length, 'Select on release without dragging');
+    assert.ok(await button(/^keep$/i).isDisabled(), 'A tap must not move the contour');
+  }
   await page.close();
   console.log('One paper transition, rotation, selection, zoom, handoff passed', width);
 }

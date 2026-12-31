@@ -73,7 +73,7 @@ export function AtDrawing({
       )
         .filter((n) => !el.contains(n))
         .map((n) => n.getBoundingClientRect())
-        .filter((b) => b.width && b.height);
+        .filter((b) => (kind === 'chain' ? b.width || b.height : b.width && b.height));
       // A perfectly vertical or horizontal seam has a zero-width or zero-height
       // SVG box. Reserve the stroke and its touch area on either side as well.
       if (kind === 'selection') {
@@ -83,10 +83,27 @@ export function AtDrawing({
             new DOMRect(edge.left - 12, edge.top - 12, edge.width + 24, edge.height + 24),
           );
       }
+      // In a compound seam the next span can be on a different piece.
+      // Try the space just outside the full run, even when zoom has moved
+      // the active arrow outside the viewport.
+      const besideRun: [number, number][] = [];
+      if (kind === 'chain') {
+        const run = Array.from(root.querySelectorAll('[data-chain-span],[data-layout-name]'))
+          .map((node) => node.getBoundingClientRect())
+          .filter((r) => r.right >= frame.left && r.left <= frame.right);
+        if (run.length) {
+          const left = clamp(x - w / 2, frame.left, frame.right - w);
+          besideRun.push(
+            [left, Math.max(...run.map((r) => r.bottom)) + 12],
+            [left, Math.min(...run.map((r) => r.top)) - h - 12],
+          );
+        }
+      }
       const gap = kind === 'joint' ? 60 : 34;
       const candidates = [
         [x + gap, y - h / 2],
         [x - gap - w, y - h / 2],
+        ...besideRun,
         [x - w / 2, y + gap],
         [x - w / 2, y - gap - h],
         [x - w / 2, y + gap + 44],
