@@ -176,6 +176,30 @@ export function projectFittingGrade(raw: ShirtFixture, origin: Origin): ShirtFix
           points: next.points,
           vertexIds: next.vertexIds,
         });
+        // A DXF can carry two explicitly drawn copies of the very same path.
+        // Transfer the same station deltas, preserving the sewing path's own IDs.
+        // Never create a missing line or infer a zero allowance from proximity.
+        const sewing = raw.tableProjection.pieces
+          .find((p) => p.pieceId === id)
+          ?.contours.find((c) => c.role === 'sewing-boundary')?.vertices;
+        if (
+          sewing &&
+          !row.allowance &&
+          !row.facing &&
+          sewing.length === vertices.length &&
+          sewing.length === next.points.length &&
+          sewing.every(({ pointMm: p }, i) => {
+            const v = vertices[i];
+            return v.vertexId === next.vertexIds[i] && v.pointMm.x === p.x && v.pointMm.y === p.y;
+          })
+        ) {
+          cuts = withWorkspaceBoundary(cuts, raw, {
+            pieceId: id,
+            role: 'sewing-boundary',
+            points: next.points,
+            vertexIds: sewing.map((v) => v.vertexId),
+          });
+        }
         points = next.points;
       }
       contours.set(row.size, points);

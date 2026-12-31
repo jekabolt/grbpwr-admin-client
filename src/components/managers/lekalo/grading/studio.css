@@ -948,6 +948,23 @@ body:has(#lekalo-grade-studio) :is(.workspace-menu, [data-workspace-header]) {
 .grade-back-icon {
   display: none;
 }
+/* The native select fills the clipped title. Its parent must own the hit area. */
+.grade-top .grade-title:has(select) {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+  min-width: 2rem;
+}
+.grade-top .grade-title:has(select) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (any-pointer: coarse), (width < 49rem) {
+  .grade-top .grade-title:has(select) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}
 @media (width < 49rem) {
   .grade-title {
     display: flex;
