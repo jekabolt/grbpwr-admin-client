@@ -1586,6 +1586,16 @@ export function ContourDesk({
         source={dxfSource}
         grades={sizes.length && !trial ? inspectSize : undefined}
         onDrawing={state.plan.internal && !trial ? openDrawing : undefined}
+        editAt={
+          trial
+            ? undefined
+            : (id, at) =>
+                guard(() => {
+                  save(state, id, null, pins, false);
+                  setShared(true);
+                  setEnterEdge(at);
+                })
+        }
         cancelFitting={cancelFitting}
         state={trial ?? state}
         preview={!!trial}

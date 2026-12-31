@@ -9,6 +9,7 @@ import { Command } from './contour-controls';
 import { useSurface } from './desk-surface';
 import { shirtStitchingContour } from './sewing';
 import { prepareWalk } from './desk-align';
+import { chainContacts, compound } from './desk-chain';
 import { seamWalkContact } from './seam-walk';
 
 type Pose = Point & { angle: number; origin: Point; width: number; height: number };
@@ -433,6 +434,11 @@ export function TableInk({
     const pose = side && table.layout.get(side.run.pieceId);
     return pose && side ? place(pose, side.at) : undefined;
   };
+  const multiple = change?.row && !change.row.passes && compound(change.row.seam);
+  const links = useMemo(
+    () => (multiple && walk?.status === 'ready' ? chainContacts(walk) : []),
+    [multiple, walk],
+  );
   function fallback(k: number, entry = change) {
     const part = (entry?.row?.sides ?? entry?.sides)?.[k]?.[0];
     const pose = part && table.layout.get(part.pieceId);
@@ -452,7 +458,8 @@ export function TableInk({
       x: p.x,
       y: Math.max(
         p.y - top - 9 * unit,
-        surface.center.y - (surface.h / 2 - (length ? 31 : 16)) * unit,
+        surface.center.y -
+          (surface.h / 2 - (length ? (multiple && surface.w > 700 ? 74 : 31) : 16)) * unit,
       ),
       half: 4 * unit * Math.max(name(id).length, length?.length ?? 0),
       height: unit * (length ? 30 : 16),
@@ -599,6 +606,24 @@ export function TableInk({
             )}
           </g>
         )}
+        {links.map(({ a: left, b: right }, i) => {
+          const start = contact(left),
+            end = contact(right);
+          if (!start || !end) return null;
+          return (
+            <line
+              key={i}
+              data-chain-link={left.run.pieceId + ' ' + right.run.pieceId}
+              x1={start.x}
+              y1={start.y}
+              x2={end.x}
+              y2={end.y}
+              stroke='var(--color-labelColor)'
+              strokeDasharray='3 4'
+              vectorEffect='non-scaling-stroke'
+            />
+          );
+        })}
         {guides.map(({ a, b, index }) => (
           <g key={index} data-layout-notch={index}>
             <line

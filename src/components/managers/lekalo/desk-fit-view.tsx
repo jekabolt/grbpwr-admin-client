@@ -3,6 +3,15 @@ import { previewCopy } from './desk-copy-curve';
 import { protections, type Protection } from './desk-protect';
 import { easeWalk } from './desk-ease';
 import { EaseBar } from './desk-ease-view';
+import { ChainInk, ChainControls } from './desk-chain-view';
+import {
+  lengthsByPiece,
+  compound,
+  chooseSpans,
+  type SpanSelection,
+  type SpanAddress,
+} from './desk-chain';
+import { seamChains } from './seam-chain';
 import { AtDrawing, AlignIcon } from './canvas-input';
 import { resolveLandmark, waistAnchor, type Landmark } from './desk-landmarks';
 import { cascade } from './studio-solve';
@@ -18,7 +27,7 @@ import { Command, Fields } from './contour-controls';
 import { mm, coords, signed } from './contour-review';
 import type { BoardDrawing } from './contour-desk';
 import type { DeskState } from './contour-session';
-import { seamLabel, seamHeadline, namedSeam } from './contour-pair';
+import { seamLabel, seamHeadline, seamBrief, namedSeam } from './contour-pair';
 import { seamWithinTolerance, type Tolerance } from './contour-seams';
 import { prepareWalk, alignSeam, initialAlignment, checkEnd } from './desk-align';
 import {
@@ -117,13 +126,23 @@ export function FitBoard({
         .filter(
           (s) =>
             !skipped.has(s.id) &&
-            s.sideA.pieceId !== s.sideB.pieceId &&
-            [s.sideA, s.sideB].every((p) => original.pieces.some((v) => v.pieceId === p.pieceId)),
+            (s.sideA.pieceId !== s.sideB.pieceId || compound(s)) &&
+            seamChains(s)
+              .flat()
+              .every((p) => original.pieces.some((v) => v.pieceId === p.pieceId)),
         )
         .sort(
           (a, b) =>
-            Number([b.sideA, b.sideB].some((v) => v.pieceId === active)) -
-            Number([a.sideA, a.sideB].some((v) => v.pieceId === active)),
+            Number(
+              seamChains(b)
+                .flat()
+                .some((v) => v.pieceId === active),
+            ) -
+            Number(
+              seamChains(a)
+                .flat()
+                .some((v) => v.pieceId === active),
+            ),
         ),
     [original, active, skipped],
   );
@@ -134,7 +153,16 @@ export function FitBoard({
     () => (editingEase && seam ? safe(() => easeWalk(original, seam).sections) : undefined),
     [editingEase, original, seam],
   );
-  const ids = seam ? [seam.sideA.pieceId, seam.sideB.pieceId] : [];
+  const [picked, setPicked] = useState<{ seam: string; indices: SpanSelection }>();
+  const spans =
+    seam && mode === 'Balance' && compound(seam)
+      ? picked?.seam === seam.id
+        ? picked.indices
+        : chooseSpans(seam, active)
+      : undefined;
+  const ids = seam
+    ? seamChains(seam).map((parts, i) => (parts[spans?.[i] ?? 0] ?? parts[0]!).pieceId)
+    : [];
   const anchors = state.plan.geometry?.fitLandmarks?.filter((a) => a.pieceId === active);
   const waist = anchors?.find((v) => v.task === 'waist');
   const waistY = waist && resolveLandmark(original, waist)?.level;
@@ -297,6 +325,25 @@ export function FitBoard({
     originalOnly(false);
     select(undefined);
   }
+  function selectSpan({ side, index }: SpanAddress) {
+    if (!seam || !spans) return;
+    const target = seamChains(seam)[side][index];
+    if (!target) return;
+    view(target.pieceId);
+    if (spans[side] === index) return;
+    clear();
+    resetTouch();
+    setOptions({});
+    previews.current.delete('Balance');
+    setPicked({ seam: seam.id, indices: side === 0 ? [index, spans[1]] : [spans[0], index] });
+  }
+  function selectMember(id: string) {
+    if (!seam || !spans || ids.includes(id)) return view(id);
+    for (const side of [0, 1] as const) {
+      const index = seamChains(seam)[side].findIndex((s) => s.pieceId === id);
+      if (index !== -1) return selectSpan({ side, index });
+    }
+  }
   function chooseFix(c: Choice) {
     const item = options[c];
     setComparing(false);
@@ -377,6 +424,8 @@ export function FitBoard({
     [
       state.plan,
       protect,
+      spans?.[0],
+      spans?.[1],
       seam?.id,
       active,
       JSON.stringify([...skipped]),
@@ -400,7 +449,7 @@ export function FitBoard({
       const c = pending.shift();
       if (!c) return;
       try {
-        trials[c] = balance(state, active, seam!.id, c, skipped, tolerance, protect);
+        trials[c] = balance(state, active, seam!.id, c, skipped, tolerance, protect, spans);
       } catch (e) {
         trials[c] = problem(e);
       }
@@ -684,7 +733,18 @@ export function FitBoard({
       attributeFilter: ['transform', 'viewBox'],
     });
     return () => observer.disconnect();
-  }, [mode, seam, comparing, checking, linked, showFixes, editingEase, copy]);
+  }, [
+    mode,
+    seam,
+    comparing,
+    checking,
+    linked,
+    showFixes,
+    editingEase,
+    copy,
+    spans?.[0],
+    spans?.[1],
+  ]);
   const adjustments =
     mode === 'Balance' && link && showFixes && see?.row ? (
       <div data-fit-options='' ref={optionBar}>
@@ -819,7 +879,7 @@ export function FitBoard({
               ))}
             </Select>
           )}
-          {mode === 'Balance' && link && (
+          {mode === 'Balance' && link && !spans && (
             <Command
               label='Copy seam curve'
               pressed={copy}
@@ -932,8 +992,12 @@ export function FitBoard({
                       })}
                   </g>
                 )
-              : undefined,
-            choosePiece: copy ? undefined : view,
+              : spans && shown?.row && !shown.row.passes
+                ? (id, unit) => (
+                    <ChainInk row={shown.row!} id={id} unit={unit} focus={focus} selected={spans} />
+                  )
+                : undefined,
+            choosePiece: copy ? undefined : selectMember,
             canEdit:
               !result &&
               !editingEase &&
@@ -943,12 +1007,14 @@ export function FitBoard({
                 (shape && (task === 'chest' || (allowDirect && !manual && !!auto.length)))),
             relatedChange,
             lengths:
-              !shape && shown?.row
-                ? new Map([
-                    [ids[0]!, mm(shown.row.a)],
-                    [ids[1]!, mm(shown.row.b)],
-                  ])
-                : undefined,
+              spans && shown?.row
+                ? lengthsByPiece(shown.row, mm)
+                : !shape && shown?.row
+                  ? new Map([
+                      [ids[0]!, mm(shown.row.a)],
+                      [ids[1]!, mm(shown.row.b)],
+                    ])
+                  : undefined,
             source: original,
             fixture: candidate,
             fit,
@@ -958,7 +1024,7 @@ export function FitBoard({
             inspect: [],
             aligned: overview || relatedSeam ? undefined : joining,
             change: editingEase ? undefined : shown,
-            hideSeamLabel: copy && phone,
+            hideSeamLabel: !!spans || (copy && phone),
             pick: tap,
             handles: (unit) => (
               <g>
@@ -1173,6 +1239,16 @@ export function FitBoard({
           })}
         </div>
 
+        {spans && shown?.row && !shown.row.passes && !editingEase && !copy && !comparing && (
+          <ChainControls
+            summary={seamBrief(namedSeam(shown, name))}
+            row={shown.row}
+            name={name}
+            focus={focus}
+            selected={spans}
+            pick={selectSpan}
+          />
+        )}
         {mode !== 'Balance' && (
           <div data-fit-actions=''>
             {phone && points.length ? (
@@ -1603,7 +1679,11 @@ export function FitBoard({
                   </div>
                 ))}
                 {!!result?.correction?.unverifiedEnds && (
-                  <div className='px-2 py-1'>Join angle unavailable · check True seam</div>
+                  <div className='px-2 py-1'>
+                    {spans
+                      ? 'Length only · check the joins between pieces'
+                      : 'Join angle unavailable · check True seam'}
+                  </div>
                 )}
                 {result?.correction && result.correction.angleIncrease > 0.25 && (
                   <div className='px-2 py-1 text-error'>

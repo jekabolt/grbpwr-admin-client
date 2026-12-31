@@ -16,6 +16,19 @@ import { productionLayers } from '../../src/components/managers/lekalo/productio
 import { applyShirtDrawnMarks } from '../../src/components/managers/lekalo/pattern-marks';
 import { bindStitchNotch } from '../../src/components/managers/lekalo/seam-allowance';
 import { closestOnPolyline } from '../../src/lib/pattern-import/write/geom';
+import { inspectPattern } from '../../src/components/managers/lekalo/studio-check';
+import {
+  beginDesk,
+  travelDesk,
+  restoreDesk,
+  draftResult,
+} from '../../src/components/managers/lekalo/contour-session';
+import {
+  tryRepair,
+  repairTarget,
+  placeOnCut,
+} from '../../src/components/managers/lekalo/desk-repair';
+import { reviewContour } from '../../src/components/managers/lekalo/contour-review';
 import { nativeSample } from './native-sample.mjs';
 import { readShirtDraftProject } from '../../src/components/managers/lekalo/draft-project';
 import { applyWorkspacePattern } from '../../src/components/managers/lekalo/workspace-pieces';
@@ -58,6 +71,99 @@ function decide(base, edits, item, action, at) {
     },
   };
 }
+it('repairs two source marks by stable identity after reindexing and restores both in history', async () => {
+  const { fixture: base, source: input } = await source();
+  const plan = (edits) => ({
+    base,
+    edits,
+    candidate: applyShirtPieceEdits(base, edits),
+    operate(id, op) {
+      const item = reviewMarks(base, edits).find(
+        (v) => v.id === id && v.mark.key === op.repair.key && !v.choice,
+      );
+      if (!item) throw Error('Stale source mark');
+      return plan(decide(base, edits, item, op.repair.action, op.repair.at));
+    },
+  });
+  const root = plan({}),
+    start = beginDesk(root.candidate, root);
+  const target = (state) =>
+    repairTarget(
+      state,
+      inspectPattern(state.plan, new Set(), { unit: 'mm', limit: 3 }).find((r) => r.mark),
+    );
+  const a = target(start);
+  const middle = tryRepair(start, a, {
+    kind: 'production',
+    repair: { key: a.item.mark.key, action: 'internal' },
+  }).next;
+  const b = target(middle);
+  expect(b.item.mark.index).toBe(1);
+  expect(() => placeOnCut(b, b.at, 0.2)).toThrow('Tap');
+  const at = { x: b.item.mark.q.x, y: b.item.mark.q.y - 12 };
+  const final = tryRepair(middle, b, placeOnCut(b, at, 1)).next;
+  expect(reviewContour(base, final.plan.candidate, a.id, new Set()).changedIds.has(a.id)).toBe(
+    true,
+  );
+  expect(target(travelDesk(final, false)).item.mark.key).toBe(b.item.mark.key);
+  const raw = JSON.stringify({
+    active: a.id,
+    version: 'v',
+    past: final.past,
+    future: [],
+    result: draftResult(final.plan),
+  });
+  const restored = restoreDesk(raw, base, root, 'v').state;
+  expect((await checkProduction(restored.plan.candidate, input)).status).toBe('passed');
+  expect((await checkProduction(start.plan.candidate, input)).issue.code).toBe('notch');
+});
+
+it.each(['r12', 'r2000'])(
+  'round trips placement lines and adjacent drills as distinct features in %s',
+  async (dialect) => {
+    const { fixture, source: input } = await source(false);
+    const job = shirtPatternWriteJob(fixture, input);
+    const sample = job.pieces[0].sizes[0];
+    const base = { origin: 'operator', confidence: 1, ranges: [] };
+    const ring = Array.from({ length: 20 }, (_, i) => ({
+      x: 72 + 5 * Math.cos((Math.PI * i) / 10),
+      y: 95 + 5 * Math.sin((Math.PI * i) / 10),
+    }));
+    job.dialect = dialect;
+    const square = [
+      { x: 150, y: 50 },
+      { x: 160, y: 50 },
+      { x: 160, y: 60 },
+      { x: 150, y: 60 },
+    ];
+    sample.internal = [ring, square].map((pts) => ({
+      ...base,
+      kind: 'internal',
+      closed: true,
+      pts,
+    }));
+    sample.drills = [
+      { ...base, kind: 'drill', at: { x: 120, y: 120 } },
+      { ...base, kind: 'drill', form: 'circle', sizeMm: 12, at: { x: 220, y: 170 } },
+    ];
+    const fileName = 'placement-and-drill.dxf';
+    const output = await verifyCardDxf({ job, ranks: fixture.sourceRanks, fileName });
+    const loaded = await readShirtPatternSource({ file: new File([output.bytes], fileName) });
+    const again = shirtPatternWriteJob(loaded.fixture, loaded.source).pieces[0].sizes[0];
+    expect(again.internal).toHaveLength(2);
+    expect(again.internal[0].closed).toBe(true);
+    expect(again.internal[1].closed).toBe(true);
+    expect(again.drills).toHaveLength(2);
+    expect(again.drills.map((d) => Math.round(d.at.x)).sort()).toEqual([120, 220]);
+    expect(again.drills.find((d) => d.form === 'circle')?.sizeMm).toBeCloseTo(12, 1);
+    await verifyCardDxf({
+      job: { ...shirtPatternWriteJob(loaded.fixture, loaded.source), dialect },
+      ranks: loaded.fixture.sourceRanks,
+      fileName,
+    });
+  },
+);
+
 it('reopens an explicitly empty notch set without borrowing the sample notches', async () => {
   const { fixture, source: input } = await source();
   let edits = {};

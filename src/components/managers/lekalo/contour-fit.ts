@@ -1,3 +1,5 @@
+import type { SpanAddress } from './desk-chain';
+import { seamChains } from './seam-chain';
 import { editableSeamSpan } from './contour-seam-span';
 import type { EdgeLengthAnchor } from './edge-length';
 import type { ShirtFixture } from './fixture';
@@ -15,7 +17,12 @@ export type Adjustment = Snapshot & {
 };
 export type Context = { original: ShirtFixture; active: string; skipped: ReadonlySet<string> };
 
-export function cutFor(fixture: ShirtFixture, change: Change, pieceId: string) {
+export function cutFor(
+  fixture: ShirtFixture,
+  change: Change,
+  pieceId: string,
+  address?: SpanAddress,
+) {
   const row = change.row;
   if (
     !row ||
@@ -27,6 +34,11 @@ export function cutFor(fixture: ShirtFixture, change: Change, pieceId: string) {
   )
     return;
   const { seam } = row;
+  if (address) {
+    const span = seamChains(seam)[address.side][address.index];
+    if (!span || span.pieceId !== pieceId) return;
+    return editableSeamSpan(fixture, seam, span, address.side === 0);
+  }
   const sides = [
     seam.sideA,
     ...(seam.sideATail ?? []),
@@ -60,6 +72,7 @@ export function fitPair(
   pieceId: string,
   anchor: EdgeLengthAnchor,
   manual?: number,
+  address?: SpanAddress,
 ): Adjustment {
   const { row, prior } = change;
   const { plan, review } = parent;
@@ -93,7 +106,7 @@ export function fitPair(
   }
   if (change.check.kind === 'notch') {
     const level = inspectSeam(prior, row, review.tolerance).level;
-    const { repair } = locateShift(plan.candidate, pieceId, prior, row, level, manual);
+    const { repair } = locateShift(plan.candidate, pieceId, prior, row, level, manual, address);
     if (!repair) throw new Error('This notch is fixed or cannot be moved here. Check it in Walk.');
     const step = { pieceId, repair };
     const child = plan.adjust(step);
@@ -101,7 +114,7 @@ export function fitPair(
     samePairs(row, after);
     if (manual === undefined) validateShift(after, repair);
     else {
-      const side = row.seam.sideA.pieceId === pieceId ? 'a' : 'b';
+      const side = (address ? address.side === 0 : row.seam.sideA.pieceId === pieceId) ? 'a' : 'b';
       const at = repair.index;
       const moved = after?.notches?.sections?.[at]?.[side];
       if (moved === undefined || Math.abs(moved - row.notches!.sections![at]![side] - manual) > 0.1)
@@ -109,7 +122,7 @@ export function fitPair(
     }
     return finish(child, step, repair.delta);
   }
-  const cut = cutFor(plan.candidate, change, pieceId);
+  const cut = cutFor(plan.candidate, change, pieceId, address);
   if (!cut) throw new Error('Select one unlocked seam edge to adjust.');
   const { start, end, isA, length, reverse } = cut;
   const fixed = reverse && anchor !== 'center' ? (anchor === 'start' ? 'end' : 'start') : anchor;
@@ -117,7 +130,7 @@ export function fitPair(
   const auto = manual === undefined;
   if (auto && Math.abs(row.differenceMm) < 0.02)
     throw new Error('The total length already matches. Check the individual sections.');
-  if (auto && (row.seam.sideATail?.length || row.seam.sideBTail?.length))
+  if (auto && !address && (row.seam.sideATail?.length || row.seam.sideBTail?.length))
     throw new Error('Choose a manual change for this multi-piece seam.');
   let prev = 0;
   let residual = auto ? row.differenceMm : -manual;

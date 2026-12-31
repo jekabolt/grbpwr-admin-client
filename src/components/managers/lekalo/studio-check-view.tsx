@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { RepairControls } from './desk-repair-view';
+import { repairTarget, tryRepair, placeOnCut, type RepairTrial } from './desk-repair';
+import type { ContourOperation } from './contour-session';
 import { contourFindingPaths } from './production-issue';
 import { useProductionCheck } from './use-production-check';
 import { Select } from 'ui';
@@ -19,6 +22,7 @@ export function CheckBoard({
   active,
   selected,
   balance,
+  cancelFitting,
   preview,
   skipped,
   tolerance,
@@ -29,10 +33,12 @@ export function CheckBoard({
   source,
   grades,
   onDrawing,
+  editAt,
 }: Omit<FitProps, 'initial'> & {
   source?: ShirtDxfSource;
   grades?: (size?: string, issue?: import('./production-issue').ProductionIssue) => void;
   onDrawing?: (id: string) => void;
+  editAt?: (id: string, at: import('./fixture').ShirtPoint) => void;
   balance?: (id: string) => void;
   preview?: boolean;
 }) {
@@ -63,7 +69,10 @@ export function CheckBoard({
     ),
     [fit, reset] = useState(0);
   const [located, locate] = useState(false);
+  const [repair, setRepair] = useState<RepairTrial>();
   function page(i: number) {
+    setRepair(undefined);
+    setDxf(undefined);
     locate(false);
     setCursor(i);
     setTrial(undefined);
@@ -71,19 +80,46 @@ export function CheckBoard({
   }
   const [dxf, setDxf] = useState<{ status: string; ok: boolean }>();
   const [showProduction, setShowProduction] = useState(false);
-  const production = useProductionCheck(f, source, !trial);
+  useLayoutEffect(() => {
+    // When Check is embedded in a fitting preview, FitBoard owns Escape.
+    if (preview) return;
+    cancelFitting.current = () => {
+      if (repair) setRepair(undefined);
+      else if (trial) setTrial(undefined);
+      else if (showProduction) setShowProduction(false);
+      else if (dxf) setDxf(undefined);
+      else if (!error) return false;
+      warn('');
+      return true;
+    };
+    return () => {
+      cancelFitting.current = undefined;
+    };
+  }, [cancelFitting, preview, repair, trial, showProduction, dxf, error]);
+  const production = useProductionCheck(repair?.next.plan.candidate ?? f, source, !trial);
   const delivery = production.result;
   const blocked = delivery?.status === 'blocked' ? delivery.issue : undefined;
+  const currentIssue = blocked && (!blocked.size || blocked.size === f.projection.sizeToken);
+  const match = currentIssue
+    ? checks.findIndex(
+        (c) =>
+          c.id === blocked.pieceId &&
+          (blocked.code === 'notch'
+            ? c.mark === blocked.mark
+            : blocked.code === 'outline'
+              ? c.title === 'Outline'
+              : blocked.code === 'cut'
+                ? c.title === 'Cut edge'
+                : blocked.code === 'stitch'
+                  ? c.title === 'Stitch line'
+                  : true),
+      )
+    : -1;
+  // Keep the jump to a piece even when there is no corresponding quick
+  // repair for a gate diagnostic. Never use another notch as its target.
   const finding =
-    blocked && (!blocked.size || blocked.size === f.projection.sizeToken)
-      ? checks.findIndex(
-          (c) =>
-            c.id === blocked.pieceId && (blocked.code !== 'notch' || c.title === 'Imported notch'),
-        )
-      : -1;
+    match < 0 && currentIssue ? checks.findIndex((c) => c.id === blocked.pieceId) : match;
   const row = report[cursor] ?? report[0]!;
-  const checked = checks.filter((v) => v.seam && !v.noTarget && v.level === 'ok').length;
-  const untargeted = checks.filter((v) => v.seam && v.noTarget && !skipped.has(v.seam)).length;
   const route = related ? row.route : undefined;
   const rules = state.plan.rules ?? [];
   const locked = rules.find((r) => r.spec.kind === 'ease' && r.spec.seam === row.seam);
@@ -91,11 +127,55 @@ export function CheckBoard({
   const pending = linked.filter((v) => v.level !== 'ok' && !accepted.has(v));
   const count = (level: string) => report.filter((r) => r.level === level).length;
   const id = f.pieces.some((p) => p.pieceId === row.id) ? row.id : f.pieces[0]!.pieceId;
-  const focused = located && row === checks[finding] ? blocked : undefined;
+  const focused = !repair && located && row === checks[finding] ? blocked : undefined;
   const productionPath =
     finding >= 0 && blocked?.pieceId === id && (showProduction || !!focused)
       ? contourFindingPaths(blocked)
       : undefined;
+  const target = useMemo(() => {
+    if (
+      preview ||
+      trial ||
+      (!row.mark && !['Stitch line', 'Cut edge', 'Outline'].includes(row.title)) ||
+      (focused && (match < 0 || !['notch', 'cut', 'outline', 'stitch'].includes(focused.code)))
+    )
+      return;
+    try {
+      return repairTarget(state, row);
+    } catch {
+      return;
+    }
+  }, [state, row, preview, trial, focused, match]);
+  const anchor = target?.at ?? productionPath?.[0]?.[0] ?? row.paths?.[0]?.[0];
+  const editHere =
+    !preview &&
+    !trial &&
+    !repair &&
+    editAt &&
+    row.level === 'blocked' &&
+    row.title === 'Outline' &&
+    anchor;
+  function attempt(op: ContourOperation) {
+    if (!target) return;
+    warn('');
+    setDxf(undefined);
+    setShowProduction(false);
+    try {
+      setRepair(tryRepair(state, target, op));
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const impact = useMemo(
+    () => repair && inspectPattern(repair.next.plan, skipped, tolerance),
+    [repair, skipped, tolerance],
+  );
+  const checked = (impact ?? checks).filter(
+    (v) => v.seam && !v.noTarget && v.level === 'ok',
+  ).length;
+  const untargeted = (impact ?? checks).filter(
+    (v) => v.seam && v.noTarget && !skipped.has(v.seam),
+  ).length;
   const change = useMemo(() => {
     if (!row.seam || skipped.has(row.seam)) return;
     try {
@@ -111,10 +191,17 @@ export function CheckBoard({
           ← back
         </Command>
         <span className='shrink-0'>
-          {f.projection.sizeToken} · {count('blocked') > 0 && count('blocked') + ' blocked · '}
-          {related ? pending.length : count('check')} to review
+          {f.projection.sizeToken} ·{' '}
+          {repair ? (
+            'Preview · not applied'
+          ) : (
+            <>
+              {count('blocked') > 0 && count('blocked') + ' blocked · '}
+              {related ? pending.length : count('check')} to review
+            </>
+          )}
         </span>
-        {linked.length > 0 && (
+        {!repair && linked.length > 0 && (
           <Command
             label={related ? 'Show all checks' : 'Show affected pieces'}
             onClick={() => {
@@ -127,38 +214,42 @@ export function CheckBoard({
           </Command>
         )}
         <div className='ml-auto' />
-        {grades && <Command onClick={() => grades()}>Sizes</Command>}
-        <Command
-          disabled={!source || !!trial}
-          label='Check DXF readback'
-          onClick={() => {
-            if (!source) return;
-            try {
-              const n = checkDxf(f, source);
-              setDxf({
-                ok: true,
-                status:
-                  'DXF · ' +
-                  n +
-                  ' cut outlines match · stitch lines, notches, grain and internal marks checked',
-              });
-            } catch (e) {
-              setDxf({ ok: false, status: (e as Error).message });
-            }
-          }}
-        >
-          DXF
-        </Command>
-        <Command
-          label='Check production DXF'
-          disabled={!source || !!trial}
-          onClick={() => {
-            if (showProduction && delivery) production.retry();
-            setShowProduction(true);
-          }}
-        >
-          Production DXF{trial ? '' : blocked ? ' !' : delivery ? ' ✓' : '…'}
-        </Command>
+        {!repair && (
+          <>
+            {grades && <Command onClick={() => grades()}>Sizes</Command>}
+            <Command
+              disabled={!source || !!trial}
+              label='Check DXF readback'
+              onClick={() => {
+                if (!source) return;
+                try {
+                  const n = checkDxf(f, source);
+                  setDxf({
+                    ok: true,
+                    status:
+                      'DXF · ' +
+                      n +
+                      ' cut outlines match · stitch lines, notches, grain and internal marks checked',
+                  });
+                } catch (e) {
+                  setDxf({ ok: false, status: (e as Error).message });
+                }
+              }}
+            >
+              DXF
+            </Command>
+            <Command
+              label='Check production DXF'
+              disabled={!source || !!trial}
+              onClick={() => {
+                if (showProduction && delivery) production.retry();
+                setShowProduction(true);
+              }}
+            >
+              Production DXF{trial ? '' : blocked ? ' !' : delivery ? ' ✓' : '…'}
+            </Command>
+          </>
+        )}
       </header>
       <div className='shrink-0 border-b border-borderColor px-2 py-1'>
         {f.seams.length
@@ -167,28 +258,36 @@ export function CheckBoard({
         {untargeted > 0 && ' · ' + untargeted + ' without ease target'}
       </div>
       <div data-check-select='' className='flex shrink-0 items-center border-b border-borderColor'>
-        <Command
-          label='Previous finding'
-          onClick={() => page((cursor + report.length - 1) % report.length)}
-        >
-          ←
-        </Command>
-        <Select
-          native
-          className='min-w-0 flex-1 border-0 text-small'
-          aria-label='Review item'
-          value={cursor}
-          onChange={(e) => page(Number(e.target.value))}
-        >
-          {report.map((r, i) => (
-            <option key={i} value={i}>
-              {i + 1}/{report.length} · {r.title} · {name(r.id)}
-            </option>
-          ))}
-        </Select>
-        <Command label='Next finding' onClick={() => page((cursor + 1) % report.length)}>
-          →
-        </Command>
+        {repair ? (
+          <span className='px-1 py-2'>
+            {row.title} · {name(id)}
+          </span>
+        ) : (
+          <>
+            <Command
+              label='Previous finding'
+              onClick={() => page((cursor + report.length - 1) % report.length)}
+            >
+              ←
+            </Command>
+            <Select
+              native
+              className='min-w-0 flex-1 border-0 text-small'
+              aria-label='Review item'
+              value={cursor}
+              onChange={(e) => page(Number(e.target.value))}
+            >
+              {report.map((r, i) => (
+                <option key={i} value={i}>
+                  {i + 1}/{report.length} · {r.title} · {name(r.id)}
+                </option>
+              ))}
+            </Select>
+            <Command label='Next finding' onClick={() => page((cursor + 1) % report.length)}>
+              →
+            </Command>
+          </>
+        )}
       </div>
       <div className='flex min-h-0 flex-1'>
         {canvas({
@@ -196,9 +295,19 @@ export function CheckBoard({
           companions: route ?? (row.peer ? [row.peer] : []),
           seamId: row.seam,
           change,
-          canEdit: !preview && !trial,
+          canEdit: !preview && !trial && !repair && target?.kind !== 'notch',
+          pick:
+            target?.kind === 'notch' && !repair
+              ? (p, unit) => {
+                  try {
+                    attempt(placeOnCut(target, p, unit));
+                  } catch (e) {
+                    warn(e instanceof Error ? e.message : String(e));
+                  }
+                }
+              : undefined,
           source: state.source,
-          fixture: trial?.next.plan.candidate ?? f,
+          fixture: repair?.next.plan.candidate ?? trial?.next.plan.candidate ?? f,
           active: true,
           fit,
           activate: () => {},
@@ -208,14 +317,23 @@ export function CheckBoard({
               fill='none'
               pointerEvents='none'
               stroke={
-                productionPath || row.level === 'blocked'
+                !repair && (productionPath || row.level === 'blocked')
                   ? 'var(--color-error)'
                   : 'var(--color-highlightColor)'
               }
               strokeWidth={2 * unit}
             >
+              {anchor && (
+                <circle
+                  data-finding-anchor=''
+                  cx={anchor.x}
+                  cy={-anchor.y}
+                  r={unit * 3}
+                  stroke='none'
+                />
+              )}
               {!trial &&
-                (productionPath ?? row.paths)?.map((p, i) =>
+                (repair?.paths ?? productionPath ?? row.paths)?.map((p, i) =>
                   p.length === 1 ? (
                     <circle key={i} cx={p[0]!.x} cy={-p[0]!.y} r={8 * unit} />
                   ) : (
@@ -226,7 +344,19 @@ export function CheckBoard({
           ),
         })}
       </div>
-      {showProduction && !trial && (
+      {target && (
+        <RepairControls
+          key={id + ':' + cursor + ':' + row.title}
+          target={target}
+          trial={repair}
+          attempt={attempt}
+          cancel={() => {
+            setRepair(undefined);
+            warn('');
+          }}
+        />
+      )}
+      {showProduction && !trial && !repair && (
         <div
           role={blocked ? 'alert' : 'status'}
           data-check-production=''
@@ -274,28 +404,47 @@ export function CheckBoard({
         </div>
       )}
       <div
+        data-check-status=''
         className='max-h-24 shrink-0 overflow-y-auto border-t border-borderColor p-2'
         role='status'
       >
-        <span className={focused || row.level === 'blocked' ? 'text-error' : 'text-labelColor'}>
-          {focused || row.level === 'blocked'
-            ? 'Blocked'
-            : trial || preview
-              ? 'Preview'
-              : row.level === 'ok'
-                ? row.noTarget
-                  ? 'Measured'
-                  : 'Checked'
-                : 'Review'}{' '}
-          · {!row.seam && row.peer && name(id) + ' ↔ ' + name(row.peer) + ' · '}
-        </span>
-        {focused
-          ? focused.code === 'G16-glyphs'
-            ? name(id) + ' · Check the short lines highlighted inside the piece before export.'
-            : focused.detail
-          : trial && change
-            ? name(trial.peer) + ' adjusted · ' + seamHeadline(namedSeam(change, name))
-            : row.why}
+        {repair && impact ? (
+          <span data-repair-status=''>
+            {name(id)} · {impact.filter((v) => v.level === 'blocked').length} blocked on this size
+            {source &&
+              (blocked
+                ? ' · Next DXF check · ' + blocked.detail
+                : delivery
+                  ? ' · DXF checked'
+                  : ' · Checking DXF…')}
+          </span>
+        ) : (
+          <>
+            <span className={focused || row.level === 'blocked' ? 'text-error' : 'text-labelColor'}>
+              {focused || row.level === 'blocked'
+                ? 'Blocked'
+                : trial || preview
+                  ? 'Preview'
+                  : row.level === 'ok'
+                    ? row.noTarget
+                      ? 'Measured'
+                      : 'Checked'
+                    : 'Review'}{' '}
+              · {!row.seam && row.peer && name(id) + ' ↔ ' + name(row.peer) + ' · '}
+            </span>
+            {focused && !target
+              ? focused.code === 'G16-glyphs'
+                ? name(id) + ' · Check the short lines highlighted inside the piece before export.'
+                : focused.detail
+              : trial && change
+                ? name(trial.peer) + ' adjusted · ' + seamHeadline(namedSeam(change, name))
+                : target?.kind === 'notch'
+                  ? 'Choose where to place the mark on ' + name(id) + '.'
+                  : target?.kind === 'pair'
+                    ? 'Choose how to complete the outlines of ' + name(id) + '.'
+                    : row.why}
+          </>
+        )}
         {route && route.length > 2 && <div data-link-route=''>{route.map(name).join(' → ')}</div>}
         {error && (
           <div role='alert' className='text-error'>
@@ -307,7 +456,7 @@ export function CheckBoard({
         <Command label='Fit drawing' onClick={() => reset(fit + 1)}>
           ⛶
         </Command>
-        {related && (
+        {related && !repair && (
           <div data-link-actions='' className='flex min-w-0 items-center gap-1 overflow-x-auto'>
             {row.seam &&
               row.peer &&
@@ -389,6 +538,7 @@ export function CheckBoard({
           !skipped.has(row.seam) &&
           balance &&
           !trial && <Command onClick={() => balance(row.seam!)}>Balance</Command>}
+        {editHere && <Command onClick={() => editAt!(id, editHere)}>edit here</Command>}
         {onDrawing && focused?.code === 'G16-glyphs' && (
           <Command onClick={() => onDrawing(id)}>edit lines</Command>
         )}
@@ -396,9 +546,9 @@ export function CheckBoard({
           <Command
             main
             label='Edit finding'
-            onClick={() => keep(trial?.next ?? state, id, row.seam, route)}
+            onClick={() => keep(repair?.next ?? trial?.next ?? state, id, row.seam, route)}
           >
-            {trial
+            {trial || repair
               ? 'Keep fix'
               : preview
                 ? 'Keep & edit'

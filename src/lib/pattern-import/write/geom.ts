@@ -5,6 +5,10 @@
 
 import type { Affine, BoxMm, PtMm } from '../types';
 
+export const DRILL_SQUARE_MM = 10;
+/** A button mark is written as CLO draws it: a closed 20-gon of the button's diameter. */
+export const DRILL_CIRCLE_SEGMENTS = 20;
+
 /** Simplification tolerance for written polylines, mm (well under the 0.05 mm sagitta). */
 export const WRITE_SIMPLIFY_MM = 0.01;
 

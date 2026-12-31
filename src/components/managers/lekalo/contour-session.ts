@@ -26,7 +26,33 @@ import { contourStamp } from './contour-storage';
 import type { ContourPlan, PairStep, Proposal } from './contour-review';
 import type { ShirtFixture } from './fixture';
 
+// Persist source identities, never a transient index in the filtered drawing.
+const productionFix = z
+  .object({
+    kind: z.literal('production'),
+    repair: z.discriminatedUnion('action', [
+      z.object({ action: z.literal('internal'), key: z.string().min(1) }).strict(),
+      z
+        .object({
+          action: z.literal('edge'),
+          key: z.string().min(1),
+          at: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          action: z.literal('pair'),
+          mode: z.enum(['inside', 'outside', 'zero']),
+          mm: z.number().finite().min(0).max(100),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+export type ProductionFix = z.infer<typeof productionFix>;
+
 export type ContourOperation =
+  | ProductionFix
   | ExtractOperation
   | {
       kind: 'dart';
@@ -343,6 +369,7 @@ const allowance = z.object({
   profile: allowanceProfileSchema.optional(),
 });
 const operation = z.discriminatedUnion('kind', [
+  productionFix,
   extractOperation,
   reshape,
   z.object({
