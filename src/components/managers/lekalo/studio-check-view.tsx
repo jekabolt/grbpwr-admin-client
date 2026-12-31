@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { contourFindingPaths } from './production-issue';
 import { useProductionCheck } from './use-production-check';
 import { Select } from 'ui';
 import type { ShirtDxfSource } from './export-project';
@@ -27,9 +28,11 @@ export function CheckBoard({
   keep,
   source,
   grades,
+  onDrawing,
 }: Omit<FitProps, 'initial'> & {
   source?: ShirtDxfSource;
-  grades?: () => void;
+  grades?: (size?: string, issue?: import('./production-issue').ProductionIssue) => void;
+  onDrawing?: (id: string) => void;
   balance?: (id: string) => void;
   preview?: boolean;
 }) {
@@ -59,7 +62,9 @@ export function CheckBoard({
         : 0,
     ),
     [fit, reset] = useState(0);
+  const [located, locate] = useState(false);
   function page(i: number) {
+    locate(false);
     setCursor(i);
     setTrial(undefined);
     warn('');
@@ -86,6 +91,11 @@ export function CheckBoard({
   const pending = linked.filter((v) => v.level !== 'ok' && !accepted.has(v));
   const count = (level: string) => report.filter((r) => r.level === level).length;
   const id = f.pieces.some((p) => p.pieceId === row.id) ? row.id : f.pieces[0]!.pieceId;
+  const focused = located && row === checks[finding] ? blocked : undefined;
+  const productionPath =
+    finding >= 0 && blocked?.pieceId === id && (showProduction || !!focused)
+      ? contourFindingPaths(blocked)
+      : undefined;
   const change = useMemo(() => {
     if (!row.seam || skipped.has(row.seam)) return;
     try {
@@ -117,7 +127,7 @@ export function CheckBoard({
           </Command>
         )}
         <div className='ml-auto' />
-        {grades && <Command onClick={grades}>Sizes</Command>}
+        {grades && <Command onClick={() => grades()}>Sizes</Command>}
         <Command
           disabled={!source || !!trial}
           label='Check DXF readback'
@@ -197,11 +207,15 @@ export function CheckBoard({
             <g
               fill='none'
               pointerEvents='none'
-              stroke='var(--color-highlightColor)'
+              stroke={
+                productionPath || row.level === 'blocked'
+                  ? 'var(--color-error)'
+                  : 'var(--color-highlightColor)'
+              }
               strokeWidth={2 * unit}
             >
               {!trial &&
-                row.paths?.map((p, i) =>
+                (productionPath ?? row.paths)?.map((p, i) =>
                   p.length === 1 ? (
                     <circle key={i} cx={p[0]!.x} cy={-p[0]!.y} r={8 * unit} />
                   ) : (
@@ -230,12 +244,20 @@ export function CheckBoard({
               onClick={() => {
                 setAll(true);
                 page(finding);
+                locate(true);
+                reset((n) => n + 1);
                 setShowProduction(false);
               }}
             >
               show piece
             </Command>
           )}
+          {blocked?.size &&
+            grades &&
+            blocked.size !== f.projection.sizeToken &&
+            f.sizeOptions.includes(blocked.size) && (
+              <Command onClick={() => grades(blocked.size, blocked)}>check {blocked.size}</Command>
+            )}
           <Command label='Close production result' onClick={() => setShowProduction(false)}>
             ×
           </Command>
@@ -255,8 +277,8 @@ export function CheckBoard({
         className='max-h-24 shrink-0 overflow-y-auto border-t border-borderColor p-2'
         role='status'
       >
-        <span className={row.level === 'blocked' ? 'text-error' : 'text-labelColor'}>
-          {row.level === 'blocked'
+        <span className={focused || row.level === 'blocked' ? 'text-error' : 'text-labelColor'}>
+          {focused || row.level === 'blocked'
             ? 'Blocked'
             : trial || preview
               ? 'Preview'
@@ -267,9 +289,13 @@ export function CheckBoard({
                 : 'Review'}{' '}
           · {!row.seam && row.peer && name(id) + ' ↔ ' + name(row.peer) + ' · '}
         </span>
-        {trial && change
-          ? name(trial.peer) + ' adjusted · ' + seamHeadline(namedSeam(change, name))
-          : row.why}
+        {focused
+          ? focused.code === 'G16-glyphs'
+            ? name(id) + ' · Check the short lines highlighted inside the piece before export.'
+            : focused.detail
+          : trial && change
+            ? name(trial.peer) + ' adjusted · ' + seamHeadline(namedSeam(change, name))
+            : row.why}
         {route && route.length > 2 && <div data-link-route=''>{route.map(name).join(' → ')}</div>}
         {error && (
           <div role='alert' className='text-error'>
@@ -363,6 +389,9 @@ export function CheckBoard({
           !skipped.has(row.seam) &&
           balance &&
           !trial && <Command onClick={() => balance(row.seam!)}>Balance</Command>}
+        {onDrawing && focused?.code === 'G16-glyphs' && (
+          <Command onClick={() => onDrawing(id)}>edit lines</Command>
+        )}
         <div className='ml-auto shrink-0'>
           <Command
             main

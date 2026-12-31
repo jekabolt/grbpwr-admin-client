@@ -24544,8 +24544,8 @@ function ShirtWorkbench({
                                     skippedSeamIdsKey(source),sizeRangeKey(sourceFixture),'lekalo:contour-draft:1:'+identity+':'+size];
                                   const snapshot=keys.map(key=>wsLocal.getItem(key));
                                   const independent=!!readSizeRangeEdits(sourceFixture)[size]?.independent||snapshot.at(-1)!=null;
-                                  return {fixture:document.fixture,independent,document,geometryBefore:snapshot[0],seamsBefore:snapshot[1],marksBefore:snapshot[2],before:wsLocal.getItem(shirtPieceStorageKey(source)),check:(columns)=>{
-                                    if(keys.some((key,i)=>!(i===0&&columns?.includes(2)||i===2&&columns?.includes(1)||i===1&&columns?.includes(3))&&wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
+                                  return {fixture:document.fixture,independent,document,geometryBefore:snapshot[0],seamsBefore:snapshot[1],marksBefore:snapshot[2],dartsBefore:snapshot[5],before:wsLocal.getItem(shirtPieceStorageKey(source)),check:(columns)=>{
+                                    if(keys.some((key,i)=>!(i===0&&columns?.includes(2)||i===2&&columns?.includes(1)||i===1&&columns?.includes(3)||i===5&&columns?.includes(4))&&wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
                                   }};
                                 }}
                                 projectName={documentTitle}

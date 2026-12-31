@@ -126,6 +126,8 @@ export async function rules({ editor, width, useWebKit }) {
     await screen.locator('[data-size-preview=XL]').innerText(),
     /different point count/i,
   );
+  assert.equal(await board.locator('[data-grade-conflict]').count(), 2);
+  await snap('unmatched');
   await ctl(/^inspect L$/i);
   await ctl(/^proportional$/i);
   await ctl(/^include L$/i);
@@ -183,6 +185,73 @@ export async function realSizes({ editor, center, width, useWebKit }) {
         .filter(([k, v]) => k.includes('shirt-pieces:1:') && JSON.parse(v)?.BP_1?.moves?.length)
         .map(([k]) => k.split(':').at(-1))
         .sort(),
+    );
+  if (process.argv.includes('--grade-diagnostic')) {
+    if (!process.argv.includes('--dist'))
+      throw Error('Use an isolated local release for the damaged-size test.');
+    // Damage only the copy going to the real export worker. Never change the
+    // drawing in storage or substitute a successful / failed worker response.
+    const before = await outline();
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (input, ...args) {
+        if (input?.job?.pieces) {
+          const job = structuredClone(input.job);
+          const piece = job.pieces.find((p) => p.identity === 'BP_1');
+          const layer = piece?.sizes.find((s) => s.sizeToken === 'L');
+          if (layer?.seam?.length > 5) {
+            const i = Math.floor(layer.seam.length / 2);
+            layer.seam[i] = layer.seam[i - 1];
+            input.job = job;
+          }
+        }
+        return post.call(this, input, ...args);
+      };
+    });
+    await main(/^selection options$/i);
+    await main(/^check pattern$/i);
+    await ctl(/^check production dxf$/i);
+    const issue = screen.locator('[data-check-production][role=alert]');
+    await issue.waitFor({ timeout: 90000 });
+    console.log('Production', (await issue.innerText()).slice(0, 170));
+    await ctl(/^check L$/i);
+    await screen.locator('[data-checked-grade=L]').waitFor();
+    assert.equal(await screen.getByRole('dialog').count(), 0);
+    assert.equal(await screen.locator('[data-desk-piece]').count(), 1);
+    assert.equal(await screen.locator('[data-grade-overlay=L]').count(), 1);
+    assert.ok(await screen.locator('g[stroke="var(--color-error)"] circle').count());
+    assert.ok(await screen.getByRole('button', { name: /keep in draft/i }).isDisabled());
+    await snap('checked-piece');
+    if (touch) {
+      const adjust = screen.getByRole('button', { name: /^adjust L$/i });
+      await adjust.waitFor({ timeout: 90000 });
+      await press(adjust);
+      const handles = screen.locator('[data-size-handles]');
+      await handles.waitFor();
+      const index = Number(await handles.getAttribute('data-size-selected'));
+      assert.ok(index > 0, 'Known fault should select the matched point, not point zero');
+      const tools = screen.locator('[data-size-toolbar]');
+      const heading = await tools.innerText();
+      assert.equal(heading.match(/\bBack\b/g)?.length, 1, heading);
+      await snap('checked-edit');
+      await ctl(/^done$/i);
+    } else await ctl(/^return to size draft$/i);
+    assert.equal(await screen.locator('[data-checked-grade]').count(), 0);
+    await ctl(/^close sizes$/i);
+    assert.deepEqual(await moved(), []);
+    assert.equal(await outline(), before);
+    await page.close();
+    return;
+  }
+  const localAllowance = process.argv.includes('--grade-allowance');
+  const widthChanges = () =>
+    page.evaluate(() =>
+      Object.entries(localStorage)
+        .filter(
+          ([k, v]) =>
+            k.includes('shirt-pieces:1:') && JSON.parse(v)?.BP_1?.allowanceProfile?.defaultMm === 8,
+        )
+        .map(([k]) => k.split(':').at(-1)),
     );
   const conflict = process.argv.includes('--grade-conflict');
   const only = process.argv.includes('--references-only');
@@ -326,6 +395,34 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     await movedOrRejected();
     assert.ok(await undo.isEnabled(), await screen.innerText());
     await snap('local-move');
+    if (localAllowance) {
+      assert.ok(await screen.locator('[data-grade-shared]').count());
+      await ctl(/^edit this size allowance$/i);
+      await snap('width-input');
+      const widthInput = toolbar.getByRole('textbox');
+      if (touch) {
+        await widthInput.tap();
+        const keypad = screen.locator('[data-contour-keypad]');
+        await press(keypad.getByRole('button', { name: '8', exact: true }));
+        await snap('width-pad');
+        await press(keypad.getByRole('button', { name: /^done$/i }));
+      } else {
+        await widthInput.fill('101');
+        assert.ok(
+          await toolbar.getByRole('button', { name: /^update size allowance$/i }).isDisabled(),
+        );
+        await widthInput.fill('8');
+      }
+      assert.equal(await widthInput.inputValue(), '8');
+      await ctl(/^update size allowance$/i);
+      const widthUndo = toolbar.getByRole('button', { name: /undo width/i });
+      await widthUndo.waitFor({ timeout: 20000 });
+      assert.match(await toolbar.innerText(), /8(?:\.0+)? mm/i);
+      await snap('local-allowance');
+      await press(widthUndo);
+      await undo.waitFor({ timeout: 20000 });
+      assert.deepEqual(await widthChanges(), []);
+    }
     await press(undo);
     await page.waitForFunction(
       () => document.querySelector('[data-size-toolbar] button:last-child')?.disabled === false,
@@ -358,6 +455,18 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     assert.equal(await page.getByRole('dialog').count(), 0);
     await ctl(/^adjust L$/i);
     assert.ok(await undo.isEnabled());
+    if (localAllowance) {
+      await ctl(/^edit this size allowance$/i);
+      const input = toolbar.getByRole('textbox');
+      if (touch) {
+        await input.tap();
+        const keypad = screen.locator('[data-contour-keypad]');
+        await press(keypad.getByRole('button', { name: '8', exact: true }));
+        await press(keypad.getByRole('button', { name: /^done$/i }));
+      } else await input.fill('8');
+      await ctl(/^update size allowance$/i);
+      await toolbar.getByRole('button', { name: /undo width/i }).waitFor({ timeout: 20000 });
+    }
     await press(toolbar.getByRole('button', { name: /^done$/i }));
   }
   if (conflict) {
@@ -436,7 +545,9 @@ export async function realSizes({ editor, center, width, useWebKit }) {
       await ctl(/^adjust L$/i);
       const bar = screen.locator('[data-size-toolbar]');
       assert.ok(
-        await bar.getByRole('button', { name: /undo move/i }).isEnabled(),
+        await bar
+          .getByRole('button', { name: localAllowance ? /undo width/i : /undo move/i })
+          .isEnabled(),
         'Restore size move after reload',
       );
       await press(bar.getByRole('button', { name: /^done$/i }));
@@ -527,6 +638,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
       lineId,
     );
   if (joint) assert.equal(await drawn(), 3);
+  if (localAllowance) assert.deepEqual(await widthChanges(), ['L']);
   const kept = await references();
   if (refs) {
     assert.equal(kept.length, 3);
@@ -537,12 +649,14 @@ export async function realSizes({ editor, center, width, useWebKit }) {
   if (!only) assert.ok(saved.includes('S') && saved.includes('L'));
   await ctl(/^undo$/i);
   assert.deepEqual(await moved(), []);
+  if (localAllowance) assert.deepEqual(await widthChanges(), []);
   if (refs) assert.deepEqual(await references(), []);
   if (joint) assert.equal(await drawn(), 0);
   if (!joint) assert.equal(await outline(), before);
   await ctl(/^redo$/i);
   if (joint) assert.equal(await drawn(), 3);
   assert.deepEqual(await moved(), saved);
+  if (localAllowance) assert.deepEqual(await widthChanges(), ['L']);
   if (refs) assert.deepEqual(await references(), kept);
   if (only) {
     // Simulate a crash during a multi-size undo, after M and S but before L.

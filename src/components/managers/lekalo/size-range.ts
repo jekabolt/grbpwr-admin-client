@@ -92,6 +92,7 @@ export function readShirtSizeState(raw: ShirtFixture) {
     nextEdits: typeof edits,
     drawing?: typeof independentMarks | ((edited: ShirtFixture) => typeof independentMarks),
     seamEdits = seams,
+    dartEdits = darts,
   ) => {
     const edited = applyShirtPieceEdits(base, nextEdits);
     const marks =
@@ -100,7 +101,11 @@ export function readShirtSizeState(raw: ShirtFixture) {
         : drawing ?? readConstructionMarks(edited, { original: raw });
     const withSeams = applyShirtCustomSeams(edited, seamEdits);
     const withMarks = applyShirtDrawnMarks(withSeams, marks);
-    const withDarts = applyShirtDarts(applyShirtFasteners(withMarks, fasteners), darts);
+    const withDarts = applyShirtDarts(
+      applyShirtFasteners(withMarks, fasteners),
+      dartEdits,
+      dartEdits !== darts,
+    );
     const result = applyShirtElastic(withDarts, marks, elastic);
     return result.seams.some(({ finish }) => finish?.allowances === 'preset')
       ? { ...result, finishingCuts: finishingCutOutlines(result) }

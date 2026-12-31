@@ -1666,6 +1666,10 @@ export function segmentDxf(read: DxfRead): DxfSegmentation {
         for (const i of id.pieces) {
           const p = pieces[i];
           if (p === sample || p.notchStats.raw > 0) continue;
+          // An editor export explicitly owns the count in each block. A
+          // zero is intentional. Never invent (or mask missing) DXF strokes.
+          const saved = read.meta.pieceNamesByBlock?.get(p.block);
+          if (saved?.identity === p.identity && saved.writtenNotches !== undefined) continue;
           const n = transferNotches(sample, p);
           if (n && !warnings.some((x) => x.startsWith('notches exist only in the sample'))) {
             warnings.push(

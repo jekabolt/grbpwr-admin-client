@@ -12,7 +12,7 @@ import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import { productionLayers } from './production-layers';
 import { checkShirtSize } from './size-range';
 import { shirtSeamCheckGeometry } from './sewing';
-import { assertPatternOutline, assertPatternLayers } from './outline-quality';
+import { assertPatternOutline, assertPatternLayers, LayerError } from './outline-quality';
 import { closedDartPreview } from './canvas-display';
 import { allowanceLayout, projectAllowance } from './seam-allowance';
 import { inspectCornerFold, cornerFoldToleranceMm } from './corner-fold-check';
@@ -136,7 +136,13 @@ function inspectPieces(f: ShirtFixture, ids?: ReadonlySet<string>) {
           (sew ? ' · stitch ' + mm(pathOf(sew, true)!.total) : ''),
       });
     } catch (e) {
-      out.push({ id, level: 'blocked', title: 'Outline', why: issue(e) });
+      out.push({
+        id,
+        level: 'blocked',
+        title: 'Outline',
+        why: issue(e),
+        paths: e instanceof LayerError ? e.paths : undefined,
+      });
     }
   }
   return out;

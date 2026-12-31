@@ -7,7 +7,7 @@ import { applyWorkspacePattern, type WorkspacePatternGeometry } from './workspac
 import { insertContourStations, removeContourInsertion } from './contour-insert';
 import { stitchPiece } from './contour-stitch';
 import { applyShirtPieceEdits, shirtPieceDimensions, type ShirtPieceEdit } from './piece-edits';
-import { toPieceFraction, type PatternMark } from './pattern-marks';
+import { markPath, toPieceFraction, type PatternMark } from './pattern-marks';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export function materialSamples(
@@ -119,7 +119,10 @@ export function gradedNotches(
           old.pieceId !== prior.pieceId ||
           old.mode !== 'notch' ||
           !same(prior.edges, old.edges) ||
-          prior.edgeFraction !== old.edgeFraction)) ||
+          !same(prior.notchDistance, old.notchDistance) ||
+          !same(prior.seamTrim, old.seamTrim) ||
+          prior.stitchOn !== old.stitchOn ||
+          (!prior.notchDistance && prior.edgeFraction !== old.edgeFraction))) ||
       (!prior && old)
     )
       throw Error('This size has an independent mark.');
@@ -128,16 +131,27 @@ export function gradedNotches(
     if (
       next.mode !== 'notch' ||
       !next.edges ||
-      next.edgeFraction === undefined ||
-      next.notchDistance
+      (!next.notchDistance && next.edgeFraction === undefined)
     )
       throw Error('Only anchored contour notches can be transferred.');
-    const piece = target.pieces.find((p) => p.pieceId === next.pieceId)!;
+    const piece = target.pieces.find((p) => p.pieceId === next.pieceId);
+    if (!piece) throw Error('Missing piece for the notch.');
     const ring = piece.contours[0].vertices;
-    const i = ring.findIndex((v) => v.vertexId === next.edges![0]);
-    if (i < 0 || ring[(i + 1) % ring.length]!.vertexId !== next.edges[1])
+    if (!next.edges.every((id) => ring.some((v) => v.vertexId === id)))
       throw Error('Notch edge changed. Check its position in this size.');
-    const at = lerp(ring[i]!.pointMm, ring[(i + 1) % ring.length]!.pointMm, next.edgeFraction);
+    // Measure along the destination run (including any inserted sampling points).
+    // For stitch distances markPath also verifies the return projection from the cut.
+    const at = markPath(target, next)[0];
+    if (!at || !Number.isFinite(at.x + at.y))
+      throw Error(
+        next.notchDistance
+          ? 'Check notch ' +
+              next.notchDistance.mm +
+              ' mm from ' +
+              next.notchDistance.from +
+              ' on this size.'
+          : 'Notch edge changed. Check its position in this size.',
+      );
     result.push({ ...next, points: [toPieceFraction(piece, at)] });
   }
   return result;

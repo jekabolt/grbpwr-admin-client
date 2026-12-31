@@ -770,7 +770,10 @@ export function ContourDesk({
     if (board) setEnterEdge(undefined);
   }, [board]);
   const [resumeSizes, setResumeSizes] = useState<import('./contour-session').SizeIntent>();
-  const [sizeFocus, setSizeFocus] = useState<string>();
+  const [sizeFocus, setSizeFocus] = useState<{
+    size?: string;
+    issue?: import('./production-issue').ProductionIssue;
+  }>();
   const [selection, setRange] = useState<RangeSelection>();
   const [gradeCameras] = useState(() => new Map<string, Camera>());
   const range = selection?.plan === state.plan ? selection : undefined;
@@ -1273,13 +1276,13 @@ export function ContourDesk({
   function openSizes() {
     inspectSize();
   }
-  function inspectSize(size?: string) {
+  function inspectSize(size?: string, issue?: import('./production-issue').ProductionIssue) {
     guard(() => {
       const next = withInput();
       if (!next) return;
       if (!session || next !== state) save(next);
       gradeCameras.clear();
-      setSizeFocus(size);
+      setSizeFocus({ size, issue });
       setPanel('sizes');
     });
   }
@@ -1560,6 +1563,18 @@ export function ContourDesk({
     });
   }
 
+  function openDrawing(id: string, key?: string) {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      save(next, id, null, pins, true, key);
+      setStartTool(undefined);
+      setEdgeStart(undefined);
+      setShared(true);
+      setInternal(true);
+    });
+  }
+
   function checkBoard(
     seam: string | undefined,
     back: () => void,
@@ -1569,7 +1584,8 @@ export function ContourDesk({
     return (
       <CheckBoard
         source={dxfSource}
-        grades={sizes.length && !trial ? openSizes : undefined}
+        grades={sizes.length && !trial ? inspectSize : undefined}
+        onDrawing={state.plan.internal && !trial ? openDrawing : undefined}
         cancelFitting={cancelFitting}
         state={trial ?? state}
         preview={!!trial}
@@ -1654,7 +1670,8 @@ export function ContourDesk({
           load={grades}
           pins={pins}
           previous={range}
-          initial={sizeFocus}
+          initial={sizeFocus?.size}
+          initialIssue={sizeFocus?.issue}
           resume={resumeSizes}
           label={name}
           close={closeSizes}
@@ -2263,17 +2280,7 @@ export function ContourDesk({
                 <DraftImpact
                   source={source}
                   plan={state.plan}
-                  onDrawing={(id, key) =>
-                    guard(() => {
-                      const next = withInput();
-                      if (!next) return;
-                      save(next, id, null, pins, true, key);
-                      setStartTool(undefined);
-                      setEdgeStart(undefined);
-                      setShared(true);
-                      setInternal(true);
-                    })
-                  }
+                  onDrawing={openDrawing}
                   steps={state.past}
                   highlight={highlight}
                   ids={[...review.changedIds]}

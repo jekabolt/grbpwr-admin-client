@@ -1,3 +1,17 @@
+import { contourFindingPaths, type ProductionIssue } from './production-issue';
+import { assertGradeOutline } from './grading/contour';
+import { readPieceGrading, type PieceGrading } from './grading/operations';
+import { registeredCutSamples, storeContourGrades } from './desk-grade-studio';
+import { protectedContourSize, savedGradeSheet } from './grading/document';
+import {
+  GradeMatchError,
+  matchCutSamples,
+  matchSizeStations,
+  markerOnGrade,
+} from './grade-correspondence';
+import { gradeDarts } from './desk-grade-darts';
+import { dartPaths } from './darts';
+import { allowanceLayout, initialAllowanceProfile } from './seam-allowance';
 import { applyEase, easeSignature } from './desk-ease';
 import type { SizeMove } from './size-move';
 import { gradeDrawings } from './desk-grade-lines';
@@ -44,6 +58,13 @@ type Shape = {
   sewing: boolean;
   vertices?: string[];
   material?: Point[];
+  stage?: Point[];
+  mapped?: Point[];
+  problem?: Point[];
+  width?: number;
+  darts?: Point[][];
+  widthLocal?: boolean;
+  studio?: PieceGrading;
 };
 export type GradeRow = {
   size: string;
@@ -138,8 +159,7 @@ export function transfer(
     x: p.x + (after[i]!.x - before[i]!.x) * (proportional ? b.w / a.w : 1),
     y: p.y + (after[i]!.y - before[i]!.y) * (proportional ? b.h / a.h : 1),
   }));
-  assertPatternOutline(result, grade);
-  if (winding(result) !== winding(grade)) throw Error('This change reverses the outline.');
+  assertGradeOutline(result, grade);
   return result;
 }
 const perimeter = (p: Point[]) => pathOf(p, true)?.total ?? 0;
@@ -207,6 +227,47 @@ export function gradeAudit(current: Checks, prior: Checks = current) {
     lost: lost.map((c) => c.seam.name),
   };
 }
+// A report can mention a line segment or an intersection far from any
+// material station. Never arm an arbitrary point for precision entry.
+export function checkedSizePoint(shape: Shape | undefined, issue: ProductionIssue) {
+  if (!shape?.vertices || shape.id !== issue.pieceId) return -1;
+  const point = contourFindingPaths(issue)?.find((p) => p.length === 1)?.[0];
+  if (!point) return -1;
+  const matches = shape.before.flatMap((p, i) => (dist(p, point) < 0.001 ? [i] : []));
+  return matches.length === 1 && shape.vertices[matches[0]!] ? matches[0]! : -1;
+}
+
+// The saved size in a production check may differ from the size proposed by
+// this draft. This read-only drawing is never inserted into GradeRow.shapes.
+export function checkedSizeDrawing(base: ShirtFixture, issue: ProductionIssue, size: string) {
+  if (
+    size !== issue.size ||
+    size === base.projection.sizeToken ||
+    !issue.pieceId ||
+    !issue.checkedPiece
+  )
+    return;
+  const id = issue.pieceId;
+  const { cut, seam } = issue.checkedPiece;
+  const ring = seam?.length ? seam : cut;
+  if (!base.pieces.some((p) => p.pieceId === id)) return;
+  const original = (ring === seam && ringAt(base, id, true)) || ringAt(base, id, false);
+  if (!original?.length || cut.length < 3) return;
+  const ref = points(original),
+    alignment = box(ring);
+  const shift = (pts: Point[]) => centered(pts, ref, alignment);
+  const shape: Shape = {
+    id,
+    name: base.pieceDisplayNames.get(id) ?? id,
+    base: ref,
+    before: ring,
+    sewing: ring === seam,
+    overlay: shift(ring),
+    allowance: ring === seam ? shift(cut) : undefined,
+  };
+  return { shape, paths: contourFindingPaths(issue)?.map(shift), detail: issue.detail };
+}
+
 // An issue on a neighbouring piece needs a drawing, but that piece must
 // never enter the transfer just because it is being inspected.
 function contextShape(base: ShirtFixture, next: ShirtFixture, id: string): Shape | undefined {
@@ -393,8 +454,6 @@ export async function inspectGrade(
       throw Error('Cut outlines only. Fit references need a full size document.');
     if (inspection && embedded) throw Error('Cut outlines only. No seam assembly to check.');
     if (row.shapes.length !== ids.length) throw Error('A changed piece has no matching grade.');
-    if (state.past.some((s) => 'internal' in s && s.internal.darts !== undefined))
-      throw Error('Grade dart changes with their own construction.');
     if (!geometry) throw Error('Missing pattern geometry.');
     if (state.past.some((step) => 'operation' in step && step.operation.kind === 'dart'))
       throw Error('Dart transfer needs a graded dart reference.');
@@ -423,6 +482,8 @@ export async function inspectGrade(
       )
         throw Error('This size has unresolved edits. Review it separately.');
     }
+    const samples = new Map<string, number[]>();
+    const remappedCuts = new Set<string>();
     let edits = { ...doc?.edits };
     let structure = doc?.geometry;
     let base = doc && applyWorkspacePattern(doc.raw, doc.geometry);
@@ -431,7 +492,7 @@ export async function inspectGrade(
     for (const s of row.shapes) {
       const { id, sewing } = s;
       let a = ringAt(source, id, sewing)!;
-      const b = ringAt(plan.candidate, id, sewing)!;
+      let b = ringAt(plan.candidate, id, sewing)!;
       if (
         !a ||
         !b ||
@@ -449,9 +510,94 @@ export async function inspectGrade(
         links(geometry).some((l) => !ids.includes(l.a) || !ids.includes(l.b))
       )
         throw Error('Keep both matching mirrored pieces in the transfer.');
-      if (target && !matches(a, ringAt(target, id, sewing)!))
-        throw Error(s.name + ' · material anchors differ.');
+      // Respect the same independent rows and material rules as Grading Studio.
+      const sheet = savedGradeSheet(geometry, id) ?? source.importedGrading?.get(id);
+      const sheets = new Set([
+        sheet,
+        doc && savedGradeSheet(doc.geometry, id),
+        target?.gradingOrigin && savedGradeSheet(target.gradingOrigin.geometry, id),
+      ]);
+      for (const rule of sheets) {
+        if (!rule) continue;
+        if (protectedContourSize(rule, size)) {
+          row.editable = false;
+          throw Error(s.name + ' · check the ' + size + ' lock or size mapping in Grading Studio.');
+        }
+        if (
+          review.marked.has(id) &&
+          rule.marks?.some((m) => {
+            const name = m.dart?.id ?? m.from.markId;
+            if (m.size !== size || !name) return false;
+            const ref = (f: ShirtFixture) =>
+              f.authoredPatternMarks?.find((v) => v.id === name) ??
+              f.authoredDarts?.find((v) => v.dart.id === name)?.dart;
+            return !same(ref(source), ref(plan.candidate));
+          })
+        )
+          throw Error(s.name + ' · this mark has its own Grading Studio rule for ' + size + '.');
+      }
+      function match<T>(resolve: () => T) {
+        try {
+          return resolve();
+        } catch (e) {
+          if (e instanceof GradeMatchError && e.indices.length)
+            s.problem = e.indices.map((i) => s.overlay[i]!);
+          throw e;
+        }
+      }
       const topology = !matches(a, b);
+      const peer = target && ringAt(target, id, sewing);
+      if (peer && !matches(a, peer)) {
+        const shift = box(s.before),
+          home = box(s.base);
+        s.problem = markerOnGrade(a, peer).map((p) => ({
+          x: p.x + home.cx - shift.cx,
+          y: p.y + home.cy - shift.cy,
+        }));
+        if (topology)
+          throw Error(s.name + ' · Match the original points before adding or deleting a point.');
+        const aligned = match(() => matchSizeStations(a, b, peer));
+        a = aligned.old;
+        b = aligned.moved;
+        s.problem = undefined;
+        samples.set(id, aligned.extra);
+        row.notes.push(s.name + ' · matched ' + aligned.anchors + ' anchors along the outline');
+      }
+      if (embedded && sheet && !topology) {
+        const model = readPieceGrading(source, geometry, id);
+        const ref = normalized(points(a)),
+          raw = normalized(s.before);
+        const ordered = ref.length === raw.length && ref.every((p, i) => dist(p, raw[i]!) < 0.08);
+        const links = model.sheet.anchors.flatMap((anchor) =>
+          anchor.links.filter((l) => l.size === size),
+        );
+        const conflict = links.filter(
+          (l) => l.exception || !s.before[l.index] || dist(l.at, s.before[l.index]!) > 1e-6,
+        );
+        s.problem = (conflict.length ? conflict : links).flatMap((l) =>
+          s.overlay[l.index] ? [s.overlay[l.index]!] : [],
+        );
+        const aligned = match(() => registeredCutSamples(model, size, a, b, s.before, ordered));
+        s.problem = undefined;
+        if (!ordered) remappedCuts.add(id);
+        s.studio = model;
+        a = aligned.old;
+        b = aligned.moved;
+        samples.set(id, aligned.extra);
+        if (aligned.anchors)
+          row.notes.push(s.name + ' · ' + aligned.anchors + ' matched in Grading Studio');
+      } else if (embedded && !topology) {
+        const ref = normalized(points(a)),
+          raw = normalized(s.before);
+        if (ref.length !== raw.length || ref.some((p, i) => dist(p, raw[i]!) >= 0.08)) {
+          const aligned = match(() => matchCutSamples(a, b, s.before, normalized));
+          a = aligned.old;
+          b = aligned.moved;
+          samples.set(id, aligned.extra);
+          remappedCuts.add(id);
+          row.notes.push(s.name + ' · matched ' + aligned.anchors + ' corners on the cut');
+        }
+      }
       let working = target;
       if (topology) {
         if (!doc || !structure || !target || !base || links(geometry).length)
@@ -488,23 +634,24 @@ export async function inspectGrade(
         points(b),
         working ? points(ringAt(working, id, sewing)!) : s.before,
         proportional,
-        embedded,
+        embedded && !s.studio,
       );
       if (doc && base && working) {
         const other = ringAt(working, id, sewing)!;
         s.material = points(other);
         s.vertices = other.map((v) => v.vertexId);
         const local = moves.filter((v) => v.piece === id);
-        if (local.length) s.alignment = box(next);
+        if (local.length) {
+          s.alignment = box(next);
+          s.stage = next.map((p) => ({ ...p }));
+        }
         for (const m of local) {
           const i = s.vertices.indexOf(m.vertex);
           if (i < 0 || m.sewing !== sewing || dist(s.material[i]!, m) > 0.001)
             throw Error('The selected size point has changed.');
           next[i] = { x: next[i]!.x + m.dx, y: next[i]!.y + m.dy };
         }
-        assertPatternOutline(next, points(other));
-        if (winding(next) !== winding(points(other)))
-          throw Error('The local change would reverse the outline.');
+        assertGradeOutline(next, points(other));
         if (!matches(a, other)) throw Error(s.name + ' · material anchors differ.');
         const original = base.pieces.find((v) => v.pieceId === id)!;
         const edit = edits[id] ?? { name: s.name, ...shirtPieceDimensions(original), moves: [] };
@@ -515,17 +662,55 @@ export async function inspectGrade(
         );
         if (offsets.length)
           edits[id] = appendContourMove(edit, materialMotion(working, id, contourMove(offsets)));
-        const profile = plan.candidate.allowanceProfiles?.get(id);
-        if (!same(profile, source.allowanceProfiles?.get(id))) {
-          if (!same(source.allowanceProfiles?.get(id), working.allowanceProfiles?.get(id)))
-            throw Error('Independent allowance in this size.');
+        const studioAllowance = [...sheets].some((rule) =>
+          rule?.rows.some((r) => r.size === size && r.allowance),
+        );
+        const inherited = source.allowanceProfiles?.get(id);
+        const individual = working.allowanceProfiles?.get(id);
+        const requested = plan.candidate.allowanceProfiles?.get(id);
+        let profile = individual;
+        if (!same(requested, inherited)) {
+          if (studioAllowance || (!same(individual, inherited) && !same(individual, requested))) {
+            row.warnings.push(
+              s.name + ' · kept the allowance for ' + size + '. Check widths before applying.',
+            );
+            s.widthLocal = true;
+          } else profile = requested;
+        }
+        const custom = local.filter((m) => m.allowanceMm !== undefined).at(-1)?.allowanceMm;
+        if (studioAllowance) {
+          if (custom !== undefined)
+            throw Error('Use the saved allowance rule for ' + size + ' in Grading Studio.');
+          row.notes.push(s.name + ' · allowance set in Grading Studio');
+        } else if (sewing || profile) {
+          const features = shirtConstructionFeatures(working, id);
+          const origin =
+            profile ??
+            initialAllowanceProfile(
+              allowanceLayout(other, features?.fold ?? undefined),
+              undefined,
+              features?.seamAllowance?.cut,
+            );
+          if (custom !== undefined) {
+            if (!Number.isFinite(custom) || custom < 0 || custom > 100)
+              throw Error('Use an allowance between 0 and 100 mm.');
+            profile = { ...origin, defaultMm: custom };
+            s.widthLocal = true;
+          }
+          s.width = profile?.defaultMm ?? origin.defaultMm;
+        } else if (custom !== undefined)
+          throw Error('Verify the stitching line before changing the allowance.');
+        if (!same(profile, individual)) {
           edits[id] = { ...(edits[id] ?? edit), allowanceProfile: profile };
-          row.notes.push(s.name + ' · allowance ' + (profile ? mm(profile.defaultMm) : 'restored'));
+          row.notes.push(
+            s.name + ' · ' + size + ' allowance ' + (profile ? mm(profile.defaultMm) : 'restored'),
+          );
         }
         if (edits[id] && !isShirtPieceEdit(edits[id]))
           throw Error('This grade cannot store the change.');
       }
       s.after = next;
+      if (s.studio) storeContourGrades(geometry, [{ model: s.studio, size, outline: next }]);
       const prior = perimeter(points(a)) - perimeter(s.before),
         future = perimeter(s.base) - perimeter(next);
       if (prior * future < 0 && Math.abs(prior) > 0.1)
@@ -612,8 +797,42 @@ export async function inspectGrade(
         drawings = changed;
         if (changed.size) row.notes.push('Internal changes · ' + changed.size);
         if (!same(before, after)) row.notes.push('Notches mapped to matching edges');
-        columns.push({ index: 1, before: grade.marksBefore, after: JSON.stringify(marks) });
-        next = doc.rebuild(base, edits, marks, seamEdits);
+        if (changed.size || !same(before, after))
+          columns.push({ index: 1, before: grade.marksBefore, after: JSON.stringify(marks) });
+        const graded = gradeDarts(source, plan.candidate, target, next, doc.darts, proportional);
+        if (graded.changed.size) {
+          if (
+            grade.dartsBefore === undefined ||
+            !same(JSON.parse(grade.dartsBefore ?? '[]'), doc.darts)
+          )
+            throw Error('Review the saved darts before grading.');
+          columns.push({
+            index: 4,
+            before: grade.dartsBefore,
+            after: JSON.stringify(graded.darts),
+          });
+          row.notes.push(size + ' · ' + graded.changed.size + ' dart changes');
+        }
+        next = doc.rebuild(base, edits, marks, seamEdits, graded.darts);
+        if (!same(before, after)) {
+          for (const m of after.filter(
+            (m) =>
+              m.notchDistance &&
+              !same(
+                before.find((b) => b.id === m.id),
+                m,
+              ),
+          )) {
+            const n = m.notchDistance!;
+            const found = shirtConstructionFeatures(next, m.pieceId)?.notches.filter(
+              (v) => v.markId === m.id,
+            );
+            if (found?.length !== 1) throw Error('Check the measured notch in ' + size + '.');
+            row.notes.push(
+              mm(n.mm) + ' from ' + n.from + ' · ' + (n.stitching ? 'stitch line' : 'cut edge'),
+            );
+          }
+        }
       }
       for (const s of row.shapes) {
         const ring = ringAt(next, s.id, s.sewing);
@@ -632,6 +851,10 @@ export async function inspectGrade(
         const a = s.alignment ?? box(s.after!),
           b = box(s.base);
         const translate = (v: Point) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy });
+        s.stage = s.stage?.map(translate);
+        s.darts = next.authoredDarts
+          ?.filter((d) => d.dart.pieceId === s.id)
+          .map((d) => dartPaths(d).map(translate));
         s.references = referenceLines(next, projected.result, s.id).map((line) =>
           line.map(translate),
         );
@@ -697,7 +920,7 @@ export async function inspectGrade(
           ...source,
           pieces: source.pieces.map((p) => {
             const shape = row.shapes.find((s) => s.id === p.pieceId);
-            return shape
+            return shape && !remappedCuts.has(p.pieceId)
               ? {
                   ...p,
                   contours: [
@@ -715,17 +938,28 @@ export async function inspectGrade(
         }) as ShirtFixture;
       addMeasures(
         row,
-        pins.filter((p) => !p.pom && p.parts.every((v) => ids.includes(v.pieceId) && !v.sewing)),
+        pins.filter((p) => {
+          if (p.pom || !p.parts.every((v) => ids.includes(v.pieceId) && !v.sewing)) return false;
+          if (!p.parts.some((v) => remappedCuts.has(v.pieceId))) return true;
+          row.warnings.push('Check the pinned measure on the resampled cut.');
+          return false;
+        }),
         fixture(false),
         fixture(true),
         [],
       );
     }
-    for (const s of row.shapes) s.overlay = centered(s.after!, s.base, s.alignment);
+    for (const s of row.shapes) {
+      s.overlay = centered(s.after!, s.base, s.alignment);
+      s.mapped = samples.get(s.id)?.map((i) => s.overlay[i]!);
+    }
   } catch (e) {
     row.blocked = (e as Error).message;
     delete row.references;
     for (const s of row.shapes) {
+      delete s.stage;
+      delete s.darts;
+      delete s.mapped;
       delete s.after;
       delete s.allowance;
       delete s.notches;
@@ -738,7 +972,12 @@ export async function inspectGrade(
 export function gradeCommit(geometry: WorkspacePatternGeometry, rows: GradeRow[]): DeskCommit {
   if (new Set(rows.map((r) => r.size)).size !== rows.length)
     throw Error('Duplicate size selection.');
-  let updated = geometry;
+  const registered = rows.flatMap((row) =>
+    row.shapes.flatMap((s) =>
+      s.studio && s.after ? [{ model: s.studio, size: row.size, outline: s.after }] : [],
+    ),
+  );
+  let updated = registered.length ? storeContourGrades(geometry, registered) : geometry;
   const range: NonNullable<DeskCommit['range']> = [];
   for (const row of rows) {
     if (row.blocked || !row.shapes.length || row.shapes.some((s) => !s.after))
@@ -749,7 +988,7 @@ export function gradeCommit(geometry: WorkspacePatternGeometry, rows: GradeRow[]
         ...updated,
         pieces: updated.pieces.map((p) => {
           const s = row.shapes.find((v) => v.id === p.id);
-          if (!s) return p;
+          if (!s || s.studio) return p;
           if (JSON.stringify(p.grades?.[row.size]) !== JSON.stringify(s.before))
             throw Error('Size ' + row.size + ' changed.');
           return { ...p, grades: { ...p.grades, [row.size]: s.after! } };

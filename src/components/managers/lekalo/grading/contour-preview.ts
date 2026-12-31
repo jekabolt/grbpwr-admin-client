@@ -8,6 +8,7 @@ import { evaluateShirtPom, shirtChestPom } from '../points-of-measure';
 import { shirtStitchingContour } from '../sewing';
 import { checkShirtSize, type readShirtSizeState } from '../size-range';
 import { applyWorkspacePattern, assertPatternOutline } from '../workspace-pieces';
+import { protectedContourSize } from './document';
 import { localFittingCuts } from './fitting';
 import { checkFitLandmarks } from './fit-landmarks';
 import { preserveGradeDrawing } from './internal-frame';
@@ -53,14 +54,7 @@ export function previewContourOffset(doc: Document, request: Request) {
   if (conflicts.length) throw Error('Review independent cuts on ' + conflicts.join(', ') + '.');
   for (const state of [geometry, raw.gradingOrigin?.geometry]) {
     const sheet = state?.grading?.sheets.find((s) => s.pieceId === id);
-    if (
-      sheet &&
-      (sheet.locked.includes(size) ||
-        sheet.omitted?.includes(size) ||
-        sheet.constant ||
-        sheet.rows.some((r) => r.size !== size && r.sourceSize === size) ||
-        sheet.heightGrid?.cells.some((c) => c.key === size))
-    )
+    if (sheet && protectedContourSize(sheet, size))
       throw Error('Check the size mapping and locks before changing this piece.');
   }
   const piece = fixture.pieces.find((p) => p.pieceId === id);

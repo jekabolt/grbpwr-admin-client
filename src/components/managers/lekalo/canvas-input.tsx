@@ -149,7 +149,7 @@ function keypadBounds(root: HTMLElement) {
   );
   if (allowance) frame.bottom = Math.min(frame.bottom, allowance.getBoundingClientRect().top - 4);
   const dock = root.querySelector(
-    '[data-fit-board] [data-at-drawing], [data-contour-tools] [data-at-drawing=seam]',
+    '[data-size-toolbar], [data-fit-board] [data-at-drawing], [data-contour-tools] [data-at-drawing=seam]',
   );
   if (dock && getComputedStyle(dock).position !== 'fixed') {
     const rect = dock.getBoundingClientRect();
@@ -198,7 +198,7 @@ export function useFloatingPad(open: boolean, right: boolean) {
     observer.observe(root);
     observer.observe(el);
     const dock = root.querySelector(
-      '[data-fit-board] [data-at-drawing], [data-contour-tools] > footer',
+      '[data-size-toolbar], [data-fit-board] [data-at-drawing], [data-contour-tools] > footer',
     );
     if (dock) observer.observe(dock);
     // A warning or a seam result can appear after the first keypress.

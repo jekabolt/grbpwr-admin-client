@@ -128,6 +128,10 @@ export function allowanceJoinPoints({ a, previous, current, hand, mitre, turn }:
   const { width: after, offset: end, unit: outgoing } = current;
   const max = Math.max(before, after);
   const reach = distance(a, mitre);
+  // A step between two widths on nearly parallel runs has a remote line
+  // intersection, even for an inward turn. Keep the step at the station.
+  if (!kind && Math.abs(before - after) > 1e-6 && dot(incoming, outgoing) > 0 &&
+    reach > MITER_LIMIT * max) return [start, end];
   if (turn <= 1e-8 || Math.min(before, after) <= 0.001) {
     if (kind) throw new Error('Choose Automatic where the outline turns inward or touches a zero-width edge.');
     return turn > 0 && reach > 5 * Math.max(1, max) ? [start, end] : [mitre];
@@ -350,8 +354,11 @@ export function moveAllowanceNotch(
   const net = closestOnPolyline(notch.at, sewing, true);
   const original = closestOnPolyline(notch.at, originalCut, true);
   if (Math.min(net.d, original.d) > 0.75) return notch;
-  const target = allowanceCutPoint(net, sewing, cut) ?? closestOnPolyline(notch.at, cut, true).q;
-  return translateNotch(notch, target);
+  const saved = notch.seamSourceAt && closestOnPolyline(notch.seamSourceAt, sewing, true);
+  const station = saved && saved.d < 0.001 ? saved : net;
+  const target = allowanceCutPoint(station, sewing, cut);
+  if (!target) throw Error('Cannot place the notch on its cutting edge. Check the allowance here.');
+  return translateNotch(notch, target, station.q);
 }
 
 // A drawn slit can be authored on the net pattern before the final hem or
@@ -372,13 +379,13 @@ export function bindStitchNotch(
   return target ? translateNotch(notch, target) : notch;
 }
 
-function translateNotch(notch: CadTableNotch, target: ShirtPoint): CadTableNotch {
-  const direction = minus(notch.seg[1], notch.seg[0]);
+function translateNotch(notch: CadTableNotch, target: ShirtPoint, station = notch.at): CadTableNotch {
+  const delta = minus(target, notch.at);
   return {
     ...notch,
     at: target,
-    seamSourceAt: notch.seamSourceAt ?? notch.at,
-    seg: [target, advance(target, direction, 1)],
+    seamSourceAt: station,
+    seg: [advance(notch.seg[0], delta, 1), advance(notch.seg[1], delta, 1)],
   };
 }
 

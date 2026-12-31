@@ -16,7 +16,7 @@ export type RangeChange = {
   identity: string;
   before: string | null;
   after: string | null;
-  columns?: { index: 1 | 2 | 3; before: string | null; after: string | null }[];
+  columns?: { index: 1 | 2 | 3 | 4; before: string | null; after: string | null }[];
   check: () => void;
 };
 export function reverseGrade(g: RangeChange): RangeChange {
@@ -31,7 +31,7 @@ function valuesForGrade(g: RangeChange) {
   const cols = [{ index: 0, before: g.before, after: g.after }, ...(g.columns ?? [])];
   if (
     new Set(cols.map((c) => c.index)).size !== cols.length ||
-    cols.some((c) => ![0, 1, 2, 3].includes(c.index))
+    cols.some((c) => ![0, 1, 2, 3, 4].includes(c.index))
   )
     throw Error('Invalid grade columns.');
   return cols.map((c) => ({ ...c, key: keys(g.identity)[c.index]! }));
@@ -42,7 +42,7 @@ function put(store: Store, key: string, value: string | null) {
   else store.setItem(key, value);
   if (store.getItem(key) !== value) throw Error('Storage did not persist this change.');
 }
-// Grade rows accept only the fixed piece, mark, seam and workspace geometry columns.
+// Grade rows accept only the fixed piece, mark, dart, seam and workspace geometry columns.
 // The family is the sample file identity, even when RUL expansion changes the file hash.
 export function recoverRange(family: string, store: Store = wsLocal) {
   const key = rangePending(family),
@@ -59,7 +59,7 @@ export function recoverRange(family: string, store: Store = wsLocal) {
     !data.grades.every(
       (row: unknown) =>
         Array.isArray(row) &&
-        (row.length === 2 || (row.length === 3 && [1, 2, 3].includes(row[2]))) &&
+        (row.length === 2 || (row.length === 3 && [1, 2, 3, 4].includes(row[2]))) &&
         typeof row[0] === 'string' &&
         row[0].length &&
         row[0] !== family &&

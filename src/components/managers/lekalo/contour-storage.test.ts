@@ -183,15 +183,23 @@ it('protects draft darts, grade marks and topology on quota failure and stale un
     columns: [
       { index: 2 as const, before: null, after: '{}' },
       { index: 1 as const, before: null, after: '[]' },
+      { index: 4 as const, before: null, after: '["graded"]' },
     ],
     check: () => {},
   };
-  store.block('pattern-marks:1:L');
+  store.block('shirt-darts:1:L');
   expect(() => write({}, undefined, undefined, undefined, [grade], ['dart'])).toThrow('restored');
   expect(store.data.size).toBe(0);
   store.block('');
   write({}, undefined, undefined, undefined, [grade], ['dart']);
   expect(store.getItem('lekalo:shirt-darts:1:M')).toBe('["dart"]');
+  expect(store.getItem('lekalo:shirt-darts:1:L')).toBe('["graded"]');
+  store.setItem('lekalo:shirt-darts:1:L', '["changed in internal editor"]');
+  expect(() => write({}, undefined, undefined, undefined, [reverseGrade(grade)], [])).toThrow(
+    'changed',
+  );
+  expect(store.getItem('lekalo:shirt-darts:1:L')).toBe('["changed in internal editor"]');
+  store.setItem('lekalo:shirt-darts:1:L', '["graded"]');
   store.setItem('lekalo:shirt-workspace-pieces:1:L', '{"other":true}');
   expect(() => write({}, undefined, undefined, undefined, [reverseGrade(grade)], [])).toThrow(
     'changed',

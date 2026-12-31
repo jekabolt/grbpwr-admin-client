@@ -17,16 +17,21 @@ import { fittingIssue } from './comparison';
 import { ProductionError } from '../production-issue';
 import { applyShirtPieceEdits, shirtPieceStorageKey } from '../piece-edits';
 import { applyShirtCustomSeams, shirtSeamStorageKey } from '../sewing';
-import { filterPatternMarks, patternMarksKey, type PatternMark } from '../pattern-marks';
+import {
+  applyShirtDrawnMarks,
+  filterPatternMarks,
+  patternMarksKey,
+  type PatternMark,
+} from '../pattern-marks';
 import { shirtCalloutsKey } from '../callouts';
 import { tableLayoutStorageKey } from '../table-layout-storage';
 import { shirtReferenceKey } from '../shirt-reference';
 import { surfaceMeasurementsKey } from '../surface-measurements';
 import { draftSheetsKey } from '../draft-sheets';
 import { emptyMeasurementSpec, shirtMeasurementSpecKey, shirtPomsKey } from '../points-of-measure';
-import { shirtDartsKey } from '../darts';
+import { applyShirtDarts, shirtDartsKey, shirtDartsSchema } from '../darts';
 import { elasticKey } from '../elastic';
-import { fastenersKey } from '../fasteners';
+import { applyShirtFasteners, fastenersKey } from '../fasteners';
 import { skippedSeamIdsKey } from '../fitting-operations';
 
 export type SizeSnapshot = {
@@ -349,6 +354,16 @@ export async function restoreSizeRange(
       throw Error('Duplicate seam in size ' + size);
     applyShirtCustomSeams(f, seams);
     entries.push([shirtSeamStorageKey(f), seams]);
+  }
+  // Validate graded darts on the restored layers before a single storage write.
+  for (const { size, cut } of range.rows) {
+    if (!cut?.darts?.length) continue;
+    const darts = shirtDartsSchema.parse(cut.darts);
+    const marks = range.construction?.find((r) => r.size === size)?.marks ?? [];
+    const seams = range.seamEdits?.find((r) => r.size === size)?.seams ?? [];
+    const sewn = applyShirtCustomSeams(peers.get(size)!, seams);
+    const marked = applyShirtDrawnMarks(sewn, marks);
+    applyShirtDarts(applyShirtFasteners(marked, cut.fasteners ?? []), darts, true);
   }
   if (tracked.size) entries.push([sizeRangeKey(base), Object.fromEntries(tracked)]);
   if (new Set(entries.map(([key]) => key)).size !== entries.length || !entries.length)

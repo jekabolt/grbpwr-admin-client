@@ -9,7 +9,12 @@ import {
   type CardDxfInput,
   type ShirtCardPatternDxfOptions,
 } from './export-pattern';
-import { ProductionError, productionIssue, type ProductionIssue } from './production-issue';
+import {
+  ProductionError,
+  productionIssue,
+  withCheckedPiece,
+  type ProductionIssue,
+} from './production-issue';
 
 export type ProductionOptions = Pick<
   ShirtCardPatternDxfOptions,
@@ -44,6 +49,7 @@ export async function checkProduction(
   signal?: AbortSignal,
 ): Promise<ProductionResult> {
   let assertCurrent: (() => void) | undefined;
+  let input: CardDxfInput | undefined;
   try {
     const sizeSnapshot = await captureSizeRange(f, source, undefined, { signal });
     assertCurrent = sizeSnapshot?.assertCurrent;
@@ -56,7 +62,8 @@ export async function checkProduction(
     if (!prepared)
       throw new ProductionError({ code: 'size', detail: 'Check size coverage before export.' });
     signal?.throwIfAborted();
-    const output = await run(prepared.input);
+    input = prepared.input;
+    const output = await run(input);
     prepared.assertCurrent();
     return {
       status: 'passed',
@@ -65,6 +72,10 @@ export async function checkProduction(
       assertCurrent: prepared.assertCurrent,
     };
   } catch (e) {
-    return { status: 'blocked', issue: productionIssue(e), assertCurrent };
+    return {
+      status: 'blocked',
+      issue: withCheckedPiece(productionIssue(e), input?.job, f.projection.sizeToken),
+      assertCurrent,
+    };
   }
 }

@@ -130,6 +130,9 @@ export async function capture(p, tag, touch) {
       for (let n = el.parentElement; n && n !== root; n = n.parentElement) {
         const b = n.getBoundingClientRect(),
           s = getComputedStyle(n);
+        // A display: contents wrapper has no scroll box. Keep checking its
+        // ancestors and the actual button bounds and hit target below.
+        if (s.display === 'contents') continue;
         if (
           (/(scroll|auto)/.test(s.overflowX) && (x < b.left || x > b.right)) ||
           (/(scroll|auto)/.test(s.overflowY) && (y < b.top || y > b.bottom))
