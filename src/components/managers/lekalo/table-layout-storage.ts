@@ -10,12 +10,7 @@ import {
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import type { ShirtFixture } from './fixture';
 
-export function tableLayoutStorageKey(fixture: ShirtFixture) {
-  return (
-    `lekalo:shirt-table-layout:1:${fixture.sha256}:${fixture.projection.sizeToken}` +
-    (fixture.archiveId ? ':' + fixture.archiveId : '')
-  );
-}
+export { tableLayoutStorageKey } from './linked-storage';
 
 export type ShirtTablePlacement = Readonly<{
   key: string;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { wsLocal } from 'lib/workspace/storage';
+import type { ShirtFixture } from './fixture';
 import { localFitProfile } from './fit-profile';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -12,6 +13,13 @@ export const contourKeys = (identity: string) =>
   ['pieces', 'pattern-marks', 'workspace-pieces', 'seams'].map(
     (part) => 'lekalo:shirt-' + part + ':1:' + identity,
   );
+export function tableLayoutStorageKey(fixture: ShirtFixture) {
+  return (
+    `lekalo:shirt-table-layout:1:${fixture.sha256}:${fixture.projection.sizeToken}` +
+    (fixture.archiveId ? ':' + fixture.archiveId : '')
+  );
+}
+
 export const placementKey = (identity: string) =>
   'lekalo:shirt-placement:1:' +
   identity +
