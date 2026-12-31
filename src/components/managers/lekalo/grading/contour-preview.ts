@@ -9,6 +9,7 @@ import { shirtStitchingContour } from '../sewing';
 import { checkShirtSize, type readShirtSizeState } from '../size-range';
 import { applyWorkspacePattern, assertPatternOutline } from '../workspace-pieces';
 import { localFittingCuts } from './fitting';
+import { checkFitLandmarks } from './fit-landmarks';
 import { preserveGradeDrawing } from './internal-frame';
 import { placeDrawing, type EdgePosition } from './edge-position';
 import { seamChanges } from './seam-report';
@@ -112,6 +113,7 @@ export function previewContourOffset(doc: Document, request: Request) {
         }
       : undefined,
   );
+  checkFitLandmarks(fixture, result, geometry.fitLandmarks);
   validate(points(fixture, id), points(result, id));
   const before = shirtStitchingContour(fixture, id);
   const after = shirtStitchingContour(result, id);

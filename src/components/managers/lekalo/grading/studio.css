@@ -100,7 +100,10 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
 .grade-studio[data-grid='false'] [data-draft-cad-grid-rulers-v1='grid'] {
   display: none;
 }
-/* Retain the dimmed source as a reference, but keep the proposed cut legible. */
+/* Keep the isolated companion legible without brightening the whole table. */
+.grade-studio[data-isolate='pair'] [data-cad-zero-connect-piece]:has([data-grade-context='pair']) {
+  opacity: 1;
+}
 .grade-studio [data-cad-zero-connect-piece-foreground]:has(> [data-grade-destination]) {
   opacity: 1;
 }
@@ -341,6 +344,10 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.grade-header [data-grade-overview] .grade-title {
+  max-width: none;
+  white-space: nowrap;
+}
 /* Editing an edge keeps the magnifier and the selected corner in view. */
 @media (width >= 44rem) {
   .grade-studio .grade-header .grade-menu:has([data-edge-edit]) {
@@ -532,9 +539,11 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
 }
 .grade-zoom {
   right: 0.6rem;
+  background: var(--color-bgColor);
 }
 .grade-check {
   left: 0.6rem;
+  background: var(--color-bgColor);
 }
 .grade-zoom button,
 .grade-check button,
@@ -542,7 +551,6 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  background: var(--color-bgColor);
 }
 .grade-corners .grade-sizebar {
   top: 0.6rem;
@@ -626,6 +634,12 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
 .grade-studio .grade-cells input[data-grade-axis]:disabled {
   color: var(--color-labelColor);
 }
+.grade-studio .grade-cells input[data-grade-changed] {
+  color: var(--color-highlightColor);
+  font-weight: bold;
+  background: color-mix(in srgb, var(--color-highlightColor) 7%, transparent);
+  cursor: pointer;
+}
 .grade-studio .grade-cells input[data-grade-axis]:focus {
   background: var(--color-bgColor);
   border-color: var(--color-highlightColor);
@@ -695,7 +709,7 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
 .grade-stack button {
   flex-grow: 1;
 }
-.grade-menu[data-grade-menu='pieces'],
+.grade-menu[data-grade-menu='pieces']:not(:has([data-manual-facing])),
 .grade-menu:has([data-height-cells][data-expanded='true']),
 .grade-menu[data-grade-menu='fusing'] {
   width: min(48rem, 100%);
@@ -939,7 +953,7 @@ body:has([role='dialog'][data-grade-review]) .grade-studio {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .grade-title::after {
+  .grade-title:has(select)::after {
     content: '▾';
     margin-inline-start: 0.25rem;
   }
