@@ -18,6 +18,7 @@ import {
   type ShirtEdgeFinish,
 } from './edge-finishing';
 import {
+  bindStitchNotch,
   allowanceProfileSchema,
   allowanceStations,
   moveAllowanceNotch,
@@ -44,6 +45,8 @@ export type ShirtPieceEdit = Readonly<{
   widthMm: number;
   heightMm: number;
   allowanceMm?: number;
+  /** Construct the missing sewing boundary inside the existing cut, in mm. */
+  stitchInsetMm?: number;
   allowanceProfile?: AllowanceProfile;
   cutQuantity?: number;
   grainAngleDeg?: number;
@@ -77,6 +80,7 @@ export type ShirtPieceEdits = Readonly<Record<string, ShirtPieceEdit>>;
 
 type MapPoint = ((point: ShirtPoint) => ShirtPoint) & {
   sewing?: (p: ShirtPoint) => ShirtPoint;
+  inset?: ShirtPoint[];
   drawing?: (p: ShirtPoint) => ShirtPoint;
 };
 const identityPoint: MapPoint = (point) => point;
@@ -118,7 +122,7 @@ export function mapShirtPiece(
   const { widthMm, heightMm } = shirtPieceDimensions(piece);
   const sx = edit.widthMm / widthMm;
   const sy = edit.heightMm / heightMm;
-  if (sx === 1 && sy === 1 && !edit.moves.length) return identityPoint;
+  if (sx === 1 && sy === 1 && !edit.moves.length && !edit.stitchInsetMm) return identityPoint;
   const center = piece.sourceCenterMm;
   const scale: MapPoint =
     sx === 1 && sy === 1
@@ -198,10 +202,24 @@ export function mapShirtPiece(
     const shape = steps.filter((_, i) => !allowanceSteps.has(i));
     map.drawing = (point) => shape.reduce((current, step) => step(current), point);
   }
-  if (stations && exact.size) {
+  // Construct sewing after any cut-only edits already on the piece. From
+  // the first dual-contour gesture on, replay its exact stations just like
+  // a DXF sewing boundary. Regenerating after that gesture loses the edit.
+  let first = 0;
+  if (edit.stitchInsetMm) {
+    first = exact.keys().next().value ?? steps.length;
+    const prefix = steps.slice(0, first);
+    const cut = [...vertices.values()].map((p) => prefix.reduce((v, step) => step(v), p));
+    const offset = offsetContour(cut, -edit.stitchInsetMm);
+    if (!offset.report.ok || !ringStrictlyInside(offset.pts, cut))
+      throw Error('The stitch line would collapse or cross the cut. Try a smaller allowance.');
+    stations = allowanceStations(undefined, [], offset.pts);
+  }
+  if (stations && (exact.size || edit.stitchInsetMm)) {
     const points = stations.map((s) => s.pointMm);
     const indices = new Map(stations.map((s, i) => [s.vertexId, i]));
     for (const [index, step] of steps.entries()) {
+      if (index < first || (edit.stitchInsetMm && allowanceSteps.has(index))) continue;
       const offsets = exact.get(index);
       if (!offsets) {
         for (let i = 0; i < points.length; i++) points[i] = step(points[i]!);
@@ -217,6 +235,7 @@ export function mapShirtPiece(
     const key = (p: ShirtPoint) => p.x + ',' + p.y;
     const byPosition = new Map(stations.map((s, i) => [key(s.pointMm), points[i]!]));
     map.sewing = (p) => byPosition.get(key(p)) ?? map(p);
+    if (edit.stitchInsetMm) map.inset = points;
   }
   return map;
 }
@@ -226,8 +245,12 @@ export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
   const edit = value as ShirtPieceEdit;
   return (
     (edit.zeroAllowance === undefined || edit.zeroAllowance===true) &&
+    (edit.stitchInsetMm === undefined ||
+      (Number.isFinite(edit.stitchInsetMm) && edit.stitchInsetMm >= 0.1 &&
+       edit.stitchInsetMm <= 100 && !edit.zeroAllowance)) &&
     (edit.nativeMarks===undefined || (Array.isArray(edit.nativeMarks) &&
-     edit.nativeMarks.every(v=>v && typeof v.key==='string' && /^[a-f0-9]{64}$/.test(v.key) && (v.action==='edge'||v.action==='internal')) &&
+     edit.nativeMarks.every(v=>v && typeof v.key==='string' && /^[a-f0-9]{64}$/.test(v.key) && (v.action==='edge'||v.action==='internal') &&
+     (v.at===undefined || (v.action==='edge' && v.at!=null && Number.isFinite(v.at.x) && Number.isFinite(v.at.y)))) &&
      new Set(edit.nativeMarks.map(v=>v.key)).size===edit.nativeMarks.length)) &&
     (edit.importStamp === undefined ||
       (typeof edit.importStamp === 'string' && /^[a-f0-9]{64}$/.test(edit.importStamp))) &&
@@ -369,9 +392,17 @@ export function readShirtPieceEdits(fixture: ShirtFixture): ShirtPieceEdits {
         fixture.pieces.flatMap((piece) => {
           const edit = (raw as Record<string, unknown>)[piece.pieceId];
           const ids = new Set(piece.contours[0].vertices.map(({ vertexId }) => vertexId));
-          const stitchIds = new Set(stitchStations(fixture, piece)?.map((v) => v.vertexId));
-          return isShirtPieceEdit(edit) &&
-            edit.moves.every(
+          if (!isShirtPieceEdit(edit)) return [];
+          let stations = stitchStations(fixture, piece);
+          if (edit.stitchInsetMm && edit.moves.some((m) => m.stitch)) {
+            try {
+              stations = allowanceStations(undefined, [], mapShirtPiece(piece, edit).inset);
+            } catch {
+              return [];
+            }
+          }
+          const stitchIds = new Set(stations?.map((v) => v.vertexId));
+          return edit.moves.every(
               ({ vertexId, endVertexId, offsets, stitch }) =>
                 (!stitch ||
                   (stitchIds.size > 0 && stitch.offsets.every((o) => stitchIds.has(o.vertexId)))) &&
@@ -615,7 +646,7 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     if (!isShirtPieceEdit(edit)) throw new Error('Enter a name and dimensions from 1 to 2000 mm.');
     const dual = edit.moves.some((m) => m.stitch);
     const stations = dual ? stitchStations(fixture, piece) : undefined;
-    if (dual && !stations) throw new Error('The edited stitch contour is missing.');
+    if (dual && !stations && !edit.stitchInsetMm) throw new Error('The edited stitch contour is missing.');
     maps.set(piece.pieceId, mapShirtPiece(piece, edit, stations));
   }
   linkCollarLayers(fixture, maps, resolved);
@@ -624,6 +655,7 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
   const pieceDisplayNames = new Map(fixture.pieceDisplayNames);
   const patternSlots = new Map(fixture.patternSlots);
   const confirmedZero = new Set(fixture.confirmedZero);
+  const stitchInsets = new Map(fixture.stitchInsets);
   const authoredAllowances = new Map(fixture.authoredAllowances);
   const allowanceProfiles = new Map(fixture.allowanceProfiles);
   const authoredFinishes = new Map(fixture.authoredFinishes);
@@ -657,6 +689,16 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     const raw = pieceFeatures.get(key);
     const edit = edits[piece.pieceId]!;
     const sourceSeam=fixture.tableProjection.pieces.find(p=>p.pieceId===piece.pieceId)?.contours.find(c=>c.role==='sewing-boundary');
+    if (edit.stitchInsetMm) {
+      if (!raw || sourceSeam || raw.seamAllowance || fixture.stitchOnly?.has(piece.pieceId) || !map.inset)
+        throw Error('Keep the original stitch line. Change the cut instead.');
+      const cut = vertices.map((v) => v.pointMm);
+      if (!ringStrictlyInside(map.inset, cut) ||
+          fixture.tableProjection.pieces.find((p) => p.pieceId === piece.pieceId)?.contours.some(
+            (c) => c.role === 'hole' && !ringStrictlyInside(c.vertices.map((v) => map(v.pointMm)), map.inset!)))
+        throw Error('Keep the stitch line inside the cut and clear of all cut-outs.');
+      stitchInsets.set(piece.pieceId, edit.stitchInsetMm);
+    }
     if (edit.zeroAllowance && !edit.allowanceMm && !edit.allowanceProfile && !edit.edgeFinishes?.length &&
         ((!sourceSeam && !raw?.seamAllowance) || fixture.stitchOnly?.has(piece.pieceId)))
       confirmedZero.add(piece.pieceId);
@@ -681,6 +723,14 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
               edit.grainAngleDeg,
             );
       const mapped = { ...transformed, grain, quantity: edit.cutQuantity ?? features.quantity };
+      if (map.inset) {
+        mapped.seamAllowance = {
+          cut: vertices.map((v) => v.pointMm),
+          sewing: map.inset,
+          cutPathId: 1,
+          sewingPathId: 14,
+        };
+      }
       if (edit.allowanceProfile) {
         const tablePiece = fixture.tableProjection.pieces.find(
           ({ pieceId }) => pieceId === piece.pieceId,
@@ -744,6 +794,9 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         );
         pieceFeatures.set(key, {
           ...mapped,
+          notches: mapped.notches.map((n) =>
+            bindStitchNotch(n, mapped.seamAllowance?.sewing ?? finished.sewing, finished.cut),
+          ),
           internal: [...mapped.internal, ...finishFeatures(finished)],
           seamAllowance: {
             cut: finished.cut,
@@ -869,6 +922,7 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     patternSlots,
     ...layerSettings(pieces, patternSlots, fixture.sheetLayers, edits),
     authoredAllowances,
+    stitchInsets,
     confirmedZero,
     allowanceProfiles,
     authoredFinishes,

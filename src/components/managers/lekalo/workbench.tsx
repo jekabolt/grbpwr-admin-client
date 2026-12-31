@@ -1,8 +1,12 @@
+import { ProductionReview, type ProductionEntry } from './production-review';
+import { useProductionCheck } from './use-production-check';
+import { checkPairTransaction, pairEdit } from './production-pair';
+import { changeSourceMark, checkPlacedMark } from './production-marks';
 import { FlatDrawingIssue } from './loose-pattern';
 import { FlatPreview } from './flat-preview';
 import { NativeReview } from './native-review';
 import { archiveOutlineChanges } from './archive-outlines';
-import { openingWarning, checkChangedPieces } from './studio-check';
+import { checkChangedPieces } from './studio-check';
 import { downloadFile } from 'lib/pattern-export/download';
 import { ArchiveOutlines, previewOnly, type ArchivePreview } from './archive-preview';
 import { reuseSeams } from './reuse-seams';
@@ -5635,6 +5639,7 @@ function ShirtWorkbench({
     let sizeSnapshot: ShirtProjectState['sizeSnapshot'];
     let exported: NonNullable<Awaited<ReturnType<typeof makeShirtCardPatternDxf>>>;
     try {
+      assertLoadedDrawing();
       sizeSnapshot = await captureSizeRange(fixture, source, sourceFiles?.rul);
       const candidate = await makeShirtCardPatternDxf(fixture, source, {
         sizeSnapshot,
@@ -5650,6 +5655,7 @@ function ShirtWorkbench({
         setFileIssue(issue);
         return;
       }
+      assertLoadedDrawing();
       exported = candidate;
     } catch (reason) {
       setError(true);
@@ -7731,6 +7737,7 @@ function ShirtWorkbench({
     if (!focusedPiece || !focusedEdit) return;
     try {
       const id = focusedPiece.pieceId;
+      if ('nativeMarks' in changes || 'zeroAllowance' in changes) assertLoadedDrawing();
       if (
         changes.patternSlot === PURPOSE.interfacing &&
         supportOnly(fixture, { pieceId: id, slot: changes.patternSlot })
@@ -8613,6 +8620,9 @@ function ShirtWorkbench({
       if (
         initial &&
         !edit.allowanceMm &&
+        !edit.stitchInsetMm &&
+        !edit.zeroAllowance &&
+        !edit.nativeMarks?.length &&
         !edit.allowanceProfile &&
         !edit.interfacing &&
         !edgeFinishes.length &&
@@ -13843,8 +13853,6 @@ function ShirtWorkbench({
       designHistory.clear();
       setError(Boolean(seamMessage));
       setMessage(seamMessage);
-      const warning = openingWarning(edited);
-      if (warning) useSnackBarStore.getState().showMessage(warning, 'error');
       return true;
     } catch (reason) {
       if (reason instanceof FlatDrawingIssue) setFlatIssue(reason);
@@ -14549,7 +14557,71 @@ function ShirtWorkbench({
     setSelectedMarkId(markId);
   }
 
+  const [productionEntry, setProductionEntry] = useState<ProductionEntry>();
+  const checkOptions = useMemo(
+    () =>
+      techCardEntry
+        ? {
+            techCardId: techCardEntry.techCardId,
+            fileName: lekaloDoneFileName(techCardEntry),
+            scope: lekaloEntryScope(techCardEntry),
+          }
+        : undefined,
+    [techCardEntry],
+  );
+  const checkEnabled = !importing && !editingCurve && !gradePiece;
+  const assertLoadedDrawing = useMemo(
+    () => () => {
+      for (const stamp of [
+        gradeOutline,
+        gradePieceEdits,
+        gradeMarks,
+        gradeDarts,
+        gradeSeams,
+        gradeFasteners,
+      ]) {
+        if (stamp && wsLocal.getItem(stamp[0]) !== stamp[1])
+          throw Error(
+            'This drawing changed in another tab. Reopen it before applying or exporting.',
+          );
+      }
+    },
+    [gradeOutline, gradePieceEdits, gradeMarks, gradeDarts, gradeSeams, gradeFasteners],
+  );
+  const production = useProductionCheck(
+    fixture,
+    source,
+    checkEnabled,
+    checkOptions,
+    assertLoadedDrawing,
+  );
+  const productionBlocked = production.result?.status === 'blocked';
+  const productionButton = fixture.pieces.length > 0 && (
+    <Button
+      type='button'
+      variant='surface'
+      size='sm'
+      aria-label='Production check'
+      data-production-status={production.result?.status ?? 'pending'}
+      className='shrink-0 uppercase [@media(any-pointer:coarse)]:[--menu-row:calc(var(--spacing)*11)]'
+      disabled={!checkEnabled || running || serverState === 'saving'}
+      onClick={() => setProductionEntry({})}
+    >
+      <span className={productionBlocked ? 'text-error' : ''}>
+        check{productionBlocked ? ' !' : !production.result ? '…' : ''}
+      </span>
+    </Button>
+  );
   function inspectExportIssue(target: ShirtExportTarget) {
+    if (target.kind === 'production') {
+      setProductionEntry({
+        pieceId: target.pieceId,
+        mark: target.mark,
+        index: target.index,
+        file: !target.mark,
+      });
+      return;
+    }
     if (target.kind === 'grade') {
       openGrading(target.pieceId, target.size, target.point);
       return;
@@ -18558,6 +18630,7 @@ function ShirtWorkbench({
   const exportMenu = (onInspect = inspectExportIssue) => (
     <ShirtExportMenu
       inFileMenu={compactCommands}
+      production={production.result}
       fixture={fixture}
       source={source}
       project={project}
@@ -18597,6 +18670,116 @@ function ShirtWorkbench({
       data-station-pair={bindingTool.pairPieceIds.length ? '' : undefined}
       data-fitting-engine={engine}
     >
+      {productionEntry && fixture.pieces.length > 0 && (
+        <ProductionReview
+          key={shirtWorkspaceIdentity(fixture)}
+          initial={productionEntry}
+          fixture={fixture}
+          base={baseFixture}
+          edits={pieceEdits}
+          plan={{
+            geometry: workspacePattern,
+            rules: workspacePattern.contourRules,
+            poms: pointsOfMeasure,
+          }}
+          skipped={skippedSeams}
+          tolerance={{
+            unit: seamLengthUnit,
+            limit: validSeamLengthLimit
+              ? seamLengthLimit
+              : Number(defaultSeamLengthLimits[seamLengthUnit]),
+          }}
+          check={production.result}
+          retry={production.retry}
+          disabled={!checkEnabled || running || serverState === 'saving'}
+          undo={
+            designHistory.canUndo
+              ? () => {
+                  assertLoadedDrawing();
+                  designHistory.step(-1);
+                }
+              : undefined
+          }
+          redo={
+            designHistory.canRedo
+              ? () => {
+                  assertLoadedDrawing();
+                  designHistory.step(1);
+                }
+              : undefined
+          }
+          contour={(id) => {
+            setProductionEntry(undefined);
+            setWorkspace(false);
+            if (viewMode === 'mannequin-only') setViewMode('desktop-only');
+            selectPiece(id);
+            focusContour(id);
+          }}
+          changePair={(id, choice, apply) => {
+            const original = baseFixture.pieces.find((p) => p.pieceId === id);
+            if (!original) throw Error('Missing source piece.');
+            const previous = pieceEdits[id] ??
+              defaultPieceEdit(original, baseFixture.pieceDisplayNames.get(id) ?? id);
+            const patch = pairEdit(baseFixture, fixture, id, previous, choice);
+            const { edited, next } = preparePieceEdit(id, patch);
+            const preview = previewPrecisionFixture(edited, customSeams, patternMarks);
+            const affected = checkPairTransaction(
+              baseFixture, fixture, preview, pieceEdits, next, id, choice,
+            );
+            if (apply) {
+              assertLoadedDrawing();
+              commitPieceEdits(next);
+            }
+            return { preview, affected };
+          }}
+          change={(item, decision, items, apply) => {
+            const original = baseFixture.pieces.find((p) => p.pieceId === item.id);
+            if (!original) throw Error('Missing source piece.');
+            const previous =
+              pieceEdits[item.id] ??
+              defaultPieceEdit(original, baseFixture.pieceDisplayNames.get(item.id) ?? item.id);
+            const patch = {
+              ...previous,
+              nativeMarks: changeSourceMark(pieceEdits, item, decision),
+              importStamp: undefined,
+            };
+            const { edited, next } = preparePieceEdit(item.id, patch);
+            const preview = previewPrecisionFixture(edited, customSeams, patternMarks);
+            if (decision?.action === 'edge') checkPlacedMark(preview, items, item);
+            if (apply) {
+              assertLoadedDrawing();
+              checkChangedPieces(
+                fixture,
+                preview,
+                new Set(Object.keys(next).filter((id) => next[id] !== pieceEdits[id])),
+              );
+              commitPieceEdits(next);
+            }
+            return preview;
+          }}
+          exit={() => setProductionEntry(undefined)}
+          switchSize={
+            sourceFiles && !draft.dirty
+              ? async (size, entry) => {
+                  const ok = await openDocument({ ...sourceFiles, gradingBase, size });
+                  setProductionEntry(ok ? entry : undefined);
+                }
+              : undefined
+          }
+          sew={() => {
+            setProductionEntry(undefined);
+            inspectExportIssue({ kind: 'sewing' });
+          }}
+          edit={(pieceId, seamId) => {
+            setProductionEntry(undefined);
+            if (seamId) {
+              setWorkspace(true);
+              setSeamLengthCheckOpen(true);
+              focusFinishIssue({ seamId, pieceId });
+            } else inspectExportIssue({ kind: 'pattern', pieceId });
+          }}
+        />
+      )}
       {fileIssue && (
         <div className='flex shrink-0 items-center justify-between gap-2 border-b px-3' role='alert'>
           <Text component='span' variant='errorLabel' className='max-h-24 min-w-0 overflow-y-auto break-words'>
@@ -20086,7 +20269,8 @@ function ShirtWorkbench({
               />
             </>
           ),
-          history: (
+          history: (<>
+            {compactCommands && productionButton}
             <CadWorkbenchFittingActionsV1
               part='history'
               desktop={!compactCommands}
@@ -20094,10 +20278,11 @@ function ShirtWorkbench({
               undo={canStep(-1) ? () => stepHistory(-1) : undefined}
               redo={canStep(1) ? () => stepHistory(1) : undefined}
             />
-          ),
+          </>),
           actions: (
             <>
               {documentStatus}
+              {productionButton}
               {exportMenu()}
             </>
           ),
@@ -20276,6 +20461,7 @@ function ShirtWorkbench({
                       <div className='grid gap-1 text-small'>
                         <span>{review.description}</span>
                         <NativeReview base={baseFixture} id={focusedPiece.pieceId} edit={focusedEdit}
+                          open={mark=>setProductionEntry({pieceId:focusedPiece.pieceId,mark,pair:!mark})}
                           change={changeFocusedPiece} disabled={toolUnavailable} />
                         {review.reason ? <span>{review.reason}</span> : (
                           <Button type='button' size='xs' variant='secondary'

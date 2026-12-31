@@ -3,7 +3,7 @@ import type { ShirtPoint } from '../fixture';
 
 // Endpoints alone cannot detect an excursion across a concave cut.
 // Split at every boundary intersection and check each open subsegment.
-export function staysInside(a: ShirtPoint, b: ShirtPoint, outline: readonly ShirtPoint[]) {
+export function staysInside(a: ShirtPoint, b: ShirtPoint, outline: readonly ShirtPoint[], tolerance = 1e-6) {
   const dx = b.x - a.x,
     dy = b.y - a.y,
     len2 = dx * dx + dy * dy;
@@ -33,10 +33,10 @@ export function staysInside(a: ShirtPoint, b: ShirtPoint, outline: readonly Shir
   for (let i = 1; i < stops.length; i++) {
     if (stops[i] - stops[i - 1] < 1e-10) continue;
     const mid = lerp(a, b, (stops[i] + stops[i - 1]) / 2);
-    if (!inside(mid, outline)) return false;
+    if (!inside(mid, outline, tolerance)) return false;
   }
   return true;
 }
-export function inside(p: ShirtPoint, outline: readonly ShirtPoint[]) {
-  return pointInRing(p, outline) || distanceToPolyline(p, outline, true) < 1e-6;
+export function inside(p: ShirtPoint, outline: readonly ShirtPoint[], tolerance = 1e-6) {
+  return pointInRing(p, outline) || distanceToPolyline(p, outline, true) < tolerance;
 }

@@ -1,3 +1,4 @@
+import { ProductionError } from './production-issue';
 import { closestOnPolyline } from 'lib/pattern-import/write/geom';
 import type { PieceSizeSpec, NotchFeature, WriteJob } from 'lib/pattern-import/types';
 import { dist, lerp, project, pathOf, signedArea } from 'lib/grade-map/geom';
@@ -67,9 +68,11 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
     const given = piece.ungraded ? piece.sizes[0] : piece.sizes.find((s) => s.sizeToken === token);
     if (!given) continue;
     const label = [piece.displayName || piece.identity, token].join(' · ');
+    const problem = (detail: string) =>
+      new ProductionError({ code: 'readback', size: token, pieceId: piece.identity, detail });
     const recovered = remaining.get(piece.identity);
     const actual = recovered?.sizes[0];
-    if (!actual) throw Error(label + ' · Missing piece after DXF readback.');
+    if (!actual) throw problem(label + ' · Missing piece after DXF readback.');
     remaining.delete(piece.identity);
     const delta = (axis: 'x' | 'y') =>
       Math.min(...given.cut.map((p) => p[axis])) - Math.min(...actual.cut.map((p) => p[axis]));
@@ -89,7 +92,7 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
           [found.b, found.a],
         ].some(([a, b]) => dist(expected.a, align(a!)) < 0.15 && dist(expected.b, align(b!)) < 0.15)
       )
-        throw Error(label + ' · Fold axis or cut quantity changed after DXF readback.');
+        throw problem(label + ' · Fold axis or cut quantity changed after DXF readback.');
     }
     if (given.grain?.recenteredNative) {
       const before = given.grain,
@@ -97,18 +100,18 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
       const angle = (arrow: typeof before) =>
         Math.atan2(arrow.b.y - arrow.a.y, arrow.b.x - arrow.a.x);
       if (!after || Math.abs(Math.sin(angle(before) - angle(after))) > 0.001)
-        throw Error(label + ' · Grain axis changed after DXF readback.');
+        throw problem(label + ' · Grain axis changed after DXF readback.');
     }
     for (const layer of ['cut', 'seam'] as const) {
       const expected = given[layer],
         found = actual[layer];
       if (!!expected !== !!found || (expected && found && !sameCut(expected, found.map(align))))
-        throw Error(label + ' · ' + layer + ' outline changed after DXF readback.');
+        throw problem(label + ' · ' + layer + ' outline changed after DXF readback.');
     }
     for (const layer of ['notches', 'drills'] as const) {
       const points = actual[layer].map(({ at }) => align(at));
       if (given[layer].length !== points.length)
-        throw Error(
+        throw problem(
           label +
             ' · ' +
             layer +
@@ -123,7 +126,7 @@ export function verifyWrittenSize(original: WriteJob, reopened: WriteJob, token:
         const i = points.findIndex((p) => dist(p, at) < 0.1);
         if (i < 0) {
           const delta = Math.min(...points.map((p) => dist(p, at)));
-          throw Error(
+          throw problem(
             label +
               ' · ' +
               layer +

@@ -1,3 +1,4 @@
+import { ProductionError, gateIssue } from './production-issue';
 import { gradeEvidence, followsFold } from './native-release';
 import { productionLayers } from './production-layers';
 import { assertOutputGeometry } from './outline-quality';
@@ -49,6 +50,13 @@ function writeButtonNotes(fixture: ShirtFixture) {
   return notes;
 }
 
+export const productionScope = (): DraftScopeTarget => ({
+  scopeKey: SHIRT_SCOPE,
+  fabricPurpose: SHIRT_SCOPE,
+  bomLineKey: '',
+  label: 'Main fabric',
+  isInterlining: false,
+});
 export function shirtPatternWriteJob(
   fixture: ShirtFixture,
   source: ShirtDxfSource,
@@ -59,13 +67,7 @@ export function shirtPatternWriteJob(
   const buttonNotes = writeButtonNotes(fixture);
   return {
     techCardId,
-    scope: {
-      scopeKey: SHIRT_SCOPE,
-      fabricPurpose: SHIRT_SCOPE,
-      bomLineKey: '',
-      label: 'Main fabric',
-      isInterlining: false,
-    },
+    scope: productionScope(),
     pieces: fixture.tableProjection.pieces.map((piece, index) => {
       const { cut, seam, features, allowanceMm, construction, pendingCut } = productionLayers(fixture, piece);
       const logo = logoBands.get(piece.pieceId)?.logo?.text;
@@ -260,7 +262,25 @@ function shirtCardPatternWriteJob(
   const base = shirtPatternWriteJob(fixture, source, options.techCardId);
   const pieces = base.pieces.map((piece) => inCardScope(piece, options.scope));
   const sourceTokens = [...new Set(fixture.sourceSizeTokens)];
-  if (!sourceTokens.length) {
+  // A native one-size drawing starts with an empty import catalogue. Its
+  // authored pieces are the source set. Never infer this for an imported
+  // document, a graded drawing or an incomplete projection.
+  const nativeSize =
+    source.draft &&
+    !source.rangeFiles &&
+    !source.originals?.length &&
+    !source.appliedRul &&
+    !fixture.gradeContours.size &&
+    sourceTokens.length === 1 &&
+    sourceTokens[0] === fixture.projection.sizeToken &&
+    fixture.sizeOptions.length === 1 &&
+    fixture.sizeOptions[0] === sourceTokens[0] &&
+    fixture.pieces.length === pieces.length &&
+    sameStrings(
+      new Set(fixture.pieces.map((p) => p.pieceId)),
+      new Set(pieces.map((p) => p.identity)),
+    );
+  if (!sourceTokens.length || nativeSize) {
     return {
       ...base,
       scope: options.scope,
@@ -280,11 +300,16 @@ function shirtCardPatternWriteJob(
       sourceIdentities.add(identity);
   }
   const currentIdentities = new Set(pieces.map(({ identity }) => identity));
-  function incomplete(size: string, piece: string, layer: string) {
+  function incomplete(size: string, piece: string, layer: string, pieceId = piece) {
     if (options.explainIncomplete)
-      throw Error(
-        [size, piece, layer, 'Check the piece and its size mapping before export.'].join(' · '),
-      );
+      throw new ProductionError({
+        code: 'size',
+        size,
+        pieceId,
+        detail: [size, piece, layer, 'Check the piece and its size mapping before export.'].join(
+          ' · ',
+        ),
+      });
     return null;
   }
   if (!sameStrings(sourceIdentities, currentIdentities))
@@ -324,7 +349,7 @@ function shirtCardPatternWriteJob(
     const sample = piece.sizes[0];
     const contours = fixture.gradeContours.get(piece.identity);
     if (!sample || !contours) {
-      incomplete(currentToken, piece.displayName || piece.identity, 'Missing cut outline');
+      incomplete(currentToken, piece.displayName || piece.identity, 'Missing cut outline',piece.identity);
       complete = false;
       return piece;
     }
@@ -349,7 +374,7 @@ function shirtCardPatternWriteJob(
         incomplete(
           token,
           piece.displayName || piece.identity,
-          peer && peer.sizeToken === token ? 'Missing stitch line' : 'Missing cut outline',
+          peer && peer.sizeToken === token ? 'Missing stitch line' : 'Missing cut outline',piece.identity,
         );
         complete = false;
         return [];
@@ -409,6 +434,28 @@ export async function makeShirtCardPatternDxf(
   source: ShirtDxfSource,
   options: ShirtCardPatternDxfOptions,
 ): Promise<{ blob: Blob; fileName: string } | null> {
+  const prepared = await prepareCardDxf(fixture, source, options);
+  if (!prepared) return null;
+  const output = await verifyCardDxf(prepared.input);
+  prepared.assertCurrent();
+  return cardDownload(output);
+}
+
+export function cardDownload({ bytes, fileName }: Awaited<ReturnType<typeof verifyCardDxf>>) {
+  return { blob: new Blob([bytes], { type: 'application/dxf' }), fileName };
+}
+
+export type CardDxfInput = {
+  job: WriteJob;
+  ranks: ShirtFixture['sourceRanks'];
+  fileName: string;
+  otherFabric?: string;
+};
+export async function prepareCardDxf(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  options: ShirtCardPatternDxfOptions,
+) {
   const sizeSnapshot = options.sizeSnapshot ?? (await captureSizeRange(fixture, source));
   const job = shirtCardPatternWriteJob(fixture, source, { ...options, sizeSnapshot });
   if (!job) return null;
@@ -428,37 +475,54 @@ export async function makeShirtCardPatternDxf(
       { name: rul.name, sha256: await fileSha256Hex(rul), bytes: rul.size, kind: 'dxf', pages: 0 },
     ];
   }
+  // Native projects may keep several material assignments in one drawing.
+  // Validate their geometry, but never offer the card's single-fabric DXF
+  // when that would relabel e.g. a pocketing piece as main fabric.
+  const otherFabric = source.draft
+    ? job.pieces.find(
+        (p) => (fixture.patternSlots?.get(p.identity) ?? PURPOSE.main) !== options.scope.fabricPurpose,
+      )?.identity
+    : undefined;
+  const input: CardDxfInput = {
+    job,
+    ranks: fixture.sourceRanks,
+    fileName: options.fileName,
+    otherFabric,
+  };
+  const assertCurrent = () => sizeSnapshot?.assertCurrent();
+  assertCurrent();
+  return { input, assertCurrent };
+}
+
+// Run exactly the same writer, gate and editor re-import for a check and a download.
+// Only the serialisable job crosses the worker boundary. No access to live storage.
+export async function verifyCardDxf({ job, ranks, fileName, otherFabric }: CardDxfInput) {
   assertOutputGeometry(job);
   const written = cardIdentities(job);
-  const { detail, dxfText, report } = await writeAndGate(written, {
-    gradeOf: gradeEvidence(written, fixture.sourceRanks),
+  const { dxfText, report, detail } = await writeAndGate(written, {
+    gradeOf: gradeEvidence(written, ranks),
     rules: cardRules,
     sizeTokens: new Set(job.sizes.map(({ token }) => token)),
   });
-  sizeSnapshot?.assertCurrent();
-  if (!report.passed)
-    throw new Error(
-      report.checks
-        .filter(({ ok, severity }) => !ok && severity === 'block')
-        .map(({ note }) => note)
-        .join('; ') || 'Pattern export gate failed.',
-    );
+  if (!report.passed) throw new ProductionError(gateIssue(written, detail.plan, report.checks));
   checkProductionLayers(dxfText, detail.plan.blocks, written.dialect === 'r12');
   // The writer's gate validates native blocks. Also verify the actual editor
   // interpretation, including restored keys and notch bindings, before upload.
-  const blob = new Blob([dxfText], { type: 'application/dxf' });
-  const catalog = await readLekaloShirtCatalog(await blob.arrayBuffer(), options.fileName);
-  for (const {token} of job.sizes) {
-    const read = shirtFixtureFromCatalog(catalog, options.fileName, token);
-    verifyWrittenSize(job, shirtPatternWriteJob(read, source), token);
+  const bytes = new TextEncoder().encode(dxfText).buffer;
+  const catalog = await readLekaloShirtCatalog(bytes, fileName);
+  for (const { token } of job.sizes) {
+    const read = shirtFixtureFromCatalog(catalog, fileName, token);
+    verifyWrittenSize(job, shirtPatternWriteJob(read, { fileName, bytes }), token);
   }
-  sizeSnapshot?.assertCurrent();
-  return {
-    blob,
-    fileName: /\.dxf$/i.test(options.fileName) ? options.fileName : `${options.fileName}.dxf`,
-  };
+  if (otherFabric)
+    throw new ProductionError({
+      code: 'fabric',
+      pieceId: otherFabric,
+      size: job.sizes[0]?.token,
+      detail: 'The single-fabric DXF would change this piece’s material. Keep the project ZIP.',
+    });
+  return { bytes, fileName: /\.dxf$/i.test(fileName) ? fileName : fileName + '.dxf' };
 }
-
 export function makeShirtGradedCutsDxf(
   fixture: ShirtFixture,
   source: ShirtDxfSource,

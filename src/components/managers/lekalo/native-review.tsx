@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Button } from 'ui';
-import { bboxOf } from 'lib/pattern-import/write/geom';
 import type { ShirtFixture } from './fixture';
 import type { ShirtPieceEdit } from './piece-edits';
 import { productionLayers } from './production-layers';
@@ -11,6 +10,7 @@ export function NativeReview({
   id,
   edit,
   change,
+  open,
   disabled,
 }: {
   base: ShirtFixture;
@@ -18,6 +18,7 @@ export function NativeReview({
   edit: ShirtPieceEdit;
   change: (changes: Partial<ShirtPieceEdit>) => void;
   disabled: boolean;
+  open: (key?: string) => void;
 }) {
   const [cursor, page] = useState(0);
   const model = useMemo(() => {
@@ -26,13 +27,14 @@ export function NativeReview({
     const layers = productionLayers(base, piece);
     const { cut, seam, pendingCut, features } = layers;
     const marks = misplacedMarks({ cut, seam, pendingCut, notches: features?.notches ?? [] });
-    return { cut, seam, pendingCut, marks };
+    return { seam, pendingCut, marks };
   }, [base, id]);
   if (!model) return null;
-  const { cut, seam, pendingCut, marks } = model;
+  const { seam, pendingCut, marks } = model;
   const mark = marks[cursor] ?? marks[0];
   const canConfirm =
     (!seam || pendingCut) &&
+    !edit.stitchInsetMm &&
     !edit.allowanceMm &&
     !edit.allowanceProfile &&
     !edit.edgeFinishes?.length;
@@ -50,11 +52,13 @@ export function NativeReview({
     marks.some(
       (other) =>
         other.key !== mark.key &&
-        decisions.some((d) => d.key === other.key && d.action === 'edge') &&
-        Math.hypot(other.q.x - mark.q.x, other.q.y - mark.q.y) < 1.5,
+        decisions.some(
+          (d) =>
+            d.key === other.key &&
+            d.action === 'edge' &&
+            Math.hypot((d.at ?? other.q).x - mark.q.x, (d.at ?? other.q).y - mark.q.y) < 1.5,
+        ),
     );
-  const box = bboxOf(mark ? [...cut, mark.n.at] : cut);
-  const unit = Math.max(box.maxX - box.minX, box.maxY - box.minY) / 130;
   return (
     <div
       data-native-review=''
@@ -66,6 +70,16 @@ export function NativeReview({
             {pendingCut ? 'Set an allowance from the stitch line.' : 'No verified stitch line.'} If
             both outlines coincide, confirm zero.
           </span>
+          <Button
+            type='button'
+            variant='secondary'
+            size='xs'
+            className='min-h-11'
+            disabled={disabled}
+            onClick={() => open()}
+          >
+            stitch & cut
+          </Button>
           <Button
             type='button'
             variant='secondary'
@@ -113,36 +127,16 @@ export function NativeReview({
               </Button>
             )}
           </div>
-          <svg
-            className='h-36 w-full'
-            viewBox={[
-              box.minX - 10 * unit,
-              -box.maxY - 10 * unit,
-              box.maxX - box.minX + 20 * unit,
-              box.maxY - box.minY + 20 * unit,
-            ].join(' ')}
-            aria-label='Source mark and nearest cut edge'
-            role='img'
+          <Button
+            type='button'
+            variant='secondary'
+            size='sm'
+            className='min-h-11'
+            disabled={disabled}
+            onClick={() => open(mark.key)}
           >
-            <g transform='scale(1 -1)' stroke='currentColor' strokeWidth={unit} fill='none'>
-              <polygon points={cut.map((p) => p.x + ',' + p.y).join(' ')} />
-              <line
-                x1={mark.n.at.x}
-                y1={mark.n.at.y}
-                x2={mark.q.x}
-                y2={mark.q.y}
-                strokeDasharray={2 * unit}
-              />
-              <circle cx={mark.q.x} cy={mark.q.y} r={5 * unit} />
-              <circle
-                cx={mark.n.at.x}
-                cy={mark.n.at.y}
-                r={3 * unit}
-                fill='var(--color-highlightColor)'
-                stroke='none'
-              />
-            </g>
-          </svg>
+            review on pattern →
+          </Button>
           <span>Original · {mark.d.toFixed(2)} mm to cut</span>
           {mark.inside && (
             <Button

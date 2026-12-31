@@ -1,5 +1,5 @@
 import type { ShirtFixture, ShirtPoint, ShirtSeam } from './fixture';
-import { shirtPieceDimensions, type ShirtPieceEdit, type ShirtPieceEdits } from './piece-edits';
+import { mapShirtPiece, shirtPieceDimensions, type ShirtPieceEdit, type ShirtPieceEdits } from './piece-edits';
 import { allowanceStations, type AllowanceProfile } from './seam-allowance';
 import { seamChains } from './seam-chain';
 import { resolveSide, shirtConstructionFeatures, seamSpanFromSide, seamSpansOverlap, type ShirtCustomSeam, type ShirtSeamSpan } from './sewing';
@@ -40,9 +40,19 @@ export function symmetryMatch(a: Piece, b: Piece, tolerance = 0.1) {
   return symmetryStations(a.contours[0].vertices, b.contours[0].vertices, map, tolerance);
 }
 
+// Generated stations come from the original pair before any stitch moves.
+// The two offsets can start at different corners and have opposite winding.
+function insetStations(piece: Piece, edit?: ShirtPieceEdit) {
+  if (!edit?.stitchInsetMm) return;
+  const first = edit.moves.findIndex((m) => m.stitch);
+  const initial = first < 0 ? edit : { ...edit, moves: edit.moves.slice(0, first) };
+  return allowanceStations(undefined, [], mapShirtPiece(piece, initial).inset);
+}
+
 function mirrorAllowance(
   fixture: ShirtFixture, source: Piece, target: Piece,
   match: NonNullable<ReturnType<typeof symmetryMatch>>, profile?: AllowanceProfile,
+  sourceEdit?: ShirtPieceEdit, targetEdit?: ShirtPieceEdit,
 ): AllowanceProfile | undefined {
   if (!profile) return;
   const stations = (piece: Piece) => allowanceStations(
@@ -50,7 +60,8 @@ function mirrorAllowance(
     piece.contours[0].vertices,
     shirtConstructionFeatures(fixture, piece.pieceId)?.seamAllowance?.sewing,
   );
-  const stitch = symmetryStations(stations(source), stations(target), match.map);
+  const stitch = symmetryStations(insetStations(source,sourceEdit) ?? stations(source),
+    insetStations(target,targetEdit) ?? stations(target), match.map);
   if (!stitch) throw new Error('Unlink the mirrored pieces to edit their separate stitch contours.');
   function targetId(id: string) {
     const mapped = stitch!.vertices.get(id);
@@ -77,7 +88,8 @@ function mirrorEdit(
   match: NonNullable<ReturnType<typeof symmetryMatch>>, name: string, allowanceProfile?: AllowanceProfile,
 ): ShirtPieceEdit {
   const dimensions = shirtPieceDimensions(target);
-  const a=stitchStations(fixture,source),b=stitchStations(fixture,target);
+  const a=insetStations(source,edit) ?? stitchStations(fixture,source);
+  const b=insetStations(target,targetEdit) ?? stitchStations(fixture,target);
   const stitch=a&&b&&symmetryStations(a,b,match.map);
   const targetId = (id: string) => {
     const mapped = match.vertices.get(id);
@@ -90,6 +102,8 @@ function mirrorEdit(
     widthMm: edit?.widthMm ?? dimensions.widthMm,
     heightMm: edit?.heightMm ?? dimensions.heightMm,
     allowanceMm: edit?.allowanceMm,
+    stitchInsetMm: edit?.stitchInsetMm,
+    zeroAllowance: edit?.zeroAllowance,
     allowanceProfile,
     grainAngleDeg: edit?.grainAngleDeg === undefined ? undefined : (540 - edit.grainAngleDeg) % 360,
     moves: (edit?.moves ?? []).map((move) => {
@@ -130,6 +144,7 @@ export function syncSymmetryEdits(
       const old = previous[id], next = requested[id];
       return old?.widthMm !== next?.widthMm || old?.heightMm !== next?.heightMm ||
         old?.moves !== next?.moves || old?.allowanceMm !== next?.allowanceMm ||
+        old?.stitchInsetMm !== next?.stitchInsetMm || old?.zeroAllowance !== next?.zeroAllowance ||
         old?.allowanceProfile !== next?.allowanceProfile || old?.grainAngleDeg !== next?.grainAngleDeg;
     };
     const sourceId = firstSide && [a, b].includes(firstSide) ? firstSide :
@@ -142,7 +157,8 @@ export function syncSymmetryEdits(
     if (!source || !target || !match) throw new Error('Linked outlines no longer match. Restore the contour or unlink the pair.');
     result = { ...result, [targetId]: mirrorEdit(fixture,source,requested[sourceId], requested[targetId], target, match,
       fixture.pieceDisplayNames.get(targetId) ?? targetId,
-      mirrorAllowance(fixture, source, target, match, requested[sourceId]?.allowanceProfile)) };
+      mirrorAllowance(fixture, source, target, match, requested[sourceId]?.allowanceProfile,
+        requested[sourceId], requested[targetId])) };
   }
   return result;
 }

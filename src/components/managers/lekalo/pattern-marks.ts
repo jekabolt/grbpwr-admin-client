@@ -31,8 +31,8 @@ import {
 } from './hardware';
 import { buttonRowSchema, type ButtonRow } from './button-finishing';
 import { stitchFinishSchema, type StitchFinish } from './stitch-finish';
-import type { SeamEndTrim } from './seam-span';
-import { allowanceCutSpan, allowanceStations, moveAllowanceNotch } from './seam-allowance';
+import { trimSeamSamples, type SeamEndTrim } from './seam-span';
+import { allowanceCutSpan, allowanceStations, bindStitchNotch, moveAllowanceNotch } from './seam-allowance';
 import {
   shirtWorkspaceIdentity,
   type ShirtFixture,
@@ -521,17 +521,26 @@ export function markPath(fixture: ShirtFixture, mark: PatternMark): readonly Shi
     const ring = piece.contours[0].vertices;
     const start = ring.findIndex(({ vertexId }) => vertexId === from);
     const end = ring.findIndex(({ vertexId }) => vertexId === to);
-    const notchEdge =
-      mark.mode === 'notch' &&
-      start >= 0 &&
-      end === (start + 1) % ring.length &&
-      !mark.seamTrim &&
-      mark.stitchOn === undefined;
+    // Keep a fractional notch on the original span even when an intermediate
+    // vertex splits the edge. A longer cut would otherwise shift it along
+    // the seam as well as across the allowance. Explicit cut distances stay
+    // measured on the cut, and imported independent sewing stays independent.
+    const fractional = mark.mode === 'notch' && !mark.notchDistance &&
+      mark.stitchOn === undefined && start >= 0 && end >= 0 && start !== end;
+    const net = fractional && shirtConstructionFeatures(fixture, piece.pieceId)?.seamAllowance?.sewing;
+    const onNet = net && net.length === ring.length && net.every((p,i) =>
+      Math.hypot(p.x - ring[i]!.pointMm.x, p.y - ring[i]!.pointMm.y) < 1e-6);
+    const notchEdge = fractional &&
+      (onNet || (end === (start + 1) % ring.length && !mark.seamTrim));
     let fixed = mark.mode === 'notch' ? mark.notchDistance : undefined;
     const samples = fixed
       ? notchCutSpan(fixture, piece, mark.edges)
       : notchEdge
-        ? [ring[start]!.pointMm, ring[end]!.pointMm]
+        ? trimSeamSamples(
+            (start < end ? ring.slice(start,end+1) : [...ring.slice(start),...ring.slice(0,end+1)])
+              .map(v => v.pointMm),
+            mark.seamTrim,
+          )
         : undefined;
     const span = samples
       ? { samples, lengthMm: polylineLength(samples) }
@@ -1171,7 +1180,9 @@ export function applyShirtDrawnMarks(
         ? mark.notchDistance
           ? { ...notch, seamSourceAt: closestOnPolyline(a, allowance.sewing, true).q }
           : moveAllowanceNotch(notch, original, allowance.sewing, allowance.cut)
-        : notch;
+        : features.seamAllowance
+          ? bindStitchNotch(notch, features.seamAllowance.sewing, features.seamAllowance.cut)
+          : notch;
       pieceFeatures.set(key, { ...features, notches: [...features.notches, resolved] });
       continue;
     }

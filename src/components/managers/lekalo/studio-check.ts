@@ -185,7 +185,7 @@ export function checkChangedPieces(
 }
 
 export function inspectPattern(
-  plan: ContourPlan,
+  plan: ContourPlan | Pick<ContourPlan, 'candidate' | 'geometry' | 'edits' | 'rules' | 'poms'>,
   skipped: ReadonlySet<string>,
   tolerance: Tolerance,
 ) {

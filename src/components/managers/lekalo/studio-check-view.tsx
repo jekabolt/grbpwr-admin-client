@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
+import { useProductionCheck } from './use-production-check';
 import { Select } from 'ui';
 import type { ShirtDxfSource } from './export-project';
 import { Command } from './contour-controls';
@@ -65,12 +65,17 @@ export function CheckBoard({
     warn('');
   }
   const [dxf, setDxf] = useState<{ status: string; ok: boolean }>();
-  const [delivery, setDelivery] = useState<{
-    fixture: typeof f;
-    status: string;
-    ok: boolean;
-    busy?: boolean;
-  }>();
+  const [showProduction, setShowProduction] = useState(false);
+  const production = useProductionCheck(f, source, !trial);
+  const delivery = production.result;
+  const blocked = delivery?.status === 'blocked' ? delivery.issue : undefined;
+  const finding =
+    blocked && (!blocked.size || blocked.size === f.projection.sizeToken)
+      ? checks.findIndex(
+          (c) =>
+            c.id === blocked.pieceId && (blocked.code !== 'notch' || c.title === 'Imported notch'),
+        )
+      : -1;
   const row = report[cursor] ?? report[0]!;
   const checked = checks.filter((v) => v.seam && !v.noTarget && v.level === 'ok').length;
   const untargeted = checks.filter((v) => v.seam && v.noTarget && !skipped.has(v.seam)).length;
@@ -136,38 +141,13 @@ export function CheckBoard({
         </Command>
         <Command
           label='Check production DXF'
-          disabled={!source || !!delivery?.busy}
-          onClick={async () => {
-            if (!source) return;
-            setDelivery({ fixture: f, status: 'Checking size range…', ok: true, busy: true });
-            try {
-              const output = await makeShirtCardPatternDxf(f, source, {
-                techCardId: 920050,
-                fileName: 'check.dxf',
-                scope: shirtPatternWriteJob(f, source).scope,
-                explainIncomplete: true,
-              });
-              if (!output) throw Error('Check size coverage before export.');
-              setDelivery({
-                fixture: f,
-                status:
-                  'Production DXF · size range passed file checks. Review assembly separately.',
-                ok: true,
-              });
-            } catch (e) {
-              setDelivery({
-                fixture: f,
-                status:
-                  'Production DXF · ' +
-                  f.projection.sizeToken +
-                  ' · ' +
-                  (e instanceof Error ? e.message : 'Check size coverage'),
-                ok: false,
-              });
-            }
+          disabled={!source || !!trial}
+          onClick={() => {
+            if (showProduction && delivery) production.retry();
+            setShowProduction(true);
           }}
         >
-          Production DXF
+          Production DXF{trial ? '' : blocked ? ' !' : delivery ? ' ✓' : '…'}
         </Command>
       </header>
       <div className='shrink-0 border-b border-borderColor px-2 py-1'>
@@ -232,14 +212,33 @@ export function CheckBoard({
           ),
         })}
       </div>
-      {delivery?.fixture === f && (
+      {showProduction && !trial && (
         <div
-          role={delivery.ok ? 'status' : 'alert'}
+          role={blocked ? 'alert' : 'status'}
           data-check-production=''
           className='flex max-h-24 shrink-0 justify-between overflow-y-auto border-t border-borderColor px-2'
         >
-          <span>{delivery.status}</span>
-          {!delivery.busy && <Command onClick={() => setDelivery(undefined)}>×</Command>}
+          <span className='min-w-0 break-words'>
+            {blocked
+              ? 'Production DXF · ' + blocked.detail
+              : delivery
+                ? 'Production DXF · size range passed file checks. Review assembly separately.'
+                : 'Checking size range…'}
+          </span>
+          {finding >= 0 && (
+            <Command
+              onClick={() => {
+                setAll(true);
+                page(finding);
+                setShowProduction(false);
+              }}
+            >
+              show piece
+            </Command>
+          )}
+          <Command label='Close production result' onClick={() => setShowProduction(false)}>
+            ×
+          </Command>
         </div>
       )}
       {dxf && (

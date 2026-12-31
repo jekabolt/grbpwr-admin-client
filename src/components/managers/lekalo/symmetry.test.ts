@@ -1,3 +1,4 @@
+import { materialMotion, stitchStations } from './contour-stitch';
 import { contourMove } from './contour-geometry';
 import { reviewContour } from './contour-review';
 import { beforeAll, expect, it } from 'vitest';
@@ -60,6 +61,20 @@ it('keeps mirrored edited endpoints and supports edits from either part', () => 
   expect(next.a?.widthMm).toBe(165);
   expect(symmetryMatch(applyShirtPieceEdits(base, next).pieces[0]!,
     applyShirtPieceEdits(base, next).pieces[2]!)).toBeDefined();
+});
+
+it('keeps mirrored inset stitch stations and their cut edits paired from either side', () => {
+  const links = state.symmetryLinks!;
+  const sourceEdit = { name:'Body', ...shirtPieceDimensions(base.pieces[0]!), stitchInsetMm: 7.5, moves:[] };
+  const edits = syncSymmetryEdits(base,links,{}, { a: sourceEdit },'a');
+  const first = applyShirtPieceEdits(base, edits);
+  expect(first.stitchInsets?.get(aMirror)).toBe(7.5);
+  const v=stitchStations(first,first.pieces[2]!)![0]!;
+  const move=materialMotion(first,aMirror,contourMove([{vertexId:v.vertexId,dx:1,dy:1}]));
+  const next=syncSymmetryEdits(base,links,edits,{...edits,[aMirror]:{...edits[aMirror]!,moves:[move]}},aMirror);
+  const updated=applyShirtPieceEdits(base,next);
+  expect(symmetryMatch(updated.pieces[0]!,updated.pieces[2]!)).toBeDefined();
+  expect(next.a!.moves[0]!.stitch!.offsets[0]).toMatchObject({dx:-1,dy:1});
 });
 
 it('previews both linked panels for a grouped contour move', () => {

@@ -1,3 +1,4 @@
+import { onWorkerNavigation } from 'components/managers/lekalo/worker-navigation';
 import {
   createModelOpenReferenceDisplayedBodySnapshotObserverV1,
   type ModelOpenReferenceDisplayedBodyObservationInputV1,
@@ -3019,6 +3020,23 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
     autoBuildAttemptRef.current = bodyBuildFingerprint;
     buildFullBodyPreview(draftPoseRef.current, 'measurement-change');
   }, [bodyBuildFingerprint, buildFullBodyPreview, editor, resolution.ok]);
+
+  const interruptedBuild = useRef<number | null>(null);
+  useEffect(() => {
+    if (updateStatus !== 'building') return;
+    return onWorkerNavigation(
+      () => {
+        if (!buildAbortRef.current) return;
+        cancelBuild();
+        interruptedBuild.current = generationRef.current;
+      },
+      () => {
+        if (interruptedBuild.current !== generationRef.current) return;
+        interruptedBuild.current = null;
+        buildFullBodyPreview(draftPoseRef.current);
+      },
+    );
+  }, [updateStatus, cancelBuild, buildFullBodyPreview]);
 
   const currentBuilt = built?.bodyBuildFingerprint === bodyBuildFingerprint ? built : null;
   const displayedBuilt = currentBuilt ?? (editor.version === 'full-body-v9' ? built : null);

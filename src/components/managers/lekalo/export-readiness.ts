@@ -14,13 +14,14 @@ import { seamLengthDiagnostics, hasNotchWarning } from './seam-length-check';
 import type { ShirtClothFrame } from './simulation';
 import { techPackFlats } from './tech-flats';
 import { shirtTechPackData } from './tech-pack-data';
-import { assertNativeMarks } from './native-marks';
+import { assertNativeMarks, misplacedMarks } from './native-marks';
 import { assertPatternLayers } from './outline-quality';
 
 export type ShirtExportOutput = 'tech-pack' | 'images' | 'pattern-dxf' | 'pattern-image' |
   'source-dxf' | 'graded-cuts' | 'interfacing' | 'artwork' | 'project' | 'glb';
 
 export type ShirtExportTarget =
+  | { kind: 'production'; pieceId?:string;mark?:string;index?:number }
   | { kind: 'pattern'; pieceId?: string }
   | { kind: 'grade'; pieceId: string; size: string; point?: string }
   | { kind: 'notch'; pieceId: string; id: string }
@@ -238,8 +239,9 @@ export function shirtExportChecks(output: ShirtExportOutput, input: Inputs): Shi
         if(sizes[0])assertNativeMarks(sizes[0]);
       } catch (reason) {
         invalid = true;
+        const mark=sizes[0]&&misplacedMarks(sizes[0])[0];
         add('outline:' + identity, 'required', displayName + ' · ' + (reason instanceof Error ? reason.message : 'Review the outline.'),
-          { kind: 'pattern', pieceId: identity });
+          mark?{kind:'production',pieceId:identity,mark:mark.key,index:mark.index}:{ kind: 'pattern', pieceId: identity });
       }
     }
     if (!invalid) add('outlines', 'pass', 'The export cut outlines are closed and do not cross themselves.');
