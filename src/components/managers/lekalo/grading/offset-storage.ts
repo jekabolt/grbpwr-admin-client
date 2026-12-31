@@ -2,7 +2,7 @@ import { wsLocal } from 'lib/workspace/storage';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Values = readonly [string | null, string | null, string | null, string | null];
-const pending = (pieces: string) => 'lekalo:grade-offset:1:' + pieces;
+export const offsetPending = (pieces: string) => 'lekalo:grade-offset:1:' + pieces;
 const put = (store: Store, key: string, value: string | null) => {
   if (value === null) store.removeItem(key);
   else store.setItem(key, value);
@@ -18,7 +18,7 @@ export function recoverOffset(
   drawing: string,
   store: Store = wsLocal,
 ) {
-  const key = pending(pieces);
+  const key = offsetPending(pieces);
   const raw = store.getItem(key);
   if (raw === null) return;
   const data: unknown = JSON.parse(raw);
@@ -52,7 +52,7 @@ export function offsetWriter(
   dependencies: string[],
   store: Store = wsLocal,
 ) {
-  const key = pending(pieces);
+  const key = offsetPending(pieces);
   const keys = [pieces, range, geometry, drawing];
   const initial: Values = [
     store.getItem(pieces),

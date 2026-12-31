@@ -59,6 +59,20 @@ export async function hand({ editor, center, useWebKit, width }) {
   const cdp = touch && !useWebKit ? await page.context().newCDPSession(page) : null;
   const send = async (type, ...touchPoints) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const interruptedTaps = async (target, verify) => {
+    const finger = { ...(await center(target)), id: 1 };
+    await send('touchStart', finger);
+    await send('touchCancel');
+    await verify();
+    await send('touchStart', finger);
+    await send('touchMove', { ...finger, x: finger.x + 23 });
+    await send('touchEnd');
+    await verify();
+    await send('touchStart', finger);
+    await send('touchStart', finger, { ...finger, x: finger.x + 18, id: 2 });
+    await send('touchEnd');
+    await verify();
+  };
   const drag = async (p, q, abort = false) => {
     if (cdp) {
       await send('touchStart', p);
@@ -140,6 +154,7 @@ export async function hand({ editor, center, useWebKit, width }) {
     const commit = async (name) => {
       await ready(name);
       await main(/^keep$/i);
+      await status.waitFor({ state: 'detached', timeout: 8000 });
       await screen.waitFor();
       const changed = await outline();
       assert.notEqual(changed, shape);
@@ -254,14 +269,29 @@ export async function hand({ editor, center, useWebKit, width }) {
   const movedPin = await pos(0);
   assert.ok(Math.hypot(startPin.x - movedPin.x, startPin.y - movedPin.y) > 10);
   await snap('pins');
+  const lengthLock = button(/^keep edge length$/i);
   await drag(movedPin, startPin);
   await main(/^keep edge length$/i);
   await main(/^exact hand input$/i);
   await tools.locator('footer input').first().fill('16');
+  assert.equal(
+    await lengthLock.getAttribute('aria-pressed'),
+    'true',
+    'One tap locks after dragging a pin',
+  );
   assert.ok(await button(/^keep$/i).isDisabled());
   assert.ok(await button(/^close input$/i).isDisabled());
   await page.keyboard.press('Escape');
   await main(/^keep edge length$/i);
+  assert.equal(
+    await lengthLock.getAttribute('aria-pressed'),
+    'false',
+    'One tap releases the length',
+  );
+  if (cdp)
+    await interruptedTaps(lengthLock, async () => {
+      assert.equal(await lengthLock.getAttribute('aria-pressed'), 'false');
+    });
   const mid = await pos(0.5);
   console.log('Edge', await pos(0), mid, await pos(1));
   await drag(mid, { x: mid.x - 10, y: mid.y + 10 }, true);
@@ -295,6 +325,16 @@ export async function hand({ editor, center, useWebKit, width }) {
   }
   await drag(p, { x: p.x - 8, y: p.y + 9 });
   await ready('bend');
+  if (cdp) {
+    const preview = await status.innerText();
+    for (const action of [/^keep$/i, /^cancel$/i]) {
+      await interruptedTaps(button(action), async () => {
+        assert.ok(await status.isVisible(), 'Interrupted tap left the editor');
+        assert.equal(await status.innerText(), preview, 'Interrupted tap changed the preview');
+        assert.ok(await button(/^keep$/i).isEnabled());
+      });
+    }
+  }
   await main(/^cancel$/i);
   await main(/^pen$/i);
   const knot = await pos(0.4);

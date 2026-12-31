@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { fastenerFinishSchema } from './button-finishing';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
-import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtPoint } from './fixture';
+import {
+  shirtWorkspaceIdentity,
+  type ShirtFixture,
+  type ShirtPoint,
+  type ShirtWorkspaceRef,
+} from './fixture';
 import { fromPieceFraction, toPieceFraction } from './pattern-marks';
 import type { DrillFeature, InternalFeature } from 'lib/pattern-import/types';
 import { distanceToPolyline } from 'lib/grade-map/geom';
@@ -29,7 +34,7 @@ export const shirtFastenerSchema = z.object({
 export type ShirtFastener = z.infer<typeof shirtFastenerSchema>;
 export type ShirtFastenerStation = z.infer<typeof station>;
 
-export const fastenersKey = (fixture: ShirtFixture) =>
+export const fastenersKey = (fixture: ShirtWorkspaceRef) =>
   'lekalo:shirt-fasteners:1:' + shirtWorkspaceIdentity(fixture);
 
 export function readShirtFasteners(fixture: ShirtFixture): readonly ShirtFastener[] {

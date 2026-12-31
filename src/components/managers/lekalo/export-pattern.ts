@@ -10,7 +10,7 @@ import { PURPOSE, purposeWord, scopedSpec } from 'lib/pattern-import/fabrics/sco
 import { shirtPatternSlots } from './pattern-slots';
 import { drawingFromDxf } from 'components/managers/lekalo/vendor/lib/pattern-export/drawing';
 import { writeAndGate } from 'lib/pattern-import/gate';
-import { writeDxfDetailed } from 'lib/pattern-import/write';
+import { checkProductionLayers, verifiedPatternDxf } from './desk-export-check';
 import { applyAffine, areaOf, bboxOf } from 'lib/pattern-import/write/geom';
 import type { DraftScopeTarget, PieceSpec, WriteJob } from 'lib/pattern-import/types';
 import { cardRules } from 'lib/pattern-import/worker/card-rules';
@@ -210,7 +210,7 @@ export function makeShirtSlotDxfs(fixture: ShirtFixture, source: ShirtDxfSource)
       (piece) => (fixture.patternSlots?.get(piece.identity) ?? PURPOSE.main) === scope.scopeKey,
     );
     if (!specs.length) return [];
-    const result = writeDxfDetailed({
+    const result = verifiedPatternDxf({
       ...job,
       scope,
       pieces: specs.map((piece) => scopedSpec(piece, scope)),
@@ -228,7 +228,7 @@ export function makeShirtPatternDxf(
   const job = shirtPatternWriteJob(fixture, source, techCardId);
   if (purpose === 'export') assertOutputGeometry(job);
   return {
-    blob: new Blob([writeDxfDetailed(job).dxfText], {
+    blob: new Blob([verifiedPatternDxf(job).dxfText], {
       type: 'application/dxf',
     }),
     fileName: `lekalo-shirt-${fixture.projection.sizeToken}-pattern.dxf`,
@@ -505,6 +505,7 @@ export async function verifyCardDxf({ job, ranks, fileName, otherFabric }: CardD
     sizeTokens: new Set(job.sizes.map(({ token }) => token)),
   });
   if (!report.passed) throw new ProductionError(gateIssue(written, detail.plan, report.checks));
+  checkProductionLayers(dxfText, detail.plan.blocks, written.dialect === 'r12');
   // The writer's gate validates native blocks. Also verify the actual editor
   // interpretation, including restored keys and notch bindings, before upload.
   const bytes = new TextEncoder().encode(dxfText).buffer;
@@ -586,7 +587,7 @@ export function makeShirtGradedDxf(
     }),
     sizes,
   };
-  const { dxfText, plan } = writeDxfDetailed(graded, {
+  const { dxfText, plan } = verifiedPatternDxf(graded, {
     retainCutVertices: true,
     retainSewingVertices: construction ? true : undefined,
     retainNotchDirection: construction ? true : undefined,
@@ -610,7 +611,7 @@ export async function makeShirtPatternImage(
     includeArtwork?: boolean;
   } = {},
 ) {
-  const { plan, dxfText } = writeDxfDetailed(shirtPatternWriteJob(fixture, source));
+  const { plan, dxfText } = verifiedPatternDxf(shirtPatternWriteJob(fixture, source));
   const fileName = `lekalo-shirt-${fixture.projection.sizeToken}-pattern.${format}`;
   const model = drawingFromDxf(new TextEncoder().encode(dxfText).buffer, fileName, 'mm');
   const scale = 2160 / Math.max(model.w, model.h);

@@ -2,6 +2,11 @@ import { GuideDimensions } from '../guide-dimensions';
 import { AllowanceEdgePick, type AllowancePick } from './allowance-pick';
 import { grainSymbol, grainHint } from './grain-symbol';
 import { pieceCaption } from './piece-caption';
+import { fitPointLabel } from './point-label';
+import {
+  cadTablePieceRigidTransformV1,
+  type PatternImportDxfPhaseECadTablePieceLayoutV1,
+} from '../vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { notchGlyphs, notchLabel, previousStrokes } from './notch-glyphs';
 import { SHEET_INK } from '../vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { notchStrokeHints } from './inspection-hints';
@@ -15,7 +20,6 @@ import {
   useMemo,
   createContext,
   useContext,
-  useEffect,
   useRef,
   type PointerEvent,
 } from 'react';
@@ -50,6 +54,7 @@ export type GradeDisplay = {
   allowanceFocus?: import('./marks').AllowanceMarkTrace;
   scale: GradeScale;
   focusPartner?: string;
+  previewPieces?: readonly string[];
   fusing?: ReturnType<typeof import('./fusing').gradeFusing>;
   canShowFusing?: boolean;
   walking?: ReturnType<typeof walkSample>;
@@ -68,6 +73,16 @@ export type GradeDisplay = {
   onReach?: (side: ReachSide, mm: number) => void;
   guide?: { at: ShirtPoint; axis: ShirtPoint; pivot?: ShirtPoint; partner?: string };
   batchPoints?: readonly string[];
+  batchPick?: {
+    piece: string;
+    anchors: ReadonlyMap<string, ShirtPoint>;
+    outline: readonly ShirtPoint[];
+    nearby?: readonly string[];
+    corner?: ShirtPoint;
+    focus?: string;
+    artwork?: ReadonlyMap<string, GradeArtwork>;
+    choose?: (ids: string[]) => void;
+  };
   otherEdits?: readonly GradeEditPreview[];
   otherSelections?: ReadonlyMap<string, readonly string[]>;
   otherModels?: ReadonlyMap<string, GradeEditPreview['model']>;
@@ -144,17 +159,116 @@ export function PieceContext({
   active: boolean;
 }) {
   const view = useContext(GradeDisplayContext);
-  return (
-    <g
-      data-grade-context={
-        active ? 'active' : (view?.focusPartner ?? partner) === pieceId ? 'pair' : 'other'
-      }
-    />
-  );
+  const paired = view?.previewPieces
+    ? view.previewPieces.includes(pieceId)
+    : (view?.focusPartner ?? partner) === pieceId;
+  const replaced = active || view?.batchPick?.piece === pieceId;
+  return <g data-grade-context={replaced ? 'active' : paired ? 'pair' : 'other'} />;
 }
 const ink = 'var(--color-textColor)';
 const accent = 'var(--color-highlightColor)';
 const paper = 'var(--color-bgColor)';
+
+// One path keeps the pointer surface independent of the number of RUL
+// anchors. Map the tap through the actual piece placement (and Stack).
+function BatchTargets({
+  pick,
+  unit,
+  other,
+}: {
+  pick: NonNullable<GradeDisplay['batchPick']>;
+  unit: number;
+  other?: boolean;
+}) {
+  const { anchors, focus, piece } = pick;
+  const marks = useMemo(
+    () => Array.from(anchors.values(), (p) => 'M' + p.x + ' ' + -p.y + 'h0.001').join(''),
+    [anchors],
+  );
+  const at = focus && anchors.get(focus);
+  return (
+    <g pointerEvents='none' data-batch-targets={piece}>
+      {other && (
+        <>
+          <polygon
+            points={line(pick.outline)}
+            stroke={accent}
+            fill='none'
+            strokeWidth={1.5}
+            vectorEffect='non-scaling-stroke'
+          />
+          <path d={marks} stroke={ink} strokeWidth={2 * unit} strokeLinecap='round' />
+        </>
+      )}
+      {pick.corner && (
+        <rect
+          data-batch-origin=''
+          x={pick.corner.x - 5 * unit}
+          y={-pick.corner.y - 5 * unit}
+          width={10 * unit}
+          height={10 * unit}
+          fill={ink}
+          stroke={paper}
+          strokeWidth={unit}
+        />
+      )}
+      {pick.nearby?.map((id) => {
+        const p = anchors.get(id);
+        return (
+          p && (
+            <circle
+              key={id}
+              data-batch-nearby={id}
+              cx={p.x}
+              cy={-p.y}
+              r={3 * unit}
+              fill={paper}
+              stroke={accent}
+              strokeWidth={1.5 * unit}
+            />
+          )
+        );
+      })}
+      {at && (
+        <circle
+          data-batch-locate={focus}
+          cx={at.x}
+          cy={-at.y}
+          r={8 * unit}
+          fill='none'
+          stroke={accent}
+          strokeWidth={2 * unit}
+        />
+      )}
+      <path
+        d={marks}
+        fill='none'
+        stroke='transparent'
+        strokeWidth={44 * unit}
+        strokeLinecap='round'
+        pointerEvents={pick.choose ? 'stroke' : 'none'}
+        className='cursor-pointer'
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          const inverse = e.currentTarget.getScreenCTM()?.inverse();
+          if (!inverse) return;
+          const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse);
+          const entries = [...anchors];
+          const ids = vertexChoices(
+            entries.map(([, pos]) => pos),
+            { x: p.x, y: -p.y },
+            unit,
+            e.pointerType === 'touch',
+          ).map((i) => entries[i][0]);
+          if (!ids.length) return;
+          e.preventDefault();
+          e.stopPropagation();
+          tapOrInspect(e, () => pick.choose?.(ids));
+        }}
+      />
+    </g>
+  );
+}
 
 // Draw in the other piece's native local frame. Stack is a view operation
 // for the primary piece only. Never copy that frame onto the destination.
@@ -255,6 +369,7 @@ export function GradeDestination({ pieceId, unit }: { pieceId: string; unit: num
         })}
       </g>
     );
+  const picking = view?.batchPick?.piece === pieceId ? view.batchPick : undefined;
   const model = edit?.model ?? view?.otherModels?.get(pieceId);
   const ids =
     view?.otherSelections?.get(pieceId) ??
@@ -263,6 +378,47 @@ export function GradeDestination({ pieceId, unit }: { pieceId: string; unit: num
       : edit
         ? [edit.pointId]
         : undefined);
+  if (picking && view && picking.artwork) {
+    const art = picking.artwork.get(view.active);
+    const grain = grainSymbol(art?.features?.grain, picking.outline);
+    return (
+      <g data-grade-destination={pieceId} pointerEvents='none'>
+        {art?.sewing && view.layers.sewing !== 'off' && view.layers.cut !== 'off' && (
+          <AllowanceBand cut={picking.outline} sewing={art.sewing} />
+        )}
+        <Artwork
+          view={{
+            ...view,
+            artwork: picking.artwork,
+            graphics: undefined,
+            fusing: undefined,
+            drawingChanges: undefined,
+          }}
+          size={view.active}
+          unit={unit}
+          grain={grain}
+        />
+        <BatchTargets pick={picking} unit={unit} other />
+        {ids?.map((id) => {
+          const p = picking.anchors.get(id);
+          return (
+            p && (
+              <circle
+                key={id}
+                data-batch-chosen={id}
+                cx={p.x}
+                cy={-p.y}
+                r={5 * unit}
+                fill={accent}
+                stroke={paper}
+                strokeWidth={unit}
+              />
+            )
+          );
+        })}
+      </g>
+    );
+  }
   if (!view || !model || !ids?.length) return null;
   const size =
     edit && !edit.targets.includes(view.active)
@@ -367,7 +523,82 @@ function PieceCaption({
   );
 }
 
-export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: boolean }) {
+function pointGlyph({
+  id,
+  position,
+  unit,
+  opacity,
+  subtle,
+  hit,
+  picked,
+  anchor,
+  lens,
+  movable,
+  label,
+}: {
+  id: string;
+  position: ShirtPoint;
+  unit: number;
+  opacity: number;
+  subtle?: boolean;
+  hit: boolean;
+  picked?: boolean;
+  anchor?: boolean;
+  lens?: boolean;
+  movable?: boolean;
+  label?: React.ReactNode;
+}) {
+  const r = (picked ? 4 : subtle ? 1 : 3) * unit;
+  return (
+    <g key={id} opacity={opacity} transform={'translate(' + position.x + ' ' + -position.y + ')'}>
+      {picked && (
+        <circle
+          r={9 * unit}
+          stroke={lens ? accent : ink}
+          fill={paper}
+          strokeWidth={1.2 * unit}
+          pointerEvents='none'
+        />
+      )}
+      <rect
+        x={-r}
+        y={-r}
+        width={r * 2}
+        height={r * 2}
+        rx={anchor ? 0 : r}
+        fill={picked ? accent : subtle ? ink : paper}
+        data-grade-compact={subtle ? id : undefined}
+        data-grade-selected={picked ? id : undefined}
+        stroke={subtle ? 'none' : picked ? accent : ink}
+        transform={anchor ? 'rotate(45)' : undefined}
+        vectorEffect='non-scaling-stroke'
+        pointerEvents='none'
+      />
+      {label}
+      {hit && (
+        <circle
+          fill='transparent'
+          r={22 * unit}
+          data-grade-point={id}
+          className={movable ? 'touch-none cursor-grab' : 'cursor-pointer'}
+          pointerEvents='all'
+        />
+      )}
+    </g>
+  );
+}
+
+export function GradeOverlay({
+  unit,
+  lens = false,
+  viewport,
+  placed,
+}: {
+  unit: number;
+  lens?: boolean;
+  viewport?: import('components/managers/tech-card/components/pattern-import/sheet-viewport').ViewBox;
+  placed?: PatternImportDxfPhaseECadTablePieceLayoutV1;
+}) {
   const view = useContext(GradeDisplayContext);
   const drag = useRef<
     | {
@@ -387,7 +618,9 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
     if (!lens) scale?.set(unit);
   }, [scale, unit, lens]);
   const cancel = view?.cancel;
-  useEffect(() => {
+  // Register before the parent studio's layout handler. Even a stationary
+  // press owns Escape while captured, with no draft for the parent to see.
+  useLayoutEffect(() => {
     function abort() {
       const d = drag.current;
       if (!d) return;
@@ -405,7 +638,10 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
       abort();
     }
     function key(e: KeyboardEvent) {
-      if (e.key === 'Escape') abort();
+      if (e.key !== 'Escape' || !drag.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      abort();
     }
     window.addEventListener('keydown', key, true);
     window.addEventListener('pointerdown', another, true);
@@ -421,8 +657,44 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
       abort();
     };
   }, [cancel]);
+  // Some RUL files bind every sampled vertex. Reuse unchanged glyphs in the
+  // sheet and Lens, but always resolve pointer input against the current preview.
+  const restAnchors =
+    view &&
+    !view.bind &&
+    !view.focusedDrawing &&
+    !view.heightFoot &&
+    view.layers.points !== 'off' &&
+    view.scene.points.length > 16
+      ? view.scene.rows.get(view.active)?.source.anchors
+      : undefined;
+  const pointOpacity = view ? faded(view, 'points') : 1;
+  const pointHit = !lens && view?.layers.points === 'pick' && !view.frozen;
+  const passive = useMemo(() => {
+    if (!restAnchors) return;
+    const dense = denseGradePoints(restAnchors, unit);
+    const marks = new Map(
+      [...restAnchors].map(([id, position]) => [
+        id,
+        {
+          position,
+          node: pointGlyph({
+            id,
+            position,
+            unit,
+            opacity: pointOpacity,
+            subtle: dense.has(id),
+            hit: pointHit,
+          }),
+        },
+      ]),
+    );
+    return { dense, marks };
+  }, [restAnchors, unit, pointOpacity, pointHit]);
   if (!view) return null;
   const { scene, active, selected, visible, stack, bind, layers } = view;
+  if (!lens && view.batchPick?.artwork) return null;
+  const placement = placed && cadTablePieceRigidTransformV1(placed);
   const { sheet, rows } = scene;
   const target = bind ?? active;
   const cutNotch = view.notchPreview && !view.ruler?.stitching;
@@ -454,7 +726,9 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
     Math.abs(stackFrom.y - stackTo.y) < 20 * unit;
   const dense =
     source && !bind && layers.points !== 'off'
-      ? denseGradePoints(source.ring.anchors, unit)
+      ? passive && source.ring.anchors === restAnchors
+        ? passive.dense
+        : denseGradePoints(source.ring.anchors, unit)
       : undefined;
   const labelBounds =
     !lens &&
@@ -470,7 +744,14 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
       { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
     );
   const order = [...visible.filter((s) => s !== target), target];
-  function move(e: PointerEvent<SVGCircleElement>, finish: boolean) {
+  // A palm may receive implicit capture over the same circle as the pen.
+  // Its cancellation or release belongs only to that touch.
+  function cancelDrag(e: PointerEvent<SVGGElement>) {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = undefined;
+    view?.cancel();
+  }
+  function move(e: PointerEvent<SVGGElement>, finish: boolean) {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     e.stopPropagation();
@@ -1422,60 +1703,148 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
               vectorEffect='non-scaling-stroke'
             />
           )}
-          {!bind &&
-            !view.focusedDrawing &&
-            !view.heightFoot &&
-            layers.points !== 'off' &&
-            [...scene.points.filter((id) => id !== origin), origin].map((id) => {
-              const position = source.ring.anchors.get(id);
-              if (view.walkInsertAt && selected === id && !stackProtects(stack, id)) return null;
-              if (!position || !id) return null;
-              const movable =
-                !view.aligning && (view.editable || !!view.adjustDistance) && id === selected;
-              const anchor = stackProtects(stack, id);
-              const picked = view.pickingPoint
-                ? id === view.pickingPoint
-                : id === origin ||
-                  (!!stackTo && id === view.stackGuide) ||
-                  view.batchPoints?.includes(id);
-              const focus = source.ring.anchors.get(view.pickingPoint ?? origin);
-              const crowded =
-                !picked &&
-                focus &&
-                Math.abs(focus.x - position.x) < 40 * unit &&
-                Math.abs(focus.y - position.y) < 18 * unit;
-              const subtle = !picked && !anchor && dense?.has(id);
-              const r = (picked ? 4 : subtle ? 1 : 3) * unit;
-              return (
-                <g
-                  key={id}
-                  opacity={faded(view, 'points')}
-                  transform={'translate(' + position.x + ' ' + -position.y + ')'}
-                >
-                  {picked && (
-                    <circle
-                      r={9 * unit}
-                      stroke={lens ? accent : ink}
-                      fill={paper}
-                      strokeWidth={1.2 * unit}
-                      pointerEvents='none'
-                    />
-                  )}
-                  <rect
-                    x={-r}
-                    y={-r}
-                    width={r * 2}
-                    height={r * 2}
-                    rx={anchor ? 0 : r}
-                    fill={picked ? accent : subtle ? ink : paper}
-                    data-grade-compact={subtle ? id : undefined}
-                    data-grade-selected={picked ? id : undefined}
-                    stroke={subtle ? 'none' : picked ? accent : ink}
-                    transform={anchor ? 'rotate(45)' : undefined}
-                    vectorEffect='non-scaling-stroke'
-                    pointerEvents='none'
-                  />
-                  {!view.influence &&
+          {!bind && !view.focusedDrawing && !view.heightFoot && layers.points !== 'off' && (
+            <g
+              onPointerDown={(e) => {
+                const node = e.target;
+                if (!(node instanceof SVGCircleElement)) return;
+                const id = node.dataset.gradePoint;
+                if (!id) return;
+                const position = source.ring.anchors.get(id);
+                if (!position) return;
+                const movable =
+                  !view.aligning && (view.editable || !!view.adjustDistance) && id === selected;
+                if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const inverse = node.getScreenCTM()?.inverse();
+                if (!inverse) return;
+                const { clientX: x, clientY: y, pointerId } = e;
+                if (!lens && !view.adjustDistance) {
+                  const p = new DOMPoint(x, y).matrixTransform(inverse);
+                  const at = { x: p.x + position.x, y: position.y - p.y };
+                  const anchors = [...source.ring.anchors.entries()];
+                  // The transparent point handles cover the entire armhole.
+                  // Compare the visible glyph with the closest vertex before
+                  // offering a list of grading points behind the notch.
+                  if (view.pickMeasured && view.measuredNotches?.size) {
+                    const marks = view.artwork.get(active)?.features?.notches ?? [];
+                    const nearest = notchGlyphs(marks, unit)
+                      .map((g, index) => ({
+                        index,
+                        distance: closestSegment(g.points, at)?.distance ?? Infinity,
+                      }))
+                      .sort((a, b) => a.distance - b.distance);
+                    const first = nearest[0],
+                      second = nearest[1];
+                    const key = first && marks[first.index]?.markId;
+                    if (
+                      first &&
+                      key &&
+                      view.measuredNotches.has(key) &&
+                      first.distance < (e.pointerType === 'touch' ? 9 : 5) * unit &&
+                      (!second || second.distance - first.distance > unit) &&
+                      anchors.every(
+                        ([name, q]) =>
+                          dist(q, at) >
+                          Math.max(first.distance, (name === selected ? 4 : 1) * unit),
+                      )
+                    ) {
+                      tapOrInspect(e, () =>
+                        view.onMark(active, 'Notch', {
+                          kind: 'notches',
+                          index: first.index,
+                        }),
+                      );
+                      return;
+                    }
+                  }
+                  const ids = vertexChoices(
+                    anchors.map(([, p]) => p),
+                    at,
+                    unit,
+                    e.pointerType === 'touch',
+                  ).map((i) => anchors[i][0]);
+                  if (ids.length > 1) {
+                    tapOrInspect(e, () =>
+                      view.onCandidates('points', ids, stackPoint(source.frame!, at)),
+                    );
+                    return;
+                  }
+                  if (ids[0] && ids[0] !== id) {
+                    tapOrInspect(e, () => view.onPoint(ids[0]));
+                    return;
+                  }
+                }
+                if (!movable) {
+                  tapOrInspect(e, () => view.onPoint(id));
+                  return;
+                }
+                drag.current = {
+                  id: pointerId,
+                  x,
+                  y,
+                  node: node,
+                  adjustDistance: view.adjustDistance,
+                  pen: e.pointerType === 'pen',
+                  inverse,
+                  start: new DOMPoint(x, y).matrixTransform(inverse),
+                };
+                node.setPointerCapture(pointerId);
+              }}
+              onPointerMove={(e) => move(e, false)}
+              onPointerUp={(e) => move(e, true)}
+              onPointerCancel={cancelDrag}
+              onLostPointerCapture={cancelDrag}
+            >
+              {[...scene.points.filter((id) => id !== origin), origin].map((id) => {
+                const position = source.ring.anchors.get(id);
+                if (view.walkInsertAt && selected === id && !stackProtects(stack, id)) return null;
+                if (!position || !id) return null;
+                const movable =
+                  !view.aligning && (view.editable || !!view.adjustDistance) && id === selected;
+                const anchor = stackProtects(stack, id);
+                const picked = view.pickingPoint
+                  ? id === view.pickingPoint
+                  : id === origin ||
+                    (!!stackTo && id === view.stackGuide) ||
+                    view.batchPoints?.includes(id);
+                const focus = source.ring.anchors.get(view.pickingPoint ?? origin);
+                const crowded =
+                  !picked &&
+                  focus &&
+                  Math.abs(focus.x - position.x) < 40 * unit &&
+                  Math.abs(focus.y - position.y) < 18 * unit;
+                const subtle = !picked && !anchor && dense?.has(id);
+
+                if (
+                  passive &&
+                  !picked &&
+                  !anchor &&
+                  id !== selected &&
+                  id !== origin &&
+                  passive.dense.has(id) === subtle
+                ) {
+                  const rest = passive.marks.get(id);
+                  if (rest && rest.position.x === position.x && rest.position.y === position.y)
+                    return rest.node;
+                }
+                return pointGlyph({
+                  id,
+                  position,
+                  unit,
+                  opacity: pointOpacity,
+                  subtle,
+                  picked,
+                  anchor,
+                  lens,
+                  movable,
+                  hit:
+                    layers.points === 'pick' &&
+                    (!view.frozen || (!!view.adjustDistance && id === selected)) &&
+                    (!lens || id === origin),
+                  label:
+                    !view.influence &&
                     !(combined && id === view.stackGuide) &&
                     !crowded &&
                     (picked || anchor || (!lens && scene.points.length <= 16)) &&
@@ -1501,10 +1870,31 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
                       const beside =
                         labelBounds && labelBounds.maxY - labelBounds.minY < 235 * unit;
                       const gap = (beside ? 11 : 5) * unit;
-                      const x = lens ? -width / 2 : left ? -width - gap : gap;
-                      const y = (lens ? -31 : beside ? -8.5 : bottom && !left ? 7 : -24) * unit;
+                      const offset = {
+                        x: lens ? -width / 2 : left ? -width - gap : gap,
+                        y: (lens ? -31 : beside ? -8.5 : bottom && !left ? 7 : -24) * unit,
+                      };
+                      const fitted =
+                        placement && viewport
+                          ? fitPointLabel(
+                              viewport,
+                              placement.toDisplay(stackPoint(source.frame!, position)),
+                              unit,
+                              width,
+                              offset,
+                            )
+                          : offset;
+                      if (!fitted) return null;
+                      const { x, y } = fitted;
+                      const rotation =
+                        (placed?.rotationDegrees ?? 0) +
+                        (Math.atan2(source.frame!.sin, source.frame!.cos) * 180) / Math.PI;
                       return (
-                        <g pointerEvents='none' data-grade-label={id}>
+                        <g
+                          pointerEvents='none'
+                          data-grade-label={id}
+                          transform={rotation ? 'rotate(' + rotation + ')' : undefined}
+                        >
                           {picked && (
                             <rect x={x} y={y} width={width} height={17 * unit} fill={ink} />
                           )}
@@ -1522,114 +1912,14 @@ export function GradeOverlay({ unit, lens = false }: { unit: number; lens?: bool
                           </text>
                         </g>
                       );
-                    })()}
-                  {layers.points === 'pick' &&
-                    (!view.frozen || (!!view.adjustDistance && id === selected)) &&
-                    (!lens || id === origin) && (
-                      <circle
-                        fill='transparent'
-                        r={22 * unit}
-                        data-grade-point={id}
-                        className={movable ? 'touch-none cursor-grab' : 'cursor-pointer'}
-                        pointerEvents='all'
-                        onPointerDown={(e) => {
-                          if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const inverse = e.currentTarget.getScreenCTM()?.inverse();
-                          if (!inverse) return;
-                          const { clientX: x, clientY: y, pointerId } = e;
-                          if (!lens && !view.adjustDistance) {
-                            const p = new DOMPoint(x, y).matrixTransform(inverse);
-                            const at = { x: p.x + position.x, y: position.y - p.y };
-                            const anchors = [...source.ring.anchors.entries()];
-                            // The transparent point handles cover the entire armhole.
-                            // Compare the visible glyph with the closest vertex before
-                            // offering a list of grading points behind the notch.
-                            if (view.pickMeasured && view.measuredNotches?.size) {
-                              const marks = view.artwork.get(active)?.features?.notches ?? [];
-                              const nearest = notchGlyphs(marks, unit)
-                                .map((g, index) => ({
-                                  index,
-                                  distance: closestSegment(g.points, at)?.distance ?? Infinity,
-                                }))
-                                .sort((a, b) => a.distance - b.distance);
-                              const first = nearest[0],
-                                second = nearest[1];
-                              const key = first && marks[first.index]?.markId;
-                              if (
-                                first &&
-                                key &&
-                                view.measuredNotches.has(key) &&
-                                first.distance < (e.pointerType === 'touch' ? 9 : 5) * unit &&
-                                (!second || second.distance - first.distance > unit) &&
-                                anchors.every(
-                                  ([name, q]) =>
-                                    dist(q, at) >
-                                    Math.max(first.distance, (name === selected ? 4 : 1) * unit),
-                                )
-                              ) {
-                                tapOrInspect(e, () =>
-                                  view.onMark(active, 'Notch', {
-                                    kind: 'notches',
-                                    index: first.index,
-                                  }),
-                                );
-                                return;
-                              }
-                            }
-                            const ids = vertexChoices(
-                              anchors.map(([, p]) => p),
-                              at,
-                              unit,
-                              e.pointerType === 'touch',
-                            ).map((i) => anchors[i][0]);
-                            if (ids.length > 1) {
-                              tapOrInspect(e, () =>
-                                view.onCandidates('points', ids, stackPoint(source.frame!, at)),
-                              );
-                              return;
-                            }
-                            if (ids[0] && ids[0] !== id) {
-                              tapOrInspect(e, () => view.onPoint(ids[0]));
-                              return;
-                            }
-                          }
-                          if (!movable) {
-                            tapOrInspect(e, () => view.onPoint(id));
-                            return;
-                          }
-                          drag.current = {
-                            id: pointerId,
-                            x,
-                            y,
-                            node: e.currentTarget,
-                            adjustDistance: view.adjustDistance,
-                            pen: e.pointerType === 'pen',
-                            inverse,
-                            start: new DOMPoint(x, y).matrixTransform(inverse),
-                          };
-                          e.currentTarget.setPointerCapture(pointerId);
-                        }}
-                        onPointerMove={(e) => move(e, false)}
-                        onPointerUp={(e) => move(e, true)}
-                        onPointerCancel={() => {
-                          if (drag.current) {
-                            drag.current = undefined;
-                            view.cancel();
-                          }
-                        }}
-                        onLostPointerCapture={() => {
-                          if (drag.current) {
-                            drag.current = undefined;
-                            view.cancel();
-                          }
-                        }}
-                      />
-                    )}
-                </g>
-              );
-            })}
+                    })(),
+                });
+              })}
+            </g>
+          )}
+          {!lens && view.batchPick?.piece === sheet.pieceId && (
+            <BatchTargets pick={view.batchPick} unit={unit} />
+          )}
           {view.walkInsertAt && (
             <g
               data-lens-insert=''

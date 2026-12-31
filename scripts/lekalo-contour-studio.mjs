@@ -112,7 +112,11 @@ export async function studio({ editor, center, useWebKit, width }) {
   await ctl(/^check dxf readback$/i);
   await snap('readback');
   const report = await check.locator('[data-check-dxf]').innerText();
-  assert.match(report, /cut outlines match/, report);
+  assert.match(
+    report,
+    /cut outlines match.*stitch lines, notches, grain and internal marks checked/s,
+    report,
+  );
   const item = check.getByLabel('Review item');
   const index = await item.evaluate((el) =>
     Array.from(el.options).findIndex((o) => o.textContent.includes('Left side')),
@@ -153,9 +157,9 @@ export async function constructTest({ editor, width, useWebKit }) {
     else await page.mouse.click(...at);
     await page.waitForTimeout(180);
   };
-  for (const name of ['spread', 'length', 'parallel', 'taper', 'pivot']) {
+  for (const name of ['spread', 'insert', 'length', 'parallel', 'taper', 'pivot']) {
     await mode.selectOption(name);
-    if (name === 'spread') {
+    if (name === 'spread' || name === 'insert') {
       await hit(0.5, 0);
       await hit(0.5, 1);
     } else if (name === 'length') {
@@ -179,6 +183,27 @@ export async function constructTest({ editor, width, useWebKit }) {
     await ctl(/^before$/i);
     assert.ok(await board.getByRole('button', { name: 'Keep construction' }).isDisabled());
     await ctl(/^before$/i);
+    await ctl(/^cancel$/i);
+  }
+  for (const kind of ['spread', 'insert']) {
+    await mode.selectOption(kind);
+    await hit(0.3, 0);
+    await hit(0.3, 1);
+    await ctl(/^add slash$/i);
+    await hit(0.7, 0);
+    await hit(0.7, 1);
+    assert.equal(await board.locator('[data-construction-line]').count(), 2);
+    await ctl(/^preview$/i);
+    await snap('double-' + kind);
+    for (const name of ['Other side', 'Before']) {
+      const control = board.getByRole('button', { name, exact: true });
+      const rect = await control.boundingBox();
+      assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width, name + ' clipped at ' + width);
+    }
+    assert.ok(
+      await board.getByRole('button', { name: 'Keep construction' }).isVisible(),
+      await board.innerText(),
+    );
     await ctl(/^cancel$/i);
   }
   await mode.selectOption('spread');

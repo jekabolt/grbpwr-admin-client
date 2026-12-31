@@ -1,3 +1,4 @@
+import { protectCorrection, type Protection } from './desk-protect';
 import { v4 as uuidv4 } from 'uuid';
 import { dartPaths } from './darts';
 import { edgeLengthSpan } from './edge-length';
@@ -586,6 +587,7 @@ export function balance(
   choice: Choice,
   skipped: ReadonlySet<string>,
   tolerance: Tolerance,
+  protect: Protection = 'free',
 ): Trial {
   const { review, change } = seeSeam(state, active, seam, skipped, tolerance);
   const row = change?.row;
@@ -604,12 +606,13 @@ export function balance(
   if (choice === 'both' && notch) throw Error('Choose which notch to move.');
   const i = choice === 'second' ? 1 : 0;
   const split = choice === 'both';
+  const anchor = protect === 'start' || protect === 'end' ? protect : 'center';
   const first = fitPair(
     ctx,
     { review, plan: state.plan },
     change,
     ids[i]!,
-    'center',
+    anchor,
     split ? row.differenceMm / (2 * row.ratio) : undefined,
   );
   steps.push(first.step);
@@ -621,10 +624,11 @@ export function balance(
       Math.abs(remaining.row.differenceMm) < 0.02
     )
       throw Error('Use a single edge to correct this join.');
-    steps.push(fitPair(ctx, first, remaining, ids[1]!, 'center').step);
+    steps.push(fitPair(ctx, first, remaining, ids[1]!, anchor).step);
   }
   const title = (notch ? 'Return notch · ' : 'Balance · ') + change.name;
   const next = trial(state, steps, title);
+  protectCorrection(state.plan, next.plan, protect);
   const after = seeSeam(next, active, seam, skipped, tolerance).change;
   if (!after?.row || after.row.notches?.message || after.check.kind === 'pair')
     throw Error('Notch pairs could not be verified.');

@@ -1,3 +1,8 @@
+import { useGesturePreview } from './use-gesture-preview';
+import { previewCopy } from './desk-copy-curve';
+import { protections, type Protection } from './desk-protect';
+import { easeWalk } from './desk-ease';
+import { EaseBar } from './desk-ease-view';
 import { AtDrawing, AlignIcon } from './canvas-input';
 import { resolveLandmark, waistAnchor, type Landmark } from './desk-landmarks';
 import { cascade } from './studio-solve';
@@ -97,6 +102,9 @@ export function FitBoard({
   );
   const wide = useMediaQuery('(min-width: 52rem), (min-width: 42rem) and (max-height: 31.25rem)');
   const touch = useMediaQuery('(any-pointer: coarse)');
+  const [copy, setCopy] = useState(false),
+    [mirror, reflect] = useState(false);
+  const [editingEase, setEditingEase] = useState(false);
   const [checking, showCheck] = useState(false);
   const [overview, setOverview] = useState(false);
   const [linked, showLinked] = useState<string>();
@@ -121,6 +129,11 @@ export function FitBoard({
   );
   const [key, chooseSeam] = useState(selected);
   const seam = seams.find((s) => s.id === key) ?? seams[0];
+  const [easeIndex, pickEase] = useState(0);
+  const easeParts = useMemo(
+    () => (editingEase && seam ? safe(() => easeWalk(original, seam).sections) : undefined),
+    [editingEase, original, seam],
+  );
   const ids = seam ? [seam.sideA.pieceId, seam.sideB.pieceId] : [];
   const anchors = state.plan.geometry?.fitLandmarks?.filter((a) => a.pieceId === active);
   const waist = anchors?.find((v) => v.task === 'waist');
@@ -155,10 +168,13 @@ export function FitBoard({
   const [folded, setFolded] = useState(false);
   const [compare, originalOnly] = useState(false);
   const [fit, reset] = useState(0);
-  const [drag, ghost] = useState<Point>();
-  const grip = useRef<{ id: number; start: Point; at: Point } | undefined>(undefined);
+  const [drag, ghost] = useGesturePreview<Point>();
+  const grip = useRef<{ id: number; start: Point; at: Point; inverse: DOMMatrix } | undefined>(
+    undefined,
+  );
 
   const [choice, select] = useState<Choice>();
+  const [protect, protectWith] = useState<Protection>('free');
   const [comparing, setComparing] = useState(false);
   const [options, setOptions] = useState<Partial<Record<Choice, Trial | string>>>({});
   const deg = task === 'shoulder';
@@ -182,7 +198,10 @@ export function FitBoard({
       ? { from: manual[0]!, to: manual[1]! }
       : undefined
     : auto[preset];
-  const base = shape ? safe(() => basis(original, active, task, refs, level)) : undefined;
+  const base = useMemo(
+    () => (shape ? safe(() => basis(original, active, task, refs, level)) : undefined),
+    [shape, original, active, task, refs?.from, refs?.to, level],
+  );
   const { ring, sewing } = useMemo(() => material(original, active), [original, active]);
   const see = useMemo(
     () =>
@@ -267,6 +286,9 @@ export function FitBoard({
     [result, seam, shape, compare, see, focus, skipped, tolerance],
   );
   function clear() {
+    setEditingEase(false);
+    pickEase(0);
+    setCopy(false);
     restore(undefined);
     show(undefined);
     warn('');
@@ -289,6 +311,15 @@ export function FitBoard({
   function resetTouch() {
     grip.current = undefined;
     ghost(undefined);
+  }
+  function sample(e: { pointerId: number; clientX: number; clientY: number }) {
+    const grab = grip.current;
+    if (!grab || e.pointerId !== grab.id) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(grab.inverse);
+    return {
+      x: grab.at.x + (axis === 'y' ? 0 : p.x - grab.start.x),
+      y: grab.at.y + (axis === 'x' ? 0 : -p.y - grab.start.y),
+    };
   }
   function resetView() {
     resetTouch();
@@ -314,7 +345,11 @@ export function FitBoard({
     setOptions({});
     switchMode(m);
     const previous = previews.current.get(m);
-    if (previous && (m === 'Shape' || previous.seam === seam?.id)) {
+    if (
+      previous &&
+      previous.result?.description !== 'Stitch length' &&
+      (m === 'Shape' || previous.seam === seam?.id)
+    ) {
       show(previous.result);
       restore(previous.chain);
       select(previous.choice);
@@ -339,12 +374,20 @@ export function FitBoard({
   // the current pair while inspecting its joint, preview or findings.
   const trials = useMemo<Partial<Record<Choice, Trial | string>>>(
     () => ({}),
-    [state.plan, seam?.id, active, JSON.stringify([...skipped]), tolerance.unit, tolerance.limit],
+    [
+      state.plan,
+      protect,
+      seam?.id,
+      active,
+      JSON.stringify([...skipped]),
+      tolerance.unit,
+      tolerance.limit,
+    ],
   );
   useEffect(() => {
     setOptions({});
     setComparing(false);
-    if (checking || mode !== 'Balance' || !seam || !see?.row) return;
+    if (editingEase || copy || checking || mode !== 'Balance' || !seam || !see?.row) return;
     setOptions({ ...trials });
     const pending = choices.filter((c) => !trials[c]);
     let timer: number;
@@ -352,7 +395,7 @@ export function FitBoard({
       const c = pending.shift();
       if (!c) return;
       try {
-        trials[c] = balance(state, active, seam!.id, c, skipped, tolerance);
+        trials[c] = balance(state, active, seam!.id, c, skipped, tolerance, protect);
       } catch (e) {
         trials[c] = problem(e);
       }
@@ -361,19 +404,22 @@ export function FitBoard({
     }
     if (pending.length) timer = window.setTimeout(next, 100);
     return () => clearTimeout(timer);
-  }, [checking, mode, trials, !!see?.row]);
+  }, [editingEase, copy, checking, mode, trials, !!see?.row]);
   useLayoutEffect(() => {
     const cancel = () => resetTouch();
     window.addEventListener('blur', cancel);
     window.addEventListener('resize', cancel);
+    document.addEventListener('visibilitychange', cancel);
     return () => {
       window.removeEventListener('blur', cancel);
       window.removeEventListener('resize', cancel);
+      document.removeEventListener('visibilitychange', cancel);
     };
   }, []);
   useLayoutEffect(() => {
     cancelFitting.current = () => {
       if (checking) showCheck(false);
+      else if (editingEase || copy) clear();
       else if (grip.current) resetTouch();
       else if (pad !== undefined) setPad(undefined);
       else if (comparing) setComparing(false);
@@ -768,6 +814,33 @@ export function FitBoard({
               ))}
             </Select>
           )}
+          {mode === 'Balance' && link && (
+            <Command
+              label='Copy seam curve'
+              pressed={copy}
+              onClick={() => {
+                clear();
+                setComparing(false);
+                setCopy(!copy);
+                reflect(false);
+              }}
+            >
+              Curve
+            </Command>
+          )}
+          {mode === 'Balance' && seam && state.plan.ease && (
+            <Command
+              label='Plan seam ease'
+              pressed={editingEase}
+              onClick={() => {
+                clear();
+                setComparing(false);
+                setEditingEase(!editingEase);
+              }}
+            >
+              Ease
+            </Command>
+          )}
           {shape && auto.length > 1 && (
             <Command
               onClick={() => {
@@ -821,9 +894,45 @@ export function FitBoard({
                 ]
               : points,
             seamId: shape ? undefined : seam?.id,
-            choosePiece: view,
+            annotate: easeParts
+              ? (part, unit) => (
+                  <g pointerEvents='none' data-ease-section={easeIndex}>
+                    {easeParts
+                      .filter((_, i) => easeIndex === i || easeIndex === easeParts.length)
+                      .flatMap((s) => [...s.a, ...s.b])
+                      .filter((r) => r.pieceId === part)
+                      .map(({ stations }, i) => {
+                        const path = stations.map((s) => s.pointMm);
+                        return (
+                          <g key={i}>
+                            <polyline
+                              stroke={ink}
+                              strokeWidth={3 * unit}
+                              fill='none'
+                              points={coords(path)}
+                            />
+                            {[path[0]!, path.at(-1)!].map((p, j) => (
+                              <circle
+                                key={j}
+                                cx={p.x}
+                                cy={-p.y}
+                                r={5 * unit}
+                                fill={paper}
+                                stroke={ink}
+                                strokeWidth={2 * unit}
+                              />
+                            ))}
+                          </g>
+                        );
+                      })}
+                  </g>
+                )
+              : undefined,
+            choosePiece: copy ? undefined : view,
             canEdit:
               !result &&
+              !editingEase &&
+              !copy &&
               (mode === 'Balance' ||
                 (join && overview) ||
                 (shape && (task === 'chest' || (allowDirect && !manual && !!auto.length)))),
@@ -843,7 +952,8 @@ export function FitBoard({
             interrupt: resetTouch,
             inspect: [],
             aligned: overview || relatedSeam ? undefined : joining,
-            change: shown,
+            change: editingEase ? undefined : shown,
+            hideSeamLabel: copy && phone,
             pick: tap,
             handles: (unit) => (
               <g>
@@ -1026,6 +1136,7 @@ export function FitBoard({
                       );
                       grip.current = {
                         id: e.pointerId,
+                        inverse: matrix.inverse(),
                         start: { x: start.x, y: -start.y },
                         at: span.b,
                       };
@@ -1033,19 +1144,12 @@ export function FitBoard({
                       e.stopPropagation();
                     }}
                     onPointerMove={(e) => {
-                      const grab = grip.current,
-                        matrix = e.currentTarget.getScreenCTM();
-                      if (!grab || e.pointerId !== grab.id || !matrix) return;
-                      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-                        matrix.inverse(),
-                      );
-                      ghost({
-                        x: grab.at.x + (axis === 'y' ? 0 : p.x - grab.start.x),
-                        y: grab.at.y + (axis === 'x' ? 0 : -p.y - grab.start.y),
-                      });
+                      const p = sample(e);
+                      if (p) ghost(p);
                     }}
                     onPointerUp={(e) => {
                       if (e.pointerId !== grip.current?.id) return;
+                      const drag = sample(e);
                       if (drag && dist(grip.current.at, drag) > unit * 2) {
                         const next = String(
                           Number((offset(drag) + (absolute ? base!.value : 0)).toFixed(2)),
@@ -1162,7 +1266,7 @@ export function FitBoard({
             )}
           </div>
         )}
-        {mode === 'Balance' && !comparing && adjustments}
+        {mode === 'Balance' && !comparing && !editingEase && !copy && adjustments}
         {((shape && !selecting) || join) && (
           <AtDrawing
             kind={join ? 'joint' : 'fit'}
@@ -1358,7 +1462,68 @@ export function FitBoard({
                 {foldOk ? 'Dashed cut · darts closed' : 'Cannot fold all darts here.'}
               </div>
             )}
-            {mode === 'Balance' && link && (
+            {mode === 'Balance' && copy && seam && (
+              <div
+                data-curve-copy=''
+                className='flex flex-wrap items-center gap-1 border-t border-borderColor px-1 py-1'
+              >
+                <span>Copy from</span>
+                <Select
+                  native
+                  className='min-w-0 text-small'
+                  aria-label='Copy curve from'
+                  value={focus}
+                  onChange={(e) => {
+                    view(e.target.value);
+                    clear();
+                    setCopy(true);
+                  }}
+                >
+                  {ids.map((id) => (
+                    <option key={id} value={id}>
+                      {name(id)}
+                    </option>
+                  ))}
+                </Select>
+                <span>→ {name(ids.find((id) => id !== focus)!)}</span>
+                <Command
+                  pressed={mirror}
+                  onClick={() => {
+                    clear();
+                    setCopy(true);
+                    reflect(!mirror);
+                  }}
+                >
+                  Mirror
+                </Command>
+                <Command
+                  label='Preview curve transfer'
+                  onClick={() => {
+                    clear();
+                    setCopy(true);
+                    try {
+                      show(previewCopy(state, seam.id, focus, mirror, protect));
+                    } catch (e) {
+                      warn(problem(e));
+                    }
+                  }}
+                >
+                  Preview
+                </Command>
+                {protect !== 'free' && <span>Keep {protections[protect]}</span>}
+                {phone && shown && (
+                  <span className={seamWithinTolerance(shown, tolerance) ? '' : 'text-error'}>
+                    {seamHeadline(namedSeam(shown, name))}
+                  </span>
+                )}
+                {result && (
+                  <span>
+                    Stitch length · {mm(result.before)} → {mm(result.after)}
+                  </span>
+                )}
+              </div>
+            )}
+            {mode === 'Balance' && !editingEase && !copy && link && (
               <>
                 <div
                   data-compare-actions=''
@@ -1380,6 +1545,30 @@ export function FitBoard({
                     </span>
                   )}
                 </div>
+                {(comparing || protect !== 'free') && (
+                  <div className='flex items-center gap-2 overflow-x-auto px-2' data-fix-guard=''>
+                    <span className='shrink-0'>Keep</span>
+                    <Select
+                      native
+                      className='min-w-0 flex-1 text-small'
+                      aria-label='Keep during correction'
+                      value={protect}
+                      onChange={(e) => {
+                        clear();
+                        setOptions({});
+                        protectWith(e.target.value as Protection);
+                        previews.current.delete('Balance');
+                      }}
+                    >
+                      {Object.entries(protections).map(([v, label]) => (
+                        <option key={v} value={v}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                    {protect !== 'free' && <span className='shrink-0'>±0.01 mm</span>}
+                  </div>
+                )}
                 {comparing && see?.row && (
                   <CorrectionComparison
                     options={options}
@@ -1431,7 +1620,7 @@ export function FitBoard({
           </div>
           {(result || chain) && (
             <div data-fit-consequences=''>
-              {mode === 'Balance' && summary}
+              {mode === 'Balance' && !editingEase && !copy && summary}
               {result &&
                 hints.map((hint, i) => {
                   if (i !== readout) return null;
@@ -1495,6 +1684,7 @@ export function FitBoard({
                           skipped,
                           tolerance,
                           result.seam,
+                          mode === 'Balance' ? protect : 'free',
                         );
                         restore({ prior: result, labels: group.changes });
                         show({ ...result, next: group.next });
@@ -1512,38 +1702,52 @@ export function FitBoard({
           )}
         </div>
       </div>
-      <footer className='flex shrink-0 items-center border-t border-borderColor'>
-        <Command onClick={close}>{mode === 'Balance' ? 'Leave as is' : 'Cancel'}</Command>
-        {!shape && seam && !result && (
-          <Command onClick={() => keep(state, focus, seam.id)}>Edit together</Command>
-        )}
-        <div className='ml-auto flex items-center gap-1'>
-          {' '}
-          {result && follow && !compare && follow.id !== result.seam && (
-            <Command
-              label={wide ? 'Keep & check ' + seamLabel(follow.name) : undefined}
-              onClick={() =>
-                keep(
-                  result.next,
-                  [follow.sideA, follow.sideB].find((s) => s.pieceId === focus)?.pieceId ??
-                    follow.sideA.pieceId,
-                  follow.id,
-                )
-              }
-            >
-              keep &amp; check
-            </Command>
+      {editingEase && mode === 'Balance' && seam ? (
+        <EaseBar
+          name={name}
+          index={easeIndex}
+          select={pickEase}
+          key={seam.id}
+          state={state}
+          seam={seam}
+          touch={touch}
+          close={() => setEditingEase(false)}
+          keep={(s) => keep(s, focus, seam.id)}
+        />
+      ) : (
+        <footer className='flex shrink-0 items-center border-t border-borderColor'>
+          <Command onClick={close}>{mode === 'Balance' ? 'Leave as is' : 'Cancel'}</Command>
+          {!shape && seam && !result && (
+            <Command onClick={() => keep(state, focus, seam.id)}>Edit together</Command>
           )}
-          <Command
-            label='Keep fitting'
-            main
-            disabled={!result || compare}
-            onClick={() => result && keep(result.next, focus, result.seam)}
-          >
-            Keep
-          </Command>
-        </div>
-      </footer>
+          <div className='ml-auto flex items-center gap-1'>
+            {' '}
+            {result && follow && !compare && follow.id !== result.seam && (
+              <Command
+                label={wide ? 'Keep & check ' + seamLabel(follow.name) : undefined}
+                onClick={() =>
+                  keep(
+                    result.next,
+                    [follow.sideA, follow.sideB].find((s) => s.pieceId === focus)?.pieceId ??
+                      follow.sideA.pieceId,
+                    follow.id,
+                  )
+                }
+              >
+                keep &amp; check
+              </Command>
+            )}
+            <Command
+              label='Keep fitting'
+              main
+              disabled={!result || compare}
+              onClick={() => result && keep(result.next, focus, result.seam)}
+            >
+              Keep
+            </Command>
+          </div>
+        </footer>
+      )}
     </section>
   );
 }

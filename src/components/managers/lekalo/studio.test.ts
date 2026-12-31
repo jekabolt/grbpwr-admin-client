@@ -1,6 +1,7 @@
 import { sameCut } from './studio-check';
 import { describe, expect, it } from 'vitest';
-import { section, shapeOffsets } from './studio';
+import { copyProfile } from './desk-copy-curve';
+import { section, shapeOffsets, spreadPlan } from './studio';
 import { solveTargets } from './studio-solve';
 import { materialSamples } from './studio-grade';
 import { divisionSnap, handlePair, continueStroke, continueNodes, linePath } from './hand-geometry';
@@ -26,6 +27,47 @@ describe('Canvas construction', () => {
         expect(result.get('0')).toEqual({ x: 0, y: -5 });
       }
     expect(section(ring, ['0', '1'], true).length).toBe(6);
+  });
+  it('matches curves in sewing order and mirrors across the chord without moving the endpoints', () => {
+    const a = [
+        { x: 0, y: 0 },
+        { x: 5, y: 2 },
+        { x: 10, y: 0 },
+      ],
+      b = [
+        { x: 10, y: 0 },
+        { x: 10, y: 3 },
+        { x: 10, y: 20 },
+      ];
+    const same = copyProfile(a, b, false, false),
+      mirrored = copyProfile([...a].reverse(), b, true, true);
+    expect(same.sourceMm).toEqual([0, 3, 10, 20]);
+    expect(same.points[2]!.x).toBeCloseTo(6);
+    expect(mirrored.points[2]!.x).toBeCloseTo(14);
+    expect(mirrored.points.at(-1)).toEqual(b.at(-1));
+    expect(() => copyProfile(a, a, false, false)).toThrow('already');
+  });
+  it('opens multiple slashes on either fixed side with parallel or hinged cuts', () => {
+    const panel = [
+      [0, 0],
+      [40, 0],
+      [80, 0],
+      [120, 0],
+      [120, 200],
+      [80, 200],
+      [40, 200],
+      [0, 200],
+    ].map(([x, y], i) => ({ pointMm: { x: x!, y: y! }, vertexId: String(i) }));
+    for (const flip of [true, false])
+      for (const insert of [true, false]) {
+        const result = spreadPlan(panel, ['1', '6', '2', '5'], 12, insert, flip);
+        expect(result.insertions.length).toBe(insert ? 4 : 2);
+        for (const v of result.insertions) {
+          const first = result.targets.get(v.key) ?? panel[Number(v.key)]!.pointMm;
+          expect(dist(v.target, first)).toBeCloseTo(12);
+        }
+      }
+    expect(() => spreadPlan(panel, ['1', '5', '2', '6'], 5, false, true)).toThrow(/cross/);
   });
   it('handles signed shortening and changes the moving side', () => {
     expect(shapeOffsets(ring, ['5', '2'], 'length', -10, false).get('3')?.y).toBe(190);

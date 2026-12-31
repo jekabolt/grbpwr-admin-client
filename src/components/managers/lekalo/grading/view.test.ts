@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   gradePreset,
   denseGradePoints,
+  orderedGradePoints,
   changeVisible,
   adjacentPoint,
   deskGrades,
@@ -11,6 +12,45 @@ import {
 import { cycleLayer, layerNames, layerPresets, otherHalf } from './layers';
 const series = { base: 'M', sizes: ['XS', 'S', 'M', 'L', 'XL'], locked: ['XL'] };
 describe('grading view', () => {
+  it('walks only bound vertices in contour order after a change of base', () => {
+    const vertices = ['z', 'curve', 'd', 'a', 'end'];
+    const outline = vertices.map((_, x) => ({ x, y: 0 }));
+    const bindings = new Map([
+      ['P1', 'd'],
+      ['P2', 'a'],
+      ['P10', 'z'],
+    ]);
+    expect(orderedGradePoints({ vertices, outline, bindings })).toEqual(['P10', 'P1', 'P2']);
+    expect(
+      orderedGradePoints({
+        vertices: [...vertices].reverse(),
+        outline: [...outline].reverse(),
+        bindings,
+      }),
+    ).toEqual(['P2', 'P1', 'P10']);
+  });
+  it('matches exact distances at cell borders, on coincident points and after zooming', () => {
+    const points = new Map(
+      Array.from(
+        { length: 90 },
+        (_, i) => [String(i), { x: 48 * Math.cos(i), y: 120 * Math.sin(i / 3) }] as const,
+      ),
+    );
+    const edge = { x: -120, y: 120 };
+    points.set('coincident', edge);
+    points.set('same', edge);
+    points.set('threshold', { x: -132, y: 120 });
+    points.set('diagonal', { x: -119.5, y: 119.5 });
+    for (const unit of [0.02, 0.1, 0.4, 1, 2, 100]) {
+      const expected = [...points].filter(([id, p]) =>
+        [...points].some(
+          ([other, q]) => id !== other && Math.hypot(p.x - q.x, p.y - q.y) < 12 * unit,
+        ),
+      );
+      expect(denseGradePoints(points, unit)).toEqual(new Set(expected.map(([id]) => id)));
+    }
+    expect(denseGradePoints(points, 1).has('threshold')).toBe(false);
+  });
   it('keeps isolated RUL markers full size and restores curve points under magnification', () => {
     const points = new Map(
       Array.from({ length: 20 }, (_, i) => [String(i), { x: i * 4 - 40, y: 0 }] as const),

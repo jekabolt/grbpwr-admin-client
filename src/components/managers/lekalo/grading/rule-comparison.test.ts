@@ -2,10 +2,60 @@ import { expect, it } from 'vitest';
 import { formatRul, parseRul } from 'lib/pattern-import/adapters/rul';
 import { SPEC_RUL } from '../../../../../scripts/pattern-import/rul-fixture';
 import { auditAssignments, compareRuleTables } from './rule-comparison';
-import { ruleKey, type RuleCatalog } from './rule-catalog';
+import { compareSavedVersions, ruleKey, type RuleCatalog } from './rule-catalog';
 import type { GradeSheet } from './document';
 
 const parse = (s: string) => parseRul(new TextEncoder().encode(s).buffer);
+
+it('compares saved offsets by size in either direction without overwriting either version', () => {
+  const first = {
+    base: 'M',
+    offsets: [
+      { size: 'S', x: 0, y: 0 },
+      { size: 'L', x: -7.3, y: 0 },
+      { size: 'XL', x: 1, y: 2 },
+    ],
+  };
+  const last = {
+    base: 'M',
+    offsets: [
+      { size: 'XL', x: 1 + 1e-8, y: 2 },
+      { size: 'L', x: -6.8, y: 0 },
+      { size: 'XXL', x: 0, y: 0 },
+    ],
+  };
+  const saved = JSON.stringify([first, last]);
+  const { sameBase, rows } = compareSavedVersions(first, last);
+  expect(sameBase).toBe(true);
+  expect(rows.map((r) => [r.size, r.a?.x, r.b?.x])).toEqual([
+    ['L', -7.3, -6.8],
+    ['XXL', undefined, 0],
+    ['S', 0, undefined],
+  ]);
+  expect(compareSavedVersions(last, first).rows.find((r) => r.size === 'L')?.a?.x).toBe(-6.8);
+  expect(compareSavedVersions(last, last).rows).toEqual([]);
+  expect(JSON.stringify([first, last])).toBe(saved);
+});
+
+it('does not imply a movement across different bases or reused height codes', () => {
+  const version = (height: number) => ({
+    base: 'M',
+    offsets: [
+      { size: 'L', x: 3, y: 0 },
+      { size: 'H', x: 1, y: 0 },
+    ],
+    heightGrid: { primary: 170, heights: [170, height], cells: [{ key: 'H', size: 'M', height }] },
+  });
+  const from = version(176);
+  const to = version(182);
+  const { rows } = compareSavedVersions(from, to);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ first: 'M/176', second: 'M/182', comparable: false });
+  const changedBase = compareSavedVersions(from, { ...to, base: 'S' });
+  expect(changedBase.sameBase).toBe(false);
+  expect(changedBase.rows.map((r) => r.comparable)).toEqual([false, false]);
+  expect(compareSavedVersions(from, { ...from, heightGrid: undefined }).sameBase).toBe(false);
+});
 
 it('compares physical values after converting units and resolves BREAK labels against logical sizes', () => {
   const metric = parse(

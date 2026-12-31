@@ -1,4 +1,9 @@
 import { applyShirtCustomSeams, seamSpanFromSide } from './sewing';
+import { previewCopy } from './desk-copy-curve';
+import { protectCorrection } from './desk-protect';
+import { verifiedPatternDxf, checkProductionLayers } from './desk-export-check';
+import { shirtPatternWriteJob } from './export-pattern';
+import { applyEase, easeWalk, splitEase } from './desk-ease';
 import { checkDxf, inspectPattern } from './studio-check';
 import { cascade, matchPeer } from './studio-solve';
 import { readFile } from 'node:fs/promises';
@@ -336,8 +341,103 @@ describe('Fitting on the shirt stitch line', () => {
     );
   });
 
+  it('transfers a real edge curve without changing its source and replays its material anchors', () => {
+    const state = start();
+    const failures: string[] = [];
+    for (const seam of raw.seams.filter((s) => /side|armhole|shoulder|yoke/i.test(s.name))) {
+      for (const mirror of [false, true]) {
+        let result;
+        try {
+          result = previewCopy(state, seam.id, seam.sideA.pieceId, mirror, 'free');
+        } catch (e) {
+          failures.push(seam.name + ' ' + (e as Error).message);
+          continue;
+        }
+        const get = (f: ShirtFixture) => material(f, seam.sideA.pieceId).ring;
+        expect(get(result.next.plan.candidate)).toEqual(get(raw));
+        expect(travelDesk(result.next, false).plan).toBe(state.plan);
+        replay(result.next);
+        return;
+      }
+    }
+    throw Error(failures.join(' | '));
+  }, 120000);
+  it('preserves planned ease across undo, restore and the section boundaries', () => {
+    const seam = raw.seams.find((v) => {
+      try {
+        return easeWalk(raw, v).sections.length > 1;
+      } catch {
+        return false;
+      }
+    })!;
+    expect(seam).toBeDefined();
+    const walk = easeWalk(raw, seam);
+    const amounts = splitEase(walk, -4.5);
+    expect(amounts.reduce((sum, n) => sum + n, 0)).toBeCloseTo(-4.5);
+    const change = {
+      seam: seam.id,
+      sections: walk.sections.map((s, i) => ({ section: s.key, easeMm: amounts[i]! })),
+    };
+    const root: ContourPlan = {
+      ...plan(),
+      ease: (v) => plan(undefined, {}, applyShirtCustomSeams(raw, applyEase(raw, [], v))),
+    };
+    const pieceId = seam.sideB.pieceId;
+    const updated = stageDesk(beginDesk(raw, root), [{ pieceId, ease: change }]);
+    expect(updated.plan.candidate.seams.find((s) => s.id === seam.id)?.sectionEase).toEqual(
+      change.sections,
+    );
+    expect(
+      reviewContour(raw, updated.plan.candidate, pieceId, new Set()).changedIds.has(pieceId),
+    ).toBe(true);
+    expect(travelDesk(updated, false).plan).toBe(root);
+    expect(
+      restoreDesk(
+        JSON.stringify({
+          version: 'test',
+          result: draftResult(updated.plan),
+          active: pieceId,
+          past: updated.past,
+          future: [],
+        }),
+        raw,
+        root,
+        'test',
+      ).state.plan.easeEdits,
+    ).toEqual([change]);
+    expect(() =>
+      applyEase(raw, [], { ...change, sections: [...change.sections].reverse() }),
+    ).toThrow(/order/);
+    expect(() => applyEase(raw, [], { ...change, sections: [] })).toThrow();
+  });
+  it('rejects a shifted notch or grain and a removed sewing line in the written file', async () => {
+    const { plan: output, dxfText } = verifiedPatternDxf(
+      shirtPatternWriteJob(raw, {
+        bytes: Uint8Array.from(await readFile(path)).buffer,
+        fileName: 'shirt.dxf',
+      }),
+    );
+    for (const [layer, label] of [
+      ['4', 'notch'],
+      ['7', 'grain'],
+      ['14', 'stitch'],
+    ] as const) {
+      const changed = dxfText.replace(
+        new RegExp('(\\n *8\\r?\\n)' + layer + '(\\r?\\n)'),
+        '$1invalid$2',
+      );
+      expect(changed).not.toEqual(dxfText);
+      expect(() => checkProductionLayers(changed, output.blocks)).toThrow(new RegExp(label));
+    }
+  });
   it('writes and reads all cut outlines after a real armhole move', async () => {
     const action = construct(start(), 'BP_1', 'armhole', 8, landmarks(raw, 'BP_1', 'armhole')[0]);
+    expect(() => protectCorrection(start().plan, action.next.plan, 'notches')).not.toThrow();
+    expect(() => protectCorrection(start().plan, action.next.plan, 'measures')).toThrow(
+      'measurements',
+    );
+    const changed = construct(start(), 'BP_1', 'chest', 8);
+    expect(() => protectCorrection(start().plan, changed.next.plan, 'width')).toThrow(/width/);
     const report = inspectPattern(action.next.plan, new Set(), { unit: 'mm', limit: 3 });
     expect(report.some((v) => v.level === 'check' && v.seam)).toBe(true);
     const count = checkDxf(action.next.plan.candidate, {

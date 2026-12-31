@@ -1,3 +1,4 @@
+import { protectCorrection, type Protection } from './desk-protect';
 import { dist } from 'lib/grade-map/geom';
 import type { ShirtPoint as Point } from './fixture';
 import type { Station } from './contour-geometry';
@@ -146,6 +147,7 @@ export function cascade(
   skipped: ReadonlySet<string>,
   tolerance: Tolerance,
   first?: string,
+  protect: Protection = 'free',
 ) {
   const seed = preview.past.at(-1);
   if (!seed || !('fitting' in seed) || preview.past.length !== parent.past.length + 1)
@@ -207,15 +209,17 @@ export function cascade(
         steps,
         'Linked seams · ' + changes.length + ' · ' + seed.fitting.slice(0, 110),
       );
+      protectCorrection(preview.plan, next.plan, protect);
       if (signature(next) !== locked) throw Error('The adjustment would change the original edit.');
       return { next, changes };
     }
     if (round === 5 || steps.length >= 16)
       throw Error('Too many linked corrections. Review the joins in smaller groups.');
+    const reasons = new Set<string>();
     const options: Partial<Record<Choice, Trial>> = {};
     for (const choice of ['first', 'second', 'both'] as const) {
       try {
-        const option = balance(current, id, seam.id, choice, skipped, tolerance);
+        const option = balance(current, id, seam.id, choice, skipped, tolerance, protect);
         if (option.correction?.risk || signature(option.next) !== locked) continue;
         const rechecked = reviewContour(
           parent.plan.candidate,
@@ -234,12 +238,16 @@ export function cascade(
         )
           continue;
         options[choice] = option;
-      } catch {
+      } catch (e) {
+        if (e instanceof Error) reasons.add(e.message);
         continue;
       }
     }
     const best = rankCorrections(options)[0];
-    if (!best) throw Error(seam.name + ' · no safe adjustment. Check this seam manually.');
+    if (!best)
+      throw Error(
+        seam.name + ' · no safe adjustment. ' + ([...reasons][0] ?? 'Check this seam manually.'),
+      );
     current = options[best.choice]!.next;
     const command = current.past.at(-1)!;
     if (!('fitting' in command) || steps.length + command.steps.length > 16)

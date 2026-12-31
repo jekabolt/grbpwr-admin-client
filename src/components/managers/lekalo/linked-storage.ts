@@ -183,6 +183,33 @@ function writeRecords(
   }
 }
 
+// Archive keys are derived locally for a new project identity. Never persist
+// these dynamic keys in the contour journal. A fitting can contain the same
+// base geometry twice, once in gradingOrigin and once in the saved range.
+export function installArchiveEntries(
+  identity: string,
+  entries: readonly (readonly [string, unknown])[],
+  store: Store = wsLocal,
+) {
+  const rows = new Map<string, Change>();
+  for (const [key, value] of entries) {
+    if (value === undefined) continue;
+    const after = JSON.stringify(value);
+    const prior = rows.get(key);
+    if (prior) {
+      if (prior.after !== after) throw Error('Conflicting versions of the same archived drawing.');
+      continue;
+    }
+    rows.set(key, { key, before: store.getItem(key), after });
+  }
+  writeRecords(
+    store,
+    contourPending(identity),
+    [...rows.values()].filter((r) => r.before !== r.after),
+    null,
+  );
+}
+
 // Piece operations can write the same record as the grading editor while
 // Grading is closed. Use the version that was loaded, even on the first Apply.
 export function patternStep(

@@ -204,6 +204,122 @@ export async function fitting({ editor, center, useWebKit, width }) {
   }
   const initial = await outline();
   await mount();
+  if (process.argv.includes('--production')) {
+    await ctl(/^balance$/i);
+    const paper = await board.locator('[data-desk-piece]').elementHandle();
+    const samePaper = async (label) => {
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert.equal(await board.locator('[data-desk-piece]').count(), 1);
+      assert.ok(
+        await board.locator('[data-desk-piece]').evaluate((el, node) => el === node, paper),
+      );
+      await page.screenshot({
+        path: 'test-results/r33/' + (useWebKit ? 'wk' : 'cr') + width + '-' + label + '.png',
+      });
+    };
+    const list = board.getByLabel('Sewing seam');
+    const labels = await list.locator('option').allTextContents();
+    for (const name of labels.filter((s) => /armhole/i.test(s))) {
+      await seam(name);
+      await ctl(/^plan seam ease$/i);
+      if (
+        await board
+          .locator('[data-ease-plan]')
+          .getByRole('button', { name: /distribute total/i })
+          .count()
+      )
+        break;
+    }
+    const ease = board.locator('[data-ease-plan]');
+    assert.ok(await ease.isVisible(), labels.join(','));
+    assert.ok(
+      await ease.getByRole('button', { name: /distribute total/i }).count(),
+      await ease.innerText(),
+    );
+    await ctl(/^use original$/i);
+    assert.ok((await board.locator('[data-ease-section] polyline').count()) >= 2);
+    const size = await ease.getByRole('textbox').boundingBox();
+    assert.ok(size.width >= 70 && size.x + size.width <= width, JSON.stringify(size));
+    const longer = ease.getByLabel('Longer side');
+    await longer.selectOption('b');
+    await longer.selectOption('a');
+    await samePaper('ease');
+    await ctl(/^distribute total$/i);
+    const field = ease.getByRole('textbox');
+    if (touch) {
+      await field.tap();
+      const pad = board.locator('[data-contour-keypad]');
+      await press(pad.getByRole('button', { name: '2', exact: true }));
+      await press(pad.getByRole('button', { name: /^done$/i }));
+    } else await field.fill('2');
+    await ctl(/^keep planned ease$/i);
+    await board.waitFor({ state: 'hidden', timeout: 12000 });
+    assert.ok((await draft()).past.at(-1).ease.sections.length > 1);
+    await main(/^undo$/i);
+    await main(/^redo$/i);
+    await mount();
+    await ctl(/^balance$/i);
+    await seam('Right side');
+    await ctl(/^compare corrections$/i);
+    const preserve = board.getByLabel('Keep during correction');
+    await preserve.selectOption('width');
+    await samePaper('protect');
+    await preserve.selectOption('free');
+    await ctl(/^copy seam curve$/i);
+    await ctl(/^mirror$/i);
+    await ctl(/^preview curve transfer$/i);
+    const accept = board.getByRole('button', { name: /^keep fitting$/i });
+    assert.ok(await accept.isDisabled(), 'A straight line copied onto itself has no effect');
+    const beforeCopy = (await draft()).past.length;
+    for (const label of labels.filter((s) => /armhole|shoulder|yoke/i.test(s))) {
+      await seam(label);
+      const copy = board.getByRole('button', { name: /^copy seam curve$/i });
+      if (!(await copy.count())) continue;
+      await press(copy);
+      await ctl(/^preview curve transfer$/i);
+      if (await accept.isEnabled()) break;
+      await ctl(/^mirror$/i);
+      await ctl(/^preview curve transfer$/i);
+      if (await accept.isEnabled()) break;
+    }
+    await samePaper('copy');
+    assert.ok(await accept.isEnabled(), await board.innerText());
+    await press(accept);
+    await board.waitFor({ state: 'hidden', timeout: 12000 });
+    const changed = await draft();
+    assert.equal(changed.past.length, beforeCopy + 1);
+    assert.match(changed.past.at(-1).fitting, /curve/i);
+    await main(/^undo$/i);
+    assert.equal((await draft()).past.length, beforeCopy);
+    await main(/^redo$/i);
+    assert.deepEqual((await draft()).past.at(-1), changed.past.at(-1));
+    await settle();
+    await page.reload({ waitUntil: 'commit', timeout: 120000 });
+    await enter(true);
+    await table(/^resume$/i);
+    await desk.locator('[data-session-bar]').waitFor({ timeout: 12000 });
+    assert.deepEqual((await draft()).past, changed.past);
+    const storedEase = () =>
+      page.evaluate(() =>
+        Object.entries(localStorage).some(
+          ([key, v]) =>
+            !key.includes('draft') && key.includes('seam') && v.includes('"sectionEase"'),
+        ),
+      );
+    await main(/^apply all$/i);
+    if (await desk.locator('[data-desk-panel="warnings"]').isVisible())
+      await table(/^apply anyway$/i);
+    await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 12000 });
+    assert.equal(await draft(), null);
+    assert.ok(await storedEase(), 'Planned ease must survive Apply');
+    await main(/^undo$/i);
+    assert.ok(!(await storedEase()), 'Undo must also restore the seam plan');
+    await main(/^redo$/i);
+    assert.ok(await storedEase(), 'Redo must restore the planned ease');
+    await settle();
+    await page.close();
+    return;
+  }
   await snap('entry');
   assert.equal(await board.getByLabel('Fitting operation').inputValue(), 'armhole');
   const grip = board.locator('[data-fit-grip]');

@@ -1,13 +1,20 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Button, Input, Select, ViewSwitch } from 'ui';
+import { Button, DataTable, Input, Select, ViewSwitch } from 'ui';
 import type { WorkspacePatternGeometry } from '../workspace-pieces';
 import { type PieceGrading, readPieceGrading } from './operations';
-import { signed, strip } from './panels';
+import { signed, strip, gradeShift } from './panels';
 import { gridLabel } from './height-grid';
 import { pieceSeams } from './pairs';
+import { pieceTitle, seamTitle } from './seam-board';
 import { RuleSetFiles } from './rule-set-files';
 import { saveGradeSheet } from './document';
-import { assignmentKey, ruleKey, type RuleAssignment, type CatalogRule } from './rule-catalog';
+import {
+  assignmentKey,
+  compareSavedVersions,
+  ruleKey,
+  type RuleAssignment,
+  type CatalogRule,
+} from './rule-catalog';
 import {
   assignmentOf,
   catalogOf,
@@ -23,6 +30,143 @@ type Session = { rule: CatalogRule; version: number };
 type Review = { plan: RulePlan; mode: 'link' | 'copy' | 'update'; decisions: Map<string, boolean> };
 const coords = (p: { x: number; y: number }) => signed(p.x) + ' / ' + signed(p.y);
 const row = 'flex flex-wrap items-center gap-1 border-b border-hairline py-1';
+
+function VersionComparison({
+  rule,
+  version,
+  linked,
+}: {
+  rule: CatalogRule;
+  version: number;
+  linked?: number;
+}) {
+  const [pair, setPair] = useState<[number, number]>(() => {
+    if (version === 1) return [1, rule.versions.length];
+    return [linked && linked < version ? linked : version - 1, version];
+  });
+  const [xy, setXY] = useState(false);
+  const [from, to] = pair.map((n) => rule.versions[n - 1]);
+  const { sameBase, rows } = compareSavedVersions(from, to);
+  const separate = xy || !sameBase;
+  const base = (v: typeof from) => gridLabel(v, v.base);
+  const value = (p?: (typeof from.offsets)[number]) => {
+    if (!p) return '—';
+    if (!xy) {
+      const shift = gradeShift({ x: 0, y: 0 }, p);
+      return shift === '—' ? '0 mm' : shift;
+    }
+    return [p.x, p.y].map((n) => String(Number(n.toFixed(7)))).join(' / ');
+  };
+  return (
+    <div data-rule-versions='' className='flex min-h-0 min-w-0 flex-col px-2 pb-2'>
+      <div className='flex flex-wrap items-center gap-1 py-1'>
+        {pair.map((v, i) => (
+          <Select
+            key={i}
+            native
+            className='min-w-0 flex-1'
+            aria-label={i ? 'To version' : 'From version'}
+            value={v}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              if (pair[1 - i] === next) setPair([pair[1], pair[0]]);
+              else setPair(i ? [pair[0], next] : [next, pair[1]]);
+            }}
+          >
+            {rule.versions.map((_, n) => (
+              <option key={n} value={n + 1}>
+                {i ? 'To' : 'From'} v{n + 1}
+              </option>
+            ))}
+          </Select>
+        ))}
+        {!!rows.length && (
+          <Button
+            type='button'
+            size='xs'
+            variant={xy ? 'main' : 'secondary'}
+            aria-pressed={xy}
+            onClick={() => setXY(!xy)}
+          >
+            X/Y
+          </Button>
+        )}
+      </div>
+      <div className='min-h-0 overflow-auto overscroll-contain'>
+        {!sameBase && (
+          <p className='pb-2 text-labelColor'>Different bases. Each column uses its own base.</p>
+        )}
+        {!rows.length ? (
+          <p className='py-2'>Same offsets from {base(from)}</p>
+        ) : (
+          <DataTable
+            stickyHeader
+            className='table-fixed tabular-nums [overflow-wrap:anywhere] [&_td]:py-2'
+          >
+            <caption className='sr-only'>Saved versions of {rule.name}</caption>
+            <thead>
+              <tr>
+                <th data-align='left' className='w-1/4'>
+                  Size
+                </th>
+                {separate ? (
+                  pair.map((v, i) => (
+                    <th data-align='left' key={v}>
+                      v{v} · {base(i ? to : from)}
+                      {xy && <span className='block'>X / Y mm</span>}
+                    </th>
+                  ))
+                ) : (
+                  <th data-align='left'>Change · Base {base(from)}</th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ size, a, b, first, second, comparable }) => {
+                const differentHeight = first && second && first !== second;
+                return (
+                  <tr key={size} data-version-size={size}>
+                    <td data-align='left' className='font-semibold'>
+                      {differentHeight ? size : first ?? second}
+                    </td>
+                    {separate ? (
+                      <>
+                        <td data-align='left'>
+                          {differentHeight && <b className='block'>{first}</b>}
+                          {value(a)}
+                        </td>
+                        <td data-align='left' className='text-highlightColor'>
+                          {differentHeight && <b className='block'>{second}</b>}
+                          {value(b)}
+                        </td>
+                      </>
+                    ) : (
+                      <td data-align='left'>
+                        {!a ? (
+                          'Added'
+                        ) : !b ? (
+                          'Removed'
+                        ) : !comparable ? (
+                          <span>
+                            v{pair[0]} · {first}
+                            <br />v{pair[1]} · {second}
+                          </span>
+                        ) : (
+                          gradeShift(a, b)
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </DataTable>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function description(model: PieceGrading, a: RuleAssignment) {
   try {
     const piece =
@@ -41,26 +185,11 @@ function description(model: PieceGrading, a: RuleAssignment) {
   }
 }
 
-function shift(from: { x: number; y: number }, to: { x: number; y: number }) {
-  const x = to.x - from.x,
-    y = to.y - from.y;
-  if (Math.hypot(x, y) <= 1e-6) return '—';
-  const amount = (n: number) =>
-    Math.abs(n) < 0.005 ? '<0.005' : signed(Math.abs(n)).replace(/^\+/, '');
-  return (
-    [
-      Math.abs(x) > 5e-7 && (x > 0 ? 'RIGHT ' : 'LEFT ') + amount(x),
-      Math.abs(y) > 5e-7 && (y > 0 ? 'UP ' : 'DOWN ') + amount(y),
-    ]
-      .filter(Boolean)
-      .join(' · ') + ' mm'
-  );
-}
-
 export function RuleLibrary({
   model,
   point,
   edit,
+  visible,
   stack,
   review,
   onReview,
@@ -70,6 +199,7 @@ export function RuleLibrary({
   model: PieceGrading;
   point: string;
   edit: boolean;
+  visible: readonly string[];
   stack?: GradeStack;
   review?: Review;
   onReview: (next?: Review) => void;
@@ -83,6 +213,7 @@ export function RuleLibrary({
   );
   const [form, setForm] = useState<'new' | 'append' | 'files'>();
   const [filter, setFilter] = useState('');
+  const [comparing, setComparing] = useState(false);
   const [xy, setXY] = useState(false);
   const [name, setName] = useState('');
   const [garment, setGarment] = useState('');
@@ -96,14 +227,15 @@ export function RuleLibrary({
   const members = rule ? library.assignments.filter((a) => a.rule === ruleKey(rule)) : [];
   const links = members.filter((a) => a.mode === 'link');
   const target = { pieceId: model.sheet.pieceId, point };
-  const from = target.pieceId + ' / ' + point;
+  const title = (id: string) => pieceTitle(model.fixture, id);
+  const from = title(target.pieceId) + ' · ' + point;
   const results = library.rules.filter((r) =>
     (r.name + ' ' + r.garment).toLowerCase().includes(filter.trim().toLowerCase()),
   );
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = position.current;
     if (detail.current) detail.current.scrollTop = previous.current;
-  }, [!!review, form, rule, releasing]);
+  }, [!!review, form, rule, releasing, comparing]);
   function compare(
     mode: Review['mode'],
     targets: (typeof target)[],
@@ -117,7 +249,8 @@ export function RuleLibrary({
   }
   function back() {
     run(() => {
-      if (review) onReview();
+      if (comparing) setComparing(false);
+      else if (review) onReview();
       else if (releasing) setReleasing(undefined);
       else if (form) setForm(undefined);
       else {
@@ -131,11 +264,7 @@ export function RuleLibrary({
     ...(actions ? [actions, ...(actions.others ?? [])].flatMap((a) => a.pieces) : []),
   ]);
   const seams = [
-    ...new Set(
-      [...pieces].flatMap((id) =>
-        pieceSeams(model.fixture, id).map((s) => s.operationNumber + ' · ' + s.name),
-      ),
-    ),
+    ...new Set([...pieces].flatMap((id) => pieceSeams(model.fixture, id).map(seamTitle))),
   ];
   const browse = !form && !releasing && !review;
   const chooser = (
@@ -165,6 +294,7 @@ export function RuleLibrary({
             variant='secondary'
             onClick={() => {
               setForm('new');
+              setComparing(false);
               select(undefined);
             }}
           >
@@ -190,6 +320,7 @@ export function RuleLibrary({
             className='w-full justify-between'
             onClick={() => {
               previous.current = 0;
+              setComparing(false);
               select({ rule: r, version: r.versions.length });
             }}
           >
@@ -237,7 +368,7 @@ export function RuleLibrary({
             RULE SETS
           </Button>
         )}
-        {rule && browse && (
+        {rule && browse && !comparing && (
           <Select
             native
             className='ml-auto w-auto'
@@ -316,7 +447,8 @@ export function RuleLibrary({
       ) : releasing ? (
         <div className='min-h-0 overflow-auto p-2'>
           <p>
-            {releasing.pieceId} / {releasing.point} · Keep current values and remove the assignment?
+            {title(releasing.pieceId)} · {releasing.point} · Keep current values and remove the
+            assignment?
           </p>
           <Button
             type='button'
@@ -348,7 +480,7 @@ export function RuleLibrary({
             <div key={assignmentKey(t)}>
               <div className='pt-2'>
                 <b>
-                  {t.pieceId} / {t.point}
+                  {title(t.pieceId)} · {t.point}
                 </b>{' '}
                 · {t.mode.toUpperCase()}
               </div>
@@ -359,51 +491,65 @@ export function RuleLibrary({
                   const keep = review.decisions.get(c.key) ?? c.keep;
                   return (
                     <div key={c.size} className={row + ' tabular-nums'} data-rule-size={c.size}>
-                      <b>{gridLabel(model.sheet, c.size)}</b>{' '}
-                      {xy
-                        ? coords(c.value) + ' → ' + coords(c.next) + ' mm'
-                        : shift(c.value, c.next)}
+                      <b className='min-w-6'>{gridLabel(model.sheet, c.size)}</b>
+                      {!visible.includes(c.size) && (
+                        <span className='text-labelColor'>(hidden)</span>
+                      )}
                       {c.locked
-                        ? ' · LOCKED · KEEP'
-                        : review.mode === 'update' &&
-                          c.local && (
-                            <ViewSwitch
-                              label={'Exception ' + t.pieceId + ' ' + t.point + ' ' + c.size}
-                              value={keep ? 'keep' : 'use'}
-                              options={[
-                                { value: 'keep', label: 'KEEP LOCAL' },
-                                { value: 'use', label: 'USE RULE' },
-                              ]}
-                              onChange={(v) =>
-                                compare(
-                                  'update',
-                                  review.plan.rows.map((r) => r.target),
-                                  new Map(review.decisions).set(c.key, v === 'keep'),
-                                )
-                              }
-                            />
-                          )}
+                        ? 'Locked · unchanged'
+                        : keep && review.mode === 'update'
+                          ? xy
+                            ? coords(c.value) + ' mm · unchanged'
+                            : 'Unchanged'
+                          : xy
+                            ? coords(c.value) + ' → ' + coords(c.next) + ' mm'
+                            : gradeShift(c.value, c.next)}
+                      {!c.locked && review.mode === 'update' && c.local && (
+                        <ViewSwitch
+                          label={'Exception ' + title(t.pieceId) + ' ' + t.point + ' ' + c.size}
+                          value={keep ? 'keep' : 'use'}
+                          options={[
+                            { value: 'keep', label: 'KEEP LOCAL' },
+                            { value: 'use', label: 'USE RULE' },
+                          ]}
+                          onChange={(v) =>
+                            compare(
+                              'update',
+                              review.plan.rows.map((r) => r.target),
+                              new Map(review.decisions).set(c.key, v === 'keep'),
+                            )
+                          }
+                        />
+                      )}
                     </div>
                   );
                 })}
             </div>
           ))}
-          {pieces.size > 0 && (
-            <div className='mt-2 break-words'>CUT · {[...pieces].join(', ')}</div>
-          )}
           {seams.length > 0 && (
-            <div className='break-words text-labelColor'>CHECK SEAMS · {seams.join(', ')}</div>
+            <div className='mt-2 break-words text-labelColor'>Check seams · {seams.join(', ')}</div>
           )}
           {actions?.dependencies?.locals.map((d) => (
             <div key={JSON.stringify(d)}>
-              LOCAL · {d.pieceId} / {d.point} / {d.size}
+              Local · {title(d.pieceId)} · {d.point} · {gridLabel(model.sheet, d.size)}
             </div>
           ))}
         </div>
       ) : (
         <div className='grade-library-body min-h-0 flex-1' data-detail={!!rule}>
           {chooser}
-          {rule && (
+          {rule && comparing && (
+            <VersionComparison
+              rule={rule}
+              version={version}
+              linked={
+                current?.rule === rule && current.target.mode === 'link'
+                  ? current.target.version
+                  : undefined
+              }
+            />
+          )}
+          {rule && !comparing && (
             <div
               ref={detail}
               onScroll={(e) => {
@@ -411,9 +557,21 @@ export function RuleLibrary({
               }}
               className='min-w-0 overflow-auto overscroll-contain px-2 pb-2'
             >
-              <div className='flex items-center gap-1 text-labelColor'>
-                {rule.garment} · FROM{' '}
-                {gridLabel(rule.versions[version - 1], rule.versions[version - 1].base)}
+              <div className='flex flex-wrap items-center gap-1 text-labelColor'>
+                <span className='min-w-0 flex-1 break-words'>
+                  {rule.garment} · FROM{' '}
+                  {gridLabel(rule.versions[version - 1], rule.versions[version - 1].base)}
+                </span>
+                {rule.versions.length > 1 && (
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='secondary'
+                    onClick={() => setComparing(true)}
+                  >
+                    COMPARE
+                  </Button>
+                )}
                 <Button
                   className='ml-auto'
                   size='xs'
@@ -466,7 +624,7 @@ export function RuleLibrary({
                 {rule.versions[version - 1].offsets.map((p) => (
                   <span key={p.size}>
                     <b>{gridLabel(rule.versions[version - 1], p.size)}</b>{' '}
-                    {xy ? coords(p) + ' mm' : shift({ x: 0, y: 0 }, p)}
+                    {xy ? coords(p) + ' mm' : gradeShift({ x: 0, y: 0 }, p)}
                   </span>
                 ))}
               </div>
@@ -474,7 +632,7 @@ export function RuleLibrary({
               {members.map((a) => (
                 <div key={assignmentKey(a)} className={row}>
                   <span>
-                    {a.pieceId} / {a.point} · {a.mode.toUpperCase()} v{a.version}
+                    {title(a.pieceId)} · {a.point} · {a.mode.toUpperCase()} v{a.version}
                   </span>
                   <span className='w-full break-words text-labelColor'>
                     {description(model, a)}
@@ -486,7 +644,7 @@ export function RuleLibrary({
                           size='xs'
                           type='button'
                           variant='secondary'
-                          aria-label={'Review ' + a.pieceId + ' ' + a.point}
+                          aria-label={'Review ' + title(a.pieceId) + ' ' + a.point}
                           onClick={() => compare('update', [a])}
                         >
                           REVIEW
@@ -496,7 +654,7 @@ export function RuleLibrary({
                         size='xs'
                         type='button'
                         variant='secondary'
-                        aria-label={'Detach ' + a.pieceId + ' ' + a.point}
+                        aria-label={'Detach ' + title(a.pieceId) + ' ' + a.point}
                         onClick={() => setReleasing(a)}
                       >
                         DETACH

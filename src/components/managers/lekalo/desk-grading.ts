@@ -1,3 +1,5 @@
+import { applyEase, easeSignature } from './desk-ease';
+import type { SizeMove } from './size-move';
 import { gradeDrawings } from './desk-grade-lines';
 import { markPath } from './pattern-marks';
 import { checkChangedPieces } from './studio-check';
@@ -33,11 +35,15 @@ type Shape = {
   before: Point[];
   after?: Point[];
   overlay: Point[];
+  // A local edit must not re-centre the size under the pointer.
+  alignment?: { cx: number; cy: number };
   allowance?: Point[];
   notches?: Point[][];
   drawings?: Point[][];
   references?: Point[][];
   sewing: boolean;
+  vertices?: string[];
+  material?: Point[];
 };
 export type GradeRow = {
   size: string;
@@ -47,6 +53,8 @@ export type GradeRow = {
   notes: string[];
   change?: NonNullable<DeskCommit['range']>[number];
   embedded?: boolean;
+  moves?: SizeMove[];
+  editable?: boolean;
   audit?: ReturnType<typeof gradeAudit>;
   references?: ReturnType<typeof projectReferences>['notes'];
   checks?: {
@@ -89,8 +97,8 @@ function box(p: Point[]) {
     h = Math.max(...y) - t;
   return { l, t, w, h, cx: l + w / 2, cy: t + h / 2 };
 }
-function centered(p: Point[], base: Point[]) {
-  const a = box(p),
+function centered(p: Point[], base: Point[], alignment?: Shape['alignment']) {
+  const a = alignment ?? box(p),
     b = box(base);
   return p.map((v) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy }));
 }
@@ -231,7 +239,7 @@ function addGradeChecks(
           row.warnings.push((existing ? 'Existing · ' : '') + c.seam.name + ' · ' + detail);
         return [];
       }
-      const a = box(s.after ?? s.before),
+      const a = s.alignment ?? box(s.after ?? s.before),
         b = box(s.base);
       const paths = parts
         .filter((p) => p.pieceId === s.id)
@@ -284,12 +292,18 @@ export async function inspectGrade(
   pins: Watch[],
   proportional = false,
   label?: (id: string) => string,
+  moves: SizeMove[] = [],
 ): Promise<GradeRow> {
   const row: GradeRow = { size, shapes: [], warnings: [], notes: [] };
+  row.moves = moves;
   const { source, plan } = state;
   const references = gradeReferences(state, review.changedIds);
   const ids = Array.from(
-    new Set([...review.changedIds, ...references.map((r) => r.anchor.pieceId)]),
+    new Set([
+      ...review.changedIds,
+      ...references.map((r) => r.anchor.pieceId),
+      ...moves.map((m) => m.piece),
+    ]),
   );
   const inspection = !ids.length;
   if (inspection) ids.push(active);
@@ -323,10 +337,22 @@ export async function inspectGrade(
       sewing,
       base: points(base),
       before,
+      vertices: ring?.map((v) => v.vertexId),
       overlay: centered(before, points(base)),
     });
   }
   try {
+    row.editable = !!(
+      doc &&
+      target &&
+      grade?.check &&
+      !grade.independent &&
+      doc.raw.gradeSource?.sha256 === source.sha256 &&
+      doc.raw.archiveId === source.archiveId &&
+      target.projection.sizeToken === size
+    );
+    if (embedded && (moves.length || plan.easeEdits?.length))
+      throw Error('Stitch editing needs a verified size document.');
     const prior = target && checkShirtSize(target, review.tolerance.unit, review.tolerance.limit);
     if (prior && target) {
       row.audit = gradeAudit(prior);
@@ -458,6 +484,19 @@ export async function inspectGrade(
       );
       if (doc && base && working) {
         const other = ringAt(working, id, sewing)!;
+        s.material = points(other);
+        s.vertices = other.map((v) => v.vertexId);
+        const local = moves.filter((v) => v.piece === id);
+        if (local.length) s.alignment = box(next);
+        for (const m of local) {
+          const i = s.vertices.indexOf(m.vertex);
+          if (i < 0 || m.sewing !== sewing || dist(s.material[i]!, m) > 0.001)
+            throw Error('The selected size point has changed.');
+          next[i] = { x: next[i]!.x + m.dx, y: next[i]!.y + m.dy };
+        }
+        assertPatternOutline(next, points(other));
+        if (winding(next) !== winding(points(other)))
+          throw Error('The local change would reverse the outline.');
         if (!matches(a, other)) throw Error(s.name + ' · material anchors differ.');
         const original = base.pieces.find((v) => v.pieceId === id)!;
         const edit = edits[id] ?? { name: s.name, ...shirtPieceDimensions(original), moves: [] };
@@ -486,7 +525,33 @@ export async function inspectGrade(
     }
     if (doc && target && base && grade?.check && grade.before !== undefined && structure && prior) {
       edits = syncSymmetryEdits(base, structure.symmetryLinks ?? [], doc.edits, edits);
+      let seamEdits = doc.seams;
       let next = doc.rebuild(base, edits);
+      if (plan.easeEdits?.length) {
+        if (
+          grade.seamsBefore === undefined ||
+          (grade.seamsBefore !== null && !same(JSON.parse(grade.seamsBefore), doc.seams))
+        )
+          throw Error('Review the saved seams first.');
+        for (const change of plan.easeEdits) {
+          const a = source.seams.find((v) => v.id === change.seam),
+            b = target.seams.find((v) => v.id === change.seam);
+          if (
+            !a ||
+            !b ||
+            a.direction !== b.direction ||
+            a.sideA.pieceId !== b.sideA.pieceId ||
+            a.sideB.pieceId !== b.sideB.pieceId ||
+            easeSignature(a) !== easeSignature(b)
+          )
+            throw Error('Independent ease or different seam in this size.');
+          seamEdits = applyEase(next, seamEdits, change);
+        }
+        next = doc.rebuild(base, edits, undefined, seamEdits);
+        columns.push({ index: 3, before: grade.seamsBefore, after: JSON.stringify(seamEdits) });
+        row.notes.push('Planned ease · ' + plan.easeEdits.length);
+      }
+      if (moves.length) row.notes.push(size + ' only · ' + moves.length + ' local adjustments');
       const projected = projectReferences(
         references,
         plan.candidate,
@@ -540,7 +605,7 @@ export async function inspectGrade(
         if (changed.size) row.notes.push('Internal changes · ' + changed.size);
         if (!same(before, after)) row.notes.push('Notches mapped to matching edges');
         columns.push({ index: 1, before: grade.marksBefore, after: JSON.stringify(marks) });
-        next = doc.rebuild(base, edits, marks);
+        next = doc.rebuild(base, edits, marks, seamEdits);
       }
       for (const s of row.shapes) {
         const ring = ringAt(next, s.id, s.sewing);
@@ -556,7 +621,7 @@ export async function inspectGrade(
         );
       }
       for (const s of row.shapes) {
-        const a = box(s.after!),
+        const a = s.alignment ?? box(s.after!),
           b = box(s.base);
         const translate = (v: Point) => ({ x: v.x + b.cx - a.cx, y: v.y + b.cy - a.cy });
         s.references = referenceLines(next, projected.result, s.id).map((line) =>
@@ -568,7 +633,7 @@ export async function inspectGrade(
           .map((m) => markPath(next, m).map(translate));
         s.notches = shirtConstructionFeatures(next, s.id)?.notches.map((n) => n.seg.map(translate));
       }
-      row.warnings.push(...checkChangedPieces(target, next, review.changedIds));
+      row.warnings.push(...checkChangedPieces(target, next, new Set(ids)));
       assertRules(next, doc.geometry.contourRules, doc.poms);
       for (const lock of doc.seams.filter((v) => v.equalLength)) {
         const seam = next.seams.find((v) => v.id === lock.id);
@@ -593,7 +658,7 @@ export async function inspectGrade(
         source,
         plan.candidate,
         next,
-        review.changedIds,
+        new Set(ids),
         review.tolerance,
         all,
       );
@@ -648,7 +713,7 @@ export async function inspectGrade(
         [],
       );
     }
-    for (const s of row.shapes) s.overlay = centered(s.after!, s.base);
+    for (const s of row.shapes) s.overlay = centered(s.after!, s.base, s.alignment);
   } catch (e) {
     row.blocked = (e as Error).message;
     delete row.references;

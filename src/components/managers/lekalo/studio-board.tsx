@@ -14,6 +14,7 @@ import { section, operations, buildConstruction, type Operation } from './studio
 import type { FitProps } from './desk-fit-view';
 const ink = 'var(--color-highlightColor)';
 const prompt: Record<Operation, [string, string]> = {
+  insert: ['Tap one end of the insert', 'Tap the opposite edge'],
   spread: ['Tap the hinge', 'Tap where to open'],
   pivot: ['Tap the pivot', 'Tap the end to rotate'],
   length: ['Tap one side of the panel', 'Tap the opposite edge across the panel'],
@@ -60,11 +61,13 @@ export function StudioBoard({
   const darts =
     original.authoredDarts?.filter((v) => v.dart.pieceId === id && v.dart.kind === 'edge') ?? [];
   const chosen = darts.find((v) => v.dart.id === dart) ?? darts[0];
-  const complete = pins.keys.length === (mode === 'dart' ? 1 : 2);
+  const spread = mode === 'spread' || mode === 'insert';
+  const [cuts, setCuts] = useState(1);
+  const complete = pins.keys.length === (mode === 'dart' ? 1 : spread ? cuts * 2 : 2);
   const current = preview && !before ? preview.plan.candidate : base;
   const marks = pins.keys.map((k) => ring.find((v) => v.vertexId === k)!.pointMm);
   const path =
-    complete && mode !== 'dart' && mode !== 'spread' && mode !== 'length'
+    complete && mode !== 'dart' && !spread && mode !== 'length'
       ? section(ring, pins.keys, reverse).map((v) => v.pointMm)
       : marks;
   const impact = useMemo(
@@ -80,6 +83,7 @@ export function StudioBoard({
   }
   function restart() {
     clear();
+    setCuts(1);
     setPins({ keys: [], steps: [], state });
     keypad(undefined);
   }
@@ -98,6 +102,7 @@ export function StudioBoard({
   function tap(p: Point, unit: number) {
     if (preview || pad !== undefined) return;
     try {
+      if (complete) setCuts(1);
       const start = complete ? { keys: [], steps: [], state } : pins;
       const { ring, sewing } = material(start.state.plan.candidate, id);
       const pts = ring.map((v) => v.pointMm);
@@ -180,7 +185,7 @@ export function StudioBoard({
             restart();
             choose(op);
             flip(false);
-            enter(op === 'spread' ? '30' : op === 'dart' ? '100' : '5');
+            enter(op === 'spread' || op === 'insert' ? '30' : op === 'dart' ? '100' : '5');
           }}
         >
           {Object.entries(operations).map(([k, label]) => (
@@ -195,9 +200,32 @@ export function StudioBoard({
         </Command>
       </header>
       <div className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-2'>
-        <span className='shrink-0'>
-          {name(id)} · {sewing ? 'Stitch line' : 'Cut line'}
-        </span>
+        <div className='mr-auto flex min-w-0 flex-col sm:flex-row sm:gap-3'>
+          <span className='truncate'>
+            {name(id)} · {sewing ? 'Stitch line' : 'Cut line'}
+          </span>
+          {spread && cuts > 1 && (
+            <span className='truncate tabular-nums'>
+              <span className='sm:hidden'>
+                {cuts} × {amount || '…'} mm
+              </span>
+              <span className='hidden sm:inline'>
+                {cuts} openings · {amount || '…'} mm each
+              </span>
+            </span>
+          )}
+        </div>
+        {spread && complete && !preview && cuts < 3 && (
+          <Command
+            label='Add slash'
+            onClick={() => {
+              clear();
+              setCuts(cuts + 1);
+            }}
+          >
+            + Slash
+          </Command>
+        )}
         {mode === 'dart' && darts.length > 1 && (
           <Select
             native
@@ -226,7 +254,7 @@ export function StudioBoard({
         </Command>
         {preview && !before && (group || impact?.seams.some((s) => s.warning)) && (
           <Command
-            label='Preview linked fixes'
+            label={group ? 'Undo linked fixes' : 'Preview linked fixes'}
             onClick={() => {
               warn('');
               if (group) {
@@ -243,7 +271,10 @@ export function StudioBoard({
               }
             }}
           >
-            {group ? 'Undo linked fixes' : 'Preview linked fixes'}
+            <span className='sm:hidden'>{group ? 'Undo fixes' : 'Try fixes'}</span>
+            <span className='hidden sm:inline'>
+              {group ? 'Undo linked fixes' : 'Preview linked fixes'}
+            </span>
           </Command>
         )}
         {preview && (
@@ -282,7 +313,19 @@ export function StudioBoard({
                       fill='none'
                     />
                   ))}
-              {path.length > 1 && (
+              {spread &&
+                Array.from({ length: Math.floor(marks.length / 2) }, (_, i) => (
+                  <polyline
+                    key={i}
+                    data-construction-line=''
+                    points={coords(marks.slice(2 * i, 2 * i + 2))}
+                    stroke={ink}
+                    strokeDasharray={unit * 5}
+                    strokeWidth={unit * 2}
+                    fill='none'
+                  />
+                ))}
+              {!spread && path.length > 1 && (
                 <polyline
                   data-construction-line=''
                   points={coords(path)}
@@ -322,7 +365,7 @@ export function StudioBoard({
               ? 'Preview · ' + operations[mode]
               : complete
                 ? 'Check the blue line · enter the change'
-                : prompt[mode][pins.keys.length]}
+                : prompt[mode][pins.keys.length % 2]}
           {group && <span>{group.changes.join(' · ')}</span>}
           {impact &&
             [...impact.seams.map((s) => s.label), ...impact.checks, ...impact.measures].map(

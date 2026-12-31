@@ -102,6 +102,11 @@ export async function session({ editor, center, useWebKit, width }) {
   await ctl(/^edit left front$/i);
   const peer = await path();
   await hit(await center(active.locator('[data-contour-point]').first()));
+  const near = tools.locator('[data-contour-picker] button[aria-pressed=true]');
+  if (touch && (await near.isVisible())) {
+    assert.match(await near.innerText(), /corner/i);
+    await near.tap();
+  }
   await field.fill('3');
   await main(/^keep$/i);
   const changed = await path();

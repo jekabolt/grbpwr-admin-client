@@ -8,6 +8,7 @@ export function GradeKeypad({
   onEdit,
   onCancel,
   onApply,
+  onNavigate,
   group,
   disabled,
   tools,
@@ -21,6 +22,7 @@ export function GradeKeypad({
   onEdit: (value: string) => void;
   onCancel: () => void;
   onApply: () => void;
+  onNavigate?: (step: -1 | 0 | 1) => void;
   group: boolean;
   disabled?: boolean;
   tools?: ReactNode;
@@ -65,10 +67,16 @@ export function GradeKeypad({
             onEdit(e.target.value);
           }}
           onKeyDown={(e) => {
+            if (onNavigate && e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!disabled) onNavigate(e.shiftKey ? -1 : 1);
+            }
             if (e.key === 'Escape' || e.key === 'Enter') {
               e.preventDefault();
               e.stopPropagation();
               if (e.key === 'Escape') onCancel();
+              else if (onNavigate && !disabled) onNavigate(0);
               else if (!disabled && gradeNumber(text) !== undefined) onApply();
             }
           }}
