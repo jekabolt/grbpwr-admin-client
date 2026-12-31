@@ -90,7 +90,7 @@ export function ChainControls({
     <AtDrawing
       kind='chain'
       target='[data-chain-anchor]'
-      avoid='[data-fit-controls],[data-paper-actions],[data-fit-options],[data-chain-span] path'
+      avoid='[data-fit-controls],[data-paper-actions],[data-fit-options],[data-chain-span],[data-chain-link]'
     >
       <div data-chain-controls='' className='min-w-0 flex-1 px-1 text-control tabular-nums'>
         <div className='flex items-center justify-between gap-2 px-1 py-1 text-labelColor'>

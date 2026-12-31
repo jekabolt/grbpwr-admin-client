@@ -7,6 +7,7 @@ export type View = { x: number; y: number; zoom: number };
 export const Surface = createContext<{
   layer: SVGGElement;
   contact: MutableRefObject<PointerEvent | undefined>;
+  deferGrab: (start: PointerEvent, grab: (contact?: PointerEvent) => void) => void;
   center: View;
   w: number;
   h: number;

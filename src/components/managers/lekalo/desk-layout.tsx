@@ -355,8 +355,9 @@ export function GrabContour({
   source: ShirtFixture;
   id: string;
   unit: number;
-  edit: (id: string, at: Point, event: globalThis.PointerEvent) => void;
+  edit: (id: string, at: Point, event?: globalThis.PointerEvent) => void;
 }) {
+  const { deferGrab } = useSurface();
   const piece = source.pieces.find((v) => v.pieceId === id);
   if (!piece) return null;
   const cut = shownPrecisionCut(source, piece);
@@ -376,7 +377,9 @@ export function GrabContour({
         if (!matrix) return;
         const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
         e.stopPropagation();
-        edit(id, { x: point.x, y: -point.y }, e.nativeEvent);
+        const at = { x: point.x, y: -point.y };
+        if (e.pointerType === 'touch') deferGrab(e.nativeEvent, (event) => edit(id, at, event));
+        else edit(id, at, e.nativeEvent);
       }}
     />
   );
@@ -401,7 +404,7 @@ export function TableInk({
   editActive?: boolean;
   lengths?: Map<string, string>;
   related?: import('./contour-fit').Change;
-  edit?: (id: string, at: Point, event: globalThis.PointerEvent) => void;
+  edit?: (id: string, at: Point, event?: globalThis.PointerEvent) => void;
   source: ShirtFixture;
   table: Table;
   active: string;

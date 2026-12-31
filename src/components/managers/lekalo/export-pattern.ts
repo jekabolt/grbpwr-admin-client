@@ -21,7 +21,7 @@ import { fastenerPoint } from './fasteners';
 import { zipperInstallationLayout } from './zipper-installation';
 import { getShirtArtworkPieces } from './artwork';
 import type { ShirtDxfSource, ShirtProjectState } from './export-project';
-import { activeColorway } from './colorways';
+import { activeColorway } from './active-colorway';
 import { markLabel, markPath } from './pattern-marks';
 import { drawWaistbandLogo, logoWaistbands } from './waistband-logo';
 import { exchangeArtwork, exchangeFeatures, reviewedNotchWarnings } from './grading/exchange-art';

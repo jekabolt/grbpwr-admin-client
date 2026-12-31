@@ -3,6 +3,9 @@ import { useId, useState, type ChangeEvent } from 'react';
 import { GenericPopover, Button, CheckboxCommon, Input, Select, Text } from 'ui';
 import { z } from 'zod';
 import { catalogFabricSchema } from './catalog-picker';
+import { activeColorway } from './active-colorway';
+
+export { activeColorway };
 
 const pieceColors = z.record(z.string(), z.string().regex(/^#[0-9a-f]{6}$/i));
 export const colorwayDesignSchema = z.object({
@@ -24,10 +27,6 @@ export const shirtColorwaysSchema = z.object({
 });
 export type ShirtDesign = z.infer<typeof colorwayDesignSchema>;
 export type ShirtColorways = z.infer<typeof shirtColorwaysSchema>;
-
-export function activeColorway(state: ShirtColorways) {
-  return state.choices.find(({ id }) => id === state.current) ?? state.choices[0]!;
-}
 
 export function ShirtColorwayMenu({
   value,

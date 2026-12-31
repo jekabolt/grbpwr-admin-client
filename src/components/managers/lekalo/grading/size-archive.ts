@@ -1,4 +1,4 @@
-import { placementKey } from '../linked-storage';
+import { placementKey, tableLayoutStorageKey } from '../linked-storage';
 import { mannequinKey } from '../mannequin-sizes';
 import { wsLocal } from 'lib/workspace/storage';
 import type { ArchivedSizeRange, ShirtDxfSource, ShirtProjectDocument } from '../export-project';
@@ -24,7 +24,6 @@ import {
   type PatternMark,
 } from '../pattern-marks';
 import { shirtCalloutsKey } from '../callouts';
-import { tableLayoutStorageKey } from '../table-layout-storage';
 import { shirtReferenceKey } from '../shirt-reference';
 import { surfaceMeasurementsKey } from '../surface-measurements';
 import { draftSheetsKey } from '../draft-sheets';
