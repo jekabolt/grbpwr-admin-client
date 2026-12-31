@@ -195,6 +195,11 @@ export async function constructTest({ editor, width, useWebKit }) {
     assert.equal(await board.locator('[data-construction-line]').count(), 2);
     await ctl(/^preview$/i);
     await snap('double-' + kind);
+    for (const name of ['Other side', 'Before']) {
+      const control = board.getByRole('button', { name, exact: true });
+      const rect = await control.boundingBox();
+      assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width, name + ' clipped at ' + width);
+    }
     assert.ok(
       await board.getByRole('button', { name: 'Keep construction' }).isVisible(),
       await board.innerText(),
