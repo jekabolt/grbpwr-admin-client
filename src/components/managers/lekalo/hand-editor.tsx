@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type PointerEvent,
+  type Touch,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { dist, pointAt, project, type Path } from 'lib/grade-map/geom';
@@ -225,6 +226,7 @@ export function HandEditor({
     [down, pressed] = useState(false);
   const gesture = useRef<Gesture | undefined>(undefined),
     layer = useRef<SVGGElement>(null);
+  const toggleTouch = useRef<Touch | null>(null);
   const [verified, check] = useState<{
     state: State;
     step?: DeskCommand;
@@ -369,6 +371,7 @@ export function HandEditor({
     trial: undefined,
   });
   function abandon() {
+    toggleTouch.current = null;
     const g = gesture.current;
     if (!g) return;
     gesture.current = undefined;
@@ -463,6 +466,7 @@ export function HandEditor({
       e.stopImmediatePropagation();
     }
     function second(e: globalThis.PointerEvent) {
+      if (!e.isPrimary) toggleTouch.current = null;
       if (gesture.current && e.pointerId !== gesture.current.id) abandon();
     }
     window.addEventListener('keydown', handle, true);
@@ -1252,7 +1256,44 @@ export function HandEditor({
               if (k === 'notch' && state) set(basis(state.path, state.ends));
             }}
           />
-          <header>
+          <header
+            onTouchStart={(e) => {
+              toggleTouch.current = e.touches.length === 1 ? e.touches[0]! : null;
+            }}
+            onTouchMove={(e) => {
+              const start = toggleTouch.current;
+              const p = e.touches[0];
+              if (
+                start &&
+                (!p || Math.hypot(p.clientX - start.clientX, p.clientY - start.clientY) > 10)
+              )
+                toggleTouch.current = null;
+            }}
+            onTouchCancel={() => {
+              toggleTouch.current = null;
+            }}
+            onTouchEnd={(e) => {
+              // Chromium can drop the compatibility click immediately after dragging a pin.
+              // Consume only a single tap on a toggle, keeping native mouse and key activation.
+              const start = toggleTouch.current;
+              toggleTouch.current = null;
+              const button =
+                e.target instanceof Element &&
+                e.target.closest<HTMLButtonElement>('button[aria-pressed]');
+              if (!button || !e.cancelable || e.defaultPrevented) return;
+              e.preventDefault();
+              const end = e.changedTouches[0];
+              if (
+                start &&
+                end &&
+                start.identifier === end.identifier &&
+                !e.touches.length &&
+                Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) <= 10 &&
+                button.contains(document.elementFromPoint(end.clientX, end.clientY))
+              )
+                button.click();
+            }}
+          >
             <Command
               label='Back to contour'
               disabled={!!trial || down}
