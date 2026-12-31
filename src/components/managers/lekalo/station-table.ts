@@ -43,6 +43,7 @@ export function useStationTable(
   [first, second]: readonly string[],
   focus: string | undefined,
   setView: Dispatch<SetStateAction<SheetKeyboardView | undefined>>,
+  contextOnly = false,
 ) {
   const layout = table?.session.layout;
   const pair = useMemo(
@@ -62,8 +63,11 @@ export function useStationTable(
     }));
   }, [first, second, focus, minX, minY, maxX, maxY, setView]);
   if (!pair || !table) return table;
+  const previewLayout = contextOnly
+    ? { ...pair.layout, selectedPieceKeys: pair.layout.selectedPieceKeys.slice(0, 1) }
+    : pair.layout;
   return {
-    session: { ...table.session, layout: pair.layout, viewportBounds: pair.bounds },
+    session: { ...table.session, layout: previewLayout, viewportBounds: pair.bounds },
     update: () => {},
   };
 }

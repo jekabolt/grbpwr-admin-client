@@ -1,5 +1,5 @@
 import type { ShirtPoint } from '../fixture';
-import { adjacentGradeArcs, gradeAnchors } from './contour';
+import { adjacentGradeArcs, gradeAnchors, type BoundOutline } from './contour';
 import { signedArea } from 'lib/grade-map/geom';
 import type { PieceGrading, previewGradeEdit } from './operations';
 import type { GradeSeries } from './rules';
@@ -21,27 +21,54 @@ export function denseGradePoints(anchors: ReadonlyMap<string, ShirtPoint>, unit:
   const crowded = new Set<string>();
   const cell = 12 * unit;
   if (anchors.size <= 16 || !Number.isFinite(cell) || cell <= 0) return crowded;
-  const bins = new Map<string, { id: string; at: ShirtPoint }[]>();
+  const bins = new Map<number, Map<number, { id: string; at: ShirtPoint }[]>>();
   for (const [id, at] of anchors) {
     const x = Math.floor(at.x / cell),
       y = Math.floor(at.y / cell);
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++) {
-        const bin = bins.get(x + i + ',' + (y + j));
+    let column = bins.get(x);
+    if (!column) {
+      column = new Map();
+      bins.set(x, column);
+    }
+    const bin = column.get(y);
+    if (bin) bin.push({ id, at });
+    else column.set(y, [{ id, at }]);
+  }
+  // Only one neighbour is needed. A dense curve can place hundreds of
+  // vertices in the very same cell when the whole table is in view.
+  const offsets = [0, -1, 1];
+  point: for (const [id, at] of anchors) {
+    const x = Math.floor(at.x / cell),
+      y = Math.floor(at.y / cell);
+    for (const dx of offsets) {
+      const column = bins.get(x + dx);
+      if (!column) continue;
+      for (const dy of offsets) {
+        const bin = column.get(y + dy);
         if (!bin) continue;
         for (const other of bin) {
-          if (Math.hypot(at.x - other.at.x, at.y - other.at.y) >= cell) continue;
-          crowded.add(id);
-          crowded.add(other.id);
+          if (other.id !== id && Math.hypot(at.x - other.at.x, at.y - other.at.y) < cell) {
+            crowded.add(id);
+            continue point;
+          }
         }
       }
-    const key = x + ',' + y;
-    const entries = bins.get(key) ?? [];
-    entries.push({ id, at });
-    bins.set(key, entries);
+    }
   }
   return crowded;
 }
+
+export function orderedGradePoints({ vertices, bindings }: BoundOutline) {
+  const byVertex = new Map<string, string>();
+  for (const [id, vertex] of bindings) byVertex.set(vertex, id);
+  const ids: string[] = [];
+  for (const vertex of vertices) {
+    const id = byVertex.get(vertex);
+    if (id !== undefined) ids.push(id);
+  }
+  return ids;
+}
+
 export function deskGrades(sizes: readonly string[], selection: GradeSelection) {
   return sizes.filter((s) => selection === null || selection?.includes(s));
 }
@@ -93,13 +120,9 @@ export function gradeScene(model: PieceGrading, stack?: GradeStack, preview?: Gr
       return [size, { ring, frame, source }] as const;
     }),
   );
-  const points = [...base.bindings.keys()].sort(
-    (a, b) =>
-      base.vertices.indexOf(base.bindings.get(a)!) - base.vertices.indexOf(base.bindings.get(b)!),
-  );
   return {
     rows,
-    points,
+    points: orderedGradePoints(base),
     base,
     sheet,
     series: seriesOf(model),

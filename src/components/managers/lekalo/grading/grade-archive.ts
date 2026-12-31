@@ -5,7 +5,12 @@ import {
   readShirtPatternSource,
   type PatternSourceFiles,
 } from '../pattern-source';
-import { shirtWorkspaceIdentity, type ShirtFixture } from '../fixture';
+import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtWorkspaceRef } from '../fixture';
+import { shirtDartsKey, shirtDartsSchema } from '../darts';
+import { elasticKey, elasticSchema } from '../elastic';
+import { fastenersKey, shirtFastenerSchema } from '../fasteners';
+import { skippedSeamIdsKey, skippedSeamIdsSchema } from '../fitting-operations';
+import { offsetPending } from './offset-storage';
 import { contourPending } from '../linked-storage';
 import {
   applyShirtPieceEdits,
@@ -34,7 +39,35 @@ const savedCut = z.strictObject({
   geometry: workspacePatternSchema,
   edits: z.record(size, z.custom<ShirtPieceEdit>(isShirtPieceEdit)),
   poms: shirtPomsSchema.optional(),
+  darts: shirtDartsSchema.optional(),
+  elastic: elasticSchema.optional(),
+  fasteners: z.array(shirtFastenerSchema).optional(),
+  skippedSeamIds: skippedSeamIdsSchema.optional(),
 });
+
+// Keep the same columns as the contour desk's native size archive. Empty arrays
+// suppress inherited features, so only a missing storage record can be omitted.
+function cutKeys(raw: ShirtWorkspaceRef) {
+  const identity = shirtWorkspaceIdentity(raw);
+  return {
+    geometry: workspacePatternKey(raw),
+    edits: shirtPieceStorageKey(raw),
+    poms: shirtPomsKey(raw),
+    darts: shirtDartsKey(identity),
+    elastic: elasticKey(identity),
+    fasteners: fastenersKey(raw),
+    skippedSeamIds: skippedSeamIdsKey(raw),
+  };
+}
+function captureCut(raw: ShirtWorkspaceRef) {
+  const saved = new Map<keyof ReturnType<typeof cutKeys>, string>();
+  const keys = cutKeys(raw);
+  for (const column of Object.keys(keys) as (keyof typeof keys)[]) {
+    const text = wsLocal.getItem(keys[column]);
+    if (text !== null) saved.set(column, text);
+  }
+  return saved;
+}
 export const sizeRangeArchiveSchema = z
   .strictObject({
     base: size,
@@ -75,6 +108,28 @@ export const sizeRangeArchiveSchema = z
     'Missing size range data.',
   );
 type SizeRangeArchive = z.infer<typeof sizeRangeArchiveSchema>;
+
+// Run the same checks before replacing a good backup and before installing a ZIP.
+function rebuildPeer(raw: ShirtFixture, cut: z.infer<typeof savedCut>) {
+  const pattern = applyWorkspacePattern(raw, cut.geometry);
+  const edited = applyShirtPieceEdits(pattern, cut.edits);
+  const pieces = new Set(edited.pieces.map(({ pieceId }) => pieceId));
+  if (
+    Object.keys(cut.edits).some((pieceId) => !pieces.has(pieceId)) ||
+    cut.darts?.some((d) => !pieces.has(d.pieceId)) ||
+    cut.elastic?.some((e) => !pieces.has(e.pieceId)) ||
+    cut.fasteners?.some(({ a, b }) => !pieces.has(a.pieceId) || !pieces.has(b.pieceId)) ||
+    (cut.fasteners && new Set(cut.fasteners.map((f) => f.id)).size !== cut.fasteners.length)
+  )
+    throw Error('Review the saved construction in size ' + raw.projection.sizeToken + '.');
+  return edited;
+}
+
+function checkSkippedSeams(peer: ShirtFixture, skipped: readonly string[]) {
+  const ids = new Set(peer.seams.map(({ id }) => id));
+  if (skipped.some((id) => !ids.has(id)))
+    throw Error('Review the skipped seams in size ' + peer.projection.sizeToken + '.');
+}
 
 async function rangeSize(files: PatternSourceFiles, key: string) {
   const { fixture } = await readShirtPatternSource(files, key);
@@ -129,7 +184,10 @@ export async function captureSizeRange(files: PatternSourceFiles, current: Shirt
           };
       // Targets can be saved on an inherited size before any outline edit.
       // Keep the open size in editable.seams, never duplicate it here.
-      if (wsLocal.getItem(contourPending(shirtWorkspaceIdentity(raw))) !== null)
+      if (
+        wsLocal.getItem(contourPending(shirtWorkspaceIdentity(raw))) !== null ||
+        wsLocal.getItem(offsetPending(shirtPieceStorageKey(raw))) !== null
+      )
         throw Error('Finish saving size ' + key + ' before exporting.');
       const stored = wsLocal.getItem(patternMarksKey(raw));
       return {
@@ -137,13 +195,7 @@ export async function captureSizeRange(files: PatternSourceFiles, current: Shirt
         sha256: raw.sha256,
         savedSeams: wsLocal.getItem(shirtSeamStorageKey(raw)),
         marks: stored ?? (owner ? JSON.stringify(readConstructionMarks(base)) : null),
-        cut: Object.hasOwn(changes, key)
-          ? {
-              geometry: wsLocal.getItem(workspacePatternKey(raw)),
-              poms: wsLocal.getItem(shirtPomsKey(raw)),
-              edits: wsLocal.getItem(shirtPieceStorageKey(raw)),
-            }
-          : undefined,
+        cut: captureCut(raw),
       };
     });
   return async (): Promise<SizeRangeArchive | undefined> => {
@@ -162,7 +214,12 @@ export async function captureSizeRange(files: PatternSourceFiles, current: Shirt
         });
     }
     const rows: SizeRangeArchive['rows'] = [];
-    for (const [key, { independent }] of Object.entries(changes)) {
+    // A dart, button or contour edit need not have a chest adjustment row.
+    // Preserve explicit rows first and join other edited sizes as shared.
+    const sizes = new Set(Object.keys(changes));
+    for (const member of others) if (member.cut.size) sizes.add(member.key);
+    for (const key of sizes) {
+      const independent = changes[key]?.independent ?? false;
       if (!base.sizeOptions.includes(key)) throw Error('Missing edited size ' + key + '.');
       // The main document already supplies the open size, even if it is independent.
       if (key === current.projection.sizeToken) {
@@ -171,14 +228,19 @@ export async function captureSizeRange(files: PatternSourceFiles, current: Shirt
       }
       const raw = key === base.projection.sizeToken ? base : await rangeSize(files, key);
       const member = others.find((record) => record.key === key);
-      if (!member?.cut?.geometry || member.sha256 !== raw.sha256)
+      if (
+        !member ||
+        member.sha256 !== raw.sha256 ||
+        (Object.hasOwn(changes, key) && !member.cut.has('geometry'))
+      )
         throw Error('Missing saved pattern for size ' + key + '.');
-      const { geometry, poms, edits } = member.cut;
       const result = savedCut.safeParse({
         sha256: raw.sha256,
-        geometry: JSON.parse(geometry),
-        edits: JSON.parse(edits ?? '{}'),
-        poms: poms === null ? undefined : JSON.parse(poms),
+        geometry: { pieces: [], removed: [] },
+        edits: {},
+        ...Object.fromEntries(
+          Array.from(member.cut, ([column, text]) => [column, JSON.parse(text)]),
+        ),
       });
       if (!result.success) {
         if (result.error.issues.some((issue) => issue.code === 'unrecognized_keys'))
@@ -186,6 +248,11 @@ export async function captureSizeRange(files: PatternSourceFiles, current: Shirt
             'Cannot export size ' + key + '. Open the project in the version that saved it.',
           );
         throw result.error;
+      }
+      const peer = rebuildPeer(raw, result.data);
+      if (result.data.skippedSeamIds?.length) {
+        const custom = seamEdits.find((s) => s.size === key)?.seams ?? [];
+        checkSkippedSeams(applyShirtCustomSeams(peer, custom), result.data.skippedSeamIds);
       }
       rows.push({ size: key, independent, cut: result.data });
     }
@@ -222,10 +289,10 @@ export async function restoreSizeRange(
     if (!cut) continue;
     const raw = await rangeSize(files, key);
     if (raw.sha256 !== cut.sha256) throw Error('The source for size ' + key + ' has changed.');
-    const pattern = applyWorkspacePattern(raw, cut.geometry);
-    peers.set(key, applyShirtPieceEdits(pattern, cut.edits));
-    entries.push([workspacePatternKey(raw), cut.geometry], [shirtPieceStorageKey(raw), cut.edits]);
-    if (cut.poms) entries.push([shirtPomsKey(raw), cut.poms]);
+    peers.set(key, rebuildPeer(raw, cut));
+    const keys = cutKeys(raw);
+    for (const column of Object.keys(keys) as (keyof typeof keys)[])
+      if (cut[column] !== undefined) entries.push([keys[column], cut[column]]);
   }
   const seen = new Set<string>();
   for (const { size: key, sha256, marks } of range.construction ?? []) {
@@ -250,8 +317,13 @@ export async function restoreSizeRange(
     if (peer.sha256 !== sha256 || new Set(seams.map((s) => s.id)).size !== seams.length)
       throw Error('Review the seam source for size ' + key + '.');
     // Validate spans on the restored geometry, not the current editor's size.
-    applyShirtCustomSeams(peer, seams);
+    peers.set(key, applyShirtCustomSeams(peer, seams));
     entries.push([shirtSeamStorageKey(peer), seams]);
+  }
+  for (const { size: key, cut } of range.rows) {
+    if (!cut?.skippedSeamIds?.length) continue;
+    const peer = peers.get(key)!;
+    checkSkippedSeams(joined.has(key) ? peer : applyShirtCustomSeams(peer, []), cut.skippedSeamIds);
   }
   entries.push([sizeRangeKey(base), Object.fromEntries(saved)]);
   return entries;

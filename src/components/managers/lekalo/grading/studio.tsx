@@ -109,11 +109,13 @@ import {
   belongs,
 } from './hardware';
 import { previewBatch } from './batch';
+import { nearbyStations } from './nearby';
 import {
   BatchCommands,
   BatchCell,
+  pickBatchPoints,
   startSelection,
-  OtherGradeChanges,
+  GradeChanges,
   type Selection,
 } from './batch-panel';
 import { GradeSeamReview, useGradePairs, initialReview, type ReviewScroll } from './pair-panel';
@@ -244,10 +246,27 @@ type Props = {
   onPiece: (id: string) => void;
   onClose: () => void;
   onFit: (pieces?: readonly string[], preview?: readonly ShirtPoint[]) => void;
+  captureView?: () => () => void;
+  onFacingPartner?: (id?: string) => void;
   busy: boolean;
   pan: boolean;
 };
 type Entry = { size: string; axis: GradeAxis; mode: GradeMode; text: string; touch?: boolean };
+type CellStep = -1 | 0 | 1;
+
+function ruleCells(node: Element) {
+  return Array.from(
+    node
+      .closest('.grade-matrix, .grade-footer')
+      ?.querySelectorAll<HTMLInputElement>('input[data-grade-axis]:enabled') ?? [],
+  );
+}
+
+function ruleInput(label: string) {
+  return document.querySelector<HTMLInputElement>(
+    '#lekalo-grade-studio input[data-grade-axis][aria-label="' + CSS.escape(label) + '"]',
+  );
+}
 type Menu =
   | 'measurements'
   | 'point'
@@ -321,6 +340,8 @@ export function GradeStudio({
   onPiece,
   onClose,
   onFit,
+  captureView,
+  onFacingPartner,
   busy,
   pan,
 }: Props) {
@@ -402,6 +423,22 @@ export function GradeStudio({
   const reviewPosition = useRef<ReviewScroll | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
   const cell = useRef<HTMLInputElement | null>(null);
+  // Rules and Quick X/Y render the same edit in different parts of the desk.
+  // Move focus with it before paint, including an uncommitted decimal or selection.
+  const movingCell = useRef<{
+    label: string;
+    start: number | null;
+    end: number | null;
+    direction: HTMLInputElement['selectionDirection'];
+  } | null>(null);
+  useLayoutEffect(() => {
+    const saved = movingCell.current;
+    if (!saved) return;
+    movingCell.current = null;
+    const next = ruleInput(saved.label);
+    next?.focus({ preventScroll: true });
+    next?.setSelectionRange(saved.start, saved.end, saved.direction ?? undefined);
+  }, [rules]);
   const [stack, setStack] = useState<GradeStack | undefined>(initialView?.stack);
   const [stackOrigin, setStackOrigin] = useState('');
   const [stackGuide, setStackGuide] = useState('');
@@ -412,7 +449,55 @@ export function GradeStudio({
     at: ShirtPoint;
     focus: string;
   }>();
-  const lens = showLens || !!comparison?.item || !!comparison?.assignment || !!hits;
+  const rulePreview = ruleReview?.plan.preview;
+  const [batch, setBatch] = useState<Selection>();
+  const picker = batch?.picker;
+  const targetPiece = picker?.piece;
+  const pickSize = model?.rings.has(size) ? size : model?.sheet.base;
+  const pickTarget = useMemo(() => {
+    if (!targetPiece || !model || !pickSize) return;
+    try {
+      const target =
+        targetPiece === pieceId
+          ? model
+          : readPieceGrading(model.fixture, model.workspace, targetPiece);
+      if (target.sheet.constant) return { reason: 'Fixed size' };
+      const row = target.rings.get(pickSize);
+      if (!row || target.stale.has(pickSize) || !samePosition(model.sheet, target.sheet, pickSize))
+        return { target, reason: 'No matched cut for ' + gridLabel(model.sheet, pickSize) };
+      if (target === model) return { target, row };
+      const raw = gradeArtwork(
+        artworkFixture,
+        targetPiece,
+        target.sheet.projectSize ?? target.sheet.base,
+      );
+      const marks = target.sheet.marks?.length ? markOverlay(gradeScene(target), raw).artwork : raw;
+      const hardware = gradeHardware(
+        target,
+        artworkFixture,
+        pieceFasteners(artworkFixture, targetPiece),
+      );
+      return {
+        target,
+        row,
+        artwork: withHardware(marks, hardware.glyphs, undefined, targetPiece),
+      };
+    } catch (e) {
+      return { reason: reason(e) };
+    }
+  }, [model, pieceId, targetPiece, artworkFixture, pickSize]);
+  const pickingOther = !!pickTarget?.artwork;
+  const stations = useMemo(
+    () =>
+      pickTarget?.row && picker?.nearby ? nearbyStations(pickTarget.row, picker.nearby) : undefined,
+    [pickTarget, picker?.nearby],
+  );
+  // Both panels describe the source point, not the candidates in the close-up.
+  const pickingAway = pickingOther || !!picker?.nearby;
+  const showMatrix = rules && !pickingAway;
+  const awayFromSource = (rulePreview && rulePreview.model !== model) || pickingAway;
+  const lens =
+    !awayFromSource && (showLens || !!comparison?.item || !!comparison?.assignment || !!hits);
   const [bind, setBind] = useState<string>();
   const [repair, setRepair] = useState<string>();
   const [onEdge, setOnEdge] = useState(false);
@@ -453,7 +538,24 @@ export function GradeStudio({
   const focusPartner =
     partner && fixture.pieces.some((p) => p.pieceId === partner) ? partner : undefined;
   const isolated = isolation === 'pair' && !pair && !focusPartner ? 'piece' : isolation;
+  const facingPartner =
+    isolated === 'pair' &&
+    focusPartner &&
+    focusPartner !== pieceId &&
+    model?.rings.size === 1 &&
+    workspace.pieces.some((p) => p.id === pieceId && p.facingOf)
+      ? focusPartner
+      : undefined;
+  useLayoutEffect(() => {
+    if (!facingPartner || !onFacingPartner) return;
+    onFacingPartner(facingPartner);
+    return () => onFacingPartner(undefined);
+  }, [facingPartner, onFacingPartner]);
   const [draft, setRawDraft] = useState<GradePreview>();
+  // The active piece may already match the rule. In that case the first
+  // preview belongs to another piece and never becomes the active draft.
+  const ruleEdits = rulePreview ? [rulePreview, ...(rulePreview.others ?? [])] : [];
+  const otherRules = ruleEdits.filter((e) => e.model.sheet.pieceId !== pieceId);
   const [showBefore, setShowBefore] = useState(true);
   const [allowancePick, setAllowancePick] = useState<GradeDisplay['allowancePick']>();
   const [allowanceFocus, setAllowanceFocus] = useState<import('./marks').AllowanceMarkTrace>();
@@ -494,7 +596,49 @@ export function GradeStudio({
   >(undefined);
   const [pending, setPending] = useState(false);
   const [fitting, setFitting] = useState<MeasurementPreview>();
-  const [batch, setBatch] = useState<Selection>();
+  const previewPieces = otherRules.length
+    ? ruleEdits.map((e) => e.model.sheet.pieceId)
+    : batch && draft?.others?.length
+      ? [...draft.pieces, ...draft.others.flatMap((e) => e.pieces)]
+      : targetPiece && pickingAway
+        ? [targetPiece]
+        : batch?.inspect && batch.across?.size
+          ? [batch.model.sheet.pieceId, ...batch.across.keys()]
+          : undefined;
+  // Save the unpadded camera once per visit. A decision in the library can
+  // change the set of affected pieces without ending the visit.
+  const beforePreview = useRef<
+    { piece: typeof pieceId; key: string; restore: () => void } | undefined
+  >(undefined);
+  useLayoutEffect(() => {
+    const previous = beforePreview.current;
+    if (!previewPieces || (previous && previous.piece !== pieceId)) {
+      beforePreview.current = undefined;
+      if (previous?.piece === pieceId) previous?.restore();
+      return;
+    }
+    const key = JSON.stringify([previewPieces, picker?.nearby]);
+    if (previous?.key === key) return;
+    beforePreview.current = {
+      piece: pieceId,
+      key,
+      restore: previous?.restore ?? captureView?.() ?? (() => onFit()),
+    };
+    const closeUp = picker?.nearby;
+    const row = pickTarget?.row;
+    if (closeUp && row && model) {
+      // The focused zone is local to this piece. The table applies its
+      // placement afterwards. Stack transforms only the primary piece.
+      const frame = !pickingOther && gradeFrame(stack, model.rings.get(model.sheet.base)!, row);
+      const positions = closeUp.flatMap((id) => {
+        const p = row.anchors.get(id);
+        return p ? [frame ? stackPoint(frame, p) : p] : [];
+      });
+      if (stations) positions.push(frame ? stackPoint(frame, stations.corner) : stations.corner);
+      if (positions.length > 1) return onFit(previewPieces, positions);
+    }
+    onFit(previewPieces);
+  });
   const resumeMeasure = (): DirectionEntry | undefined => {
     const ruler = initialView?.ruler;
     if (
@@ -546,6 +690,31 @@ export function GradeStudio({
     return targets;
   }, [batch?.across, model]);
   const [entry, setEntry] = useState<Entry>();
+  // A review disables the cells, and the touch keypad unmounts them. Resolve
+  // the destination against the enabled cells only after the edit has settled.
+  const keyboardMove = useRef<{
+    label: string;
+    step: CellStep;
+    accepted: boolean;
+    piece: typeof pieceId;
+  } | null>(null);
+  const pointConfirmation = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const move = keyboardMove.current;
+    if (!move) return;
+    if (pending) {
+      pointConfirmation.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (busy) return;
+    keyboardMove.current = null;
+    if (entry || pieceId !== move.piece) return;
+    const from = ruleInput(move.label);
+    if (!from || from.disabled) return;
+    const inputs = ruleCells(from);
+    const to = move.accepted && inputs[inputs.indexOf(from) + move.step];
+    (to || from).focus({ preventScroll: true });
+  }, [entry, pending, busy, pieceId]);
   const [error, setError] = useState('');
   const incomplete = !!entry && !entry.touch && (gradeNumber(entry.text) === undefined || !!error);
   const protect =
@@ -1487,6 +1656,7 @@ export function GradeStudio({
   function apply(preview: GradePreview) {
     const next = commitGradeEdit(workspace, preview);
     if (next !== workspace) onChange(next);
+    if (keyboardMove.current) keyboardMove.current.accepted = true;
     if (preview.facingNote || preview.fusingNote || preview.allowancePreview)
       setSize(preview.targets[0]);
     if (preview.allowancePreview && preview.pointId) setPoint(preview.pointId);
@@ -1529,6 +1699,7 @@ export function GradeStudio({
     setRawDraft(preview);
     if (!finish) return;
     if (!preview.changes.size) {
+      if (keyboardMove.current) keyboardMove.current.accepted = true;
       cancel();
       return;
     }
@@ -1590,7 +1761,7 @@ export function GradeStudio({
       if (
         e.key === 'Escape' &&
         !e.isComposing &&
-        (print || hardware || mark) &&
+        (print || hardware || mark || (pending && batch)) &&
         e.target instanceof HTMLInputElement &&
         e.target.closest('#lekalo-grade-studio')
       ) {
@@ -1617,7 +1788,12 @@ export function GradeStudio({
       if (e.shiftKey && e.code === 'KeyY' && scene && !editing) {
         setShown(visible.some((s) => s !== active) ? [active] : null);
       } else if (e.key === 'Escape') {
-        if (direction?.notch) {
+        if (batch?.picker) {
+          setBatch({
+            ...batch,
+            picker: batch.picker.nearby ? { piece: batch.picker.piece } : undefined,
+          });
+        } else if (direction?.notch) {
           setDirection({ ...direction, notch: undefined });
           setError('');
         } else if (direction?.returnRuler && direction.pad === undefined) {
@@ -1901,13 +2077,76 @@ export function GradeStudio({
     );
     setMark(add && !next.existing ? { ...next, replace: 'add' } : next);
   }
-  function chooseSize(s: string) {
-    if (protect || bind || align || !scene?.rows.has(s)) return;
+  function activateSize(s: string) {
     if (s !== active && !review.open) visit.current = undefined;
     setSize(s);
-    if (!focus) setPickedMark('');
     if (!visible.includes(s)) setShown(changeVisible({ active, visible }, s, true));
     setError('');
+  }
+  function chooseSize(s: string) {
+    if (protect || bind || align || !scene?.rows.has(s)) return;
+    if (!focus) setPickedMark('');
+    activateSize(s);
+  }
+  // Only the size strip can follow a saved drawing through an open editor.
+  // A new rule, a partial input or a range selection still owns its size.
+  const browsingId =
+    mark?.existing &&
+    mark.kind === 'internal' &&
+    !mark.edited &&
+    !mark.additional?.length &&
+    trial?.data &&
+    mark.size === active &&
+    !busy &&
+    edit &&
+    !rules &&
+    !review.open &&
+    !comparison &&
+    !bind &&
+    !release &&
+    !align &&
+    !hits &&
+    layers.internal !== 'off'
+      ? drawingId(marksFrom?.internal[mark.index])
+      : undefined;
+  function drawingSwitch(s: string) {
+    if (
+      !browsingId ||
+      !mark ||
+      !model ||
+      !scene ||
+      s === active ||
+      !scene.rows.get(s)?.frame ||
+      model.stale.has(s)
+    )
+      return;
+    const target = followDrawing(
+      scene,
+      artworkFixture,
+      rawArtwork,
+      savedMarks?.review,
+      s,
+      browsingId,
+    );
+    if (!target || target.index !== mark.index) return;
+    return () => {
+      // Reopen the destination's own rule. Never carry a replacement index,
+      // a shoulder reference or an offset across sizes.
+      const next =
+        target.status === 'graded' && s !== base && !locked.includes(s)
+          ? openMark(
+              model,
+              scene,
+              { kind: 'internal', index: target.index, size: s },
+              selected,
+              rawArtwork,
+              artworkFixture,
+            )
+          : undefined;
+      setMark(next && { ...next, shapeOpen: mark.shapeOpen });
+      setPickedMark({ id: target.id });
+      activateSize(s);
+    };
   }
   function input(e: Entry, finish: boolean) {
     if (!model) return;
@@ -1928,6 +2167,15 @@ export function GradeStudio({
         finish,
       ),
     );
+  }
+  function finishCell(value: Entry, step: CellStep) {
+    if (gradeNumber(value.text) === undefined || incomplete) {
+      if (!error) setError('Enter a number in mm.');
+      return;
+    }
+    const label = [selected, value.size, value.axis.toUpperCase(), value.mode, 'mm'].join(' ');
+    keyboardMove.current = { label, step, accepted: false, piece: pieceId };
+    input({ ...value }, true);
   }
   function updateBatch(next: Selection) {
     setMenu(undefined);
@@ -2012,28 +2260,18 @@ export function GradeStudio({
         }}
         onChange={(e) => input({ size: s, axis, mode: m, text: e.target.value }, false)}
         onBlur={() => {
-          if (current && !current.touch && !pending) input(current, true);
+          if (current && !current.touch && !pending && !movingCell.current) input(current, true);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-            const inputs = Array.from(
-              e.currentTarget
-                .closest('.grade-matrix, .grade-footer')
-                ?.querySelectorAll<HTMLInputElement>('input[data-grade-axis]:enabled') ?? [],
-            );
-            const next = inputs[inputs.indexOf(e.currentTarget) + (e.shiftKey ? -1 : 1)];
-            if (current && gradeNumber(current.text) === undefined) {
-              e.preventDefault();
-              setError('Enter a number in mm.');
-              return;
-            }
-            if (next) {
+            const inputs = ruleCells(e.currentTarget);
+            const step = e.shiftKey ? -1 : 1;
+            const next = inputs[inputs.indexOf(e.currentTarget) + step];
+            if (next || incomplete) {
               e.preventDefault();
               e.stopPropagation();
-              e.currentTarget.blur();
-              requestAnimationFrame(() => {
-                if (!next.disabled && next.isConnected) next.focus();
-              });
+              if (current) finishCell(current, step);
+              else next?.focus({ preventScroll: true });
             }
           }
           if (e.key === 'Escape') {
@@ -2044,7 +2282,7 @@ export function GradeStudio({
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
-            if (current) input(current, true);
+            if (current) finishCell(current, 0);
           }
         }}
       />
@@ -2062,13 +2300,7 @@ export function GradeStudio({
     )
       return;
     const label = [selected, active, axis, target, 'mm'].join(' ');
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLInputElement>(
-          '#lekalo-grade-studio input[data-grade-axis][aria-label="' + CSS.escape(label) + '"]',
-        )
-        ?.focus({ preventScroll: true }),
-    );
+    requestAnimationFrame(() => ruleInput(label)?.focus({ preventScroll: true }));
   }
   const span = inspect ?? (edgeRules && edgeSide ? { size: active, side: edgeSide } : pinned);
   const highlight = span && gradeSpan(scene, readings, span);
@@ -2089,7 +2321,30 @@ export function GradeStudio({
   const pickingEdge =
     menu === 'allowance' && allowancePick?.size === active ? allowancePick : undefined;
   const dragAxis = guide?.data?.axis;
+  const ruleNames = ruleEdits
+    .map((e) => pieceTitle(artworkFixture, e.model.sheet.pieceId))
+    .join(' + ');
+  const fitSelection = previewPieces || batch?.across?.size || draft?.others?.length;
+  const groupedReview = !!batch && !!draft?.others?.length;
+  const pickerModel = pickTarget?.target;
+  const pickRow = pickTarget?.row;
   const display: GradeDisplay = {
+    batchPick:
+      batch && picker && pickRow && !pending
+        ? {
+            piece: picker.piece,
+            artwork: pickTarget?.artwork,
+            anchors: pickRow.anchors,
+            outline: pickRow.outline,
+            focus: picker.focus,
+            nearby: picker.nearby,
+            corner: stations?.corner,
+            choose:
+              !pan && !busy && layers.points === 'pick'
+                ? (ids) => updateBatch(pickBatchPoints(batch, ids))
+                : undefined,
+          }
+        : undefined,
     focusedDrawing: focus?.name,
     focusedPath: focus?.path,
     drawingChanges: drawingReview?.changes.filter((change) => change.pieceId === sheet.pieceId),
@@ -2123,10 +2378,13 @@ export function GradeStudio({
       batch?.points ?? (guide?.data?.partner ? [selected, guide.data.partner] : undefined),
     otherSelections: batch?.across,
     otherModels,
-    otherEdits: comparison?.preview?.others ?? draft?.others,
+    otherEdits: rulePreview
+      ? otherRules.filter((e) => e.targets.some((s) => visible.includes(s)))
+      : comparison?.preview?.others ?? draft?.others,
     canShowFusing: artworkFixture.authoredInterfacings?.has(sheet.pieceId),
     fusing,
     focusPartner,
+    previewPieces,
     walking,
     walkInsertAt: previewPoint?.projection.at,
     walkCutPoint:
@@ -2958,14 +3216,14 @@ export function GradeStudio({
         className='grade-studio min-h-0 min-w-0 w-full text-control'
         data-allowance-open={(menu === 'allowance' && !frozen && !fitting) || undefined}
         data-grid={grid}
-        data-isolate={fitting?.draft.others?.length ? 'all' : isolated}
+        data-isolate={previewPieces ? 'pair' : fitting?.draft.others?.length ? 'all' : isolated}
         data-lens={lens}
-        data-rules={rules || !!keypadOpen}
+        data-rules={showMatrix || !!keypadOpen}
         data-expanded={expandedRail}
       >
         {children}
-        {(lens || rules || keypadOpen) && <GradeDivider expanded={expandedRail} />}
-        {rules && !keypadOpen && <GradeDivider horizontal expanded={expandedRail} />}
+        {(lens || showMatrix || keypadOpen) && <GradeDivider expanded={expandedRail} />}
+        {showMatrix && !keypadOpen && <GradeDivider horizontal expanded={expandedRail} />}
         <div className='grade-header min-w-0 border-b border-hairline bg-bgColor'>
           {(fileBlocked || historyError) && (
             <div className='px-2 py-1 text-error' role='alert'>
@@ -2974,153 +3232,174 @@ export function GradeStudio({
                 : historyError}
             </div>
           )}
-          <div className={strip + ' grade-top'}>
-            <div className='grade-title'>
-              <span>{pieceTitle(artworkFixture, sheet.pieceId)}</span>
-              <Select
-                native
-                className='max-w-40'
-                value={pieceId}
-                aria-label='Graded piece'
-                disabled={frozen}
-                onChange={(e) => onPiece(e.target.value)}
-              >
-                {fixture.pieces.map((p) => (
-                  <option key={p.pieceId} value={p.pieceId}>
-                    {pieceTitle(artworkFixture, p.pieceId)}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <span className='grade-divider'>/</span>
-            <Button
-              type='button'
-              size='xs'
-              variant='surface'
-              disabled={protect}
-              onClick={onClose}
-              aria-label='‹ GRADING'
-              title='Return to pattern'
-            >
-              <span className='grade-back-icon'>
-                <GradeIcon name='left' />
-              </span>
-              <b>GRADING</b>
-            </Button>
-            {([-1, 1] as const).map((d) => (
+          {previewPieces ? (
+            <div className='flex items-center gap-2 px-2 py-1' data-grade-overview=''>
+              <div className='grade-title min-w-0 flex-1'>
+                <span>
+                  {previewPieces.map((id) => pieceTitle(artworkFixture, id)).join(' + ')}
+                  {picker && ' · ' + gridLabel(sheet, active)}
+                </span>
+              </div>
               <Button
-                key={d}
+                type='button'
+                size='xs'
+                variant='secondary'
+                className='inline-flex shrink-0 items-center gap-2'
+                onClick={() => onFit(previewPieces)}
+              >
+                <GradeIcon name='fit' />
+                FIT SELECTION
+              </Button>
+            </div>
+          ) : (
+            <div className={strip + ' grade-top'}>
+              <div className='grade-title'>
+                <span>{pieceTitle(artworkFixture, sheet.pieceId)}</span>
+                <Select
+                  native
+                  className='max-w-40'
+                  value={pieceId}
+                  aria-label='Graded piece'
+                  disabled={frozen}
+                  onChange={(e) => onPiece(e.target.value)}
+                >
+                  {fixture.pieces.map((p) => (
+                    <option key={p.pieceId} value={p.pieceId}>
+                      {pieceTitle(artworkFixture, p.pieceId)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <span className='grade-divider'>/</span>
+              <Button
                 type='button'
                 size='xs'
                 variant='surface'
-                aria-label={d < 0 ? 'Undo grading' : 'Redo grading'}
-                disabled={frozen || !(d < 0 ? canUndo : canRedo)}
-                onClick={() => onHistory(d)}
+                disabled={protect}
+                onClick={onClose}
+                aria-label='‹ GRADING'
+                title='Return to pattern'
               >
-                <GradeIcon name={d < 0 ? 'undo' : 'redo'} />
+                <span className='grade-back-icon'>
+                  <GradeIcon name='left' />
+                </span>
+                <b>GRADING</b>
               </Button>
-            ))}
-            <div className='grade-desk-tabs'>{deskTabs}</div>
-            <div className='grade-desk-picker'>
-              <Select
-                native
-                value='grade'
-                aria-label='Grading views'
-                className='min-h-11 w-full'
+              {([-1, 1] as const).map((d) => (
+                <Button
+                  key={d}
+                  type='button'
+                  size='xs'
+                  variant='surface'
+                  aria-label={d < 0 ? 'Undo grading' : 'Redo grading'}
+                  disabled={frozen || !(d < 0 ? canUndo : canRedo)}
+                  onClick={() => onHistory(d)}
+                >
+                  <GradeIcon name={d < 0 ? 'undo' : 'redo'} />
+                </Button>
+              ))}
+              <div className='grade-desk-tabs'>{deskTabs}</div>
+              <div className='grade-desk-picker'>
+                <Select
+                  native
+                  value='grade'
+                  aria-label='Grading views'
+                  className='min-h-11 w-full'
+                  disabled={frozen}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === 'seams') openSeams();
+                    if (value === 'chest') onChest?.(chestSize);
+                    if (value === 'fit') void measuresFit();
+                  }}
+                >
+                  <option value='grade'>GRADING</option>
+                  <option value='seams'>SEAMS</option>
+                  {showChest && <option value='chest'>HALF CHEST</option>}
+                  {onCompareFit && (
+                    <option value='fit' disabled={openingFit || busy || editing}>
+                      FITTING
+                    </option>
+                  )}
+                </Select>
+              </div>
+              <Button
+                className='ml-auto'
+                type='button'
+                size='xs'
+                variant='surface'
+                aria-expanded={menu === 'sizes'}
                 disabled={frozen}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === 'seams') openSeams();
-                  if (value === 'chest') onChest?.(chestSize);
-                  if (value === 'fit') void measuresFit();
+                aria-label={'SIZES · ' + gridLabel(sheet, active)}
+                onClick={() => toggle('sizes')}
+              >
+                <SizeSwatch color={display.color(active)} />
+                {gridLabel(sheet, active)} ▾
+              </Button>
+              <Button
+                type='button'
+                size='xs'
+                variant='surface'
+                aria-label={('STACK ' + stackLabel).trim()}
+                title={stackLabel || 'Stack'}
+                aria-pressed={!!stack}
+                aria-expanded={menu === 'stack'}
+                disabled={frozen}
+                onClick={() => {
+                  if (menu !== 'stack') {
+                    setStackOrigin(stack && 'anchor' in stack ? stack.anchor : selected);
+                    setStackGuide(stack && 'second' in stack ? stack.second : '');
+                  }
+                  toggle('stack');
                 }}
               >
-                <option value='grade'>GRADING</option>
-                <option value='seams'>SEAMS</option>
-                {showChest && <option value='chest'>HALF CHEST</option>}
-                {onCompareFit && (
-                  <option value='fit' disabled={openingFit || busy || editing}>
-                    FITTING
-                  </option>
-                )}
-              </Select>
-            </div>
-            <Button
-              className='ml-auto'
-              type='button'
-              size='xs'
-              variant='surface'
-              aria-expanded={menu === 'sizes'}
-              disabled={frozen}
-              aria-label={'SIZES · ' + gridLabel(sheet, active)}
-              onClick={() => toggle('sizes')}
-            >
-              <SizeSwatch color={display.color(active)} />
-              {gridLabel(sheet, active)} ▾
-            </Button>
-            <Button
-              type='button'
-              size='xs'
-              variant='surface'
-              aria-label={('STACK ' + stackLabel).trim()}
-              title={stackLabel || 'Stack'}
-              aria-pressed={!!stack}
-              aria-expanded={menu === 'stack'}
-              disabled={frozen}
-              onClick={() => {
-                if (menu !== 'stack') {
-                  setStackOrigin(stack && 'anchor' in stack ? stack.anchor : selected);
-                  setStackGuide(stack && 'second' in stack ? stack.second : '');
-                }
-                toggle('stack');
-              }}
-            >
-              <GradeIcon name='stack' />
-              <span>
-                STACK{stackLabel && <span className='grade-stack-label'> {stackLabel}</span>}
-              </span>
-            </Button>
-            {stack && (
+                <GradeIcon name='stack' />
+                <span>
+                  STACK{stackLabel && <span className='grade-stack-label'> {stackLabel}</span>}
+                </span>
+              </Button>
+              {stack && (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='surface'
+                  aria-label='RESET'
+                  title='Reset Stack'
+                  disabled={frozen}
+                  onClick={() => setStack(undefined)}
+                >
+                  <GradeIcon name='close' />
+                </Button>
+              )}
               <Button
                 type='button'
                 size='xs'
                 variant='surface'
-                aria-label='RESET'
-                title='Reset Stack'
+                aria-label='LAYERS'
+                aria-expanded={!!menu && ['layers', 'pieces', 'fusing', 'allowance'].includes(menu)}
                 disabled={frozen}
-                onClick={() => setStack(undefined)}
+                onClick={() =>
+                  menu === 'pieces' || menu === 'fusing' || menu === 'allowance'
+                    ? setMenu(undefined)
+                    : toggle('layers')
+                }
               >
-                <GradeIcon name='close' />
+                <GradeIcon name='layers' />
+                <span>LAYERS</span>
               </Button>
-            )}
-            <Button
-              type='button'
-              size='xs'
-              variant='surface'
-              aria-label='LAYERS'
-              aria-expanded={!!menu && ['layers', 'pieces', 'fusing', 'allowance'].includes(menu)}
-              disabled={frozen}
-              onClick={() =>
-                menu === 'pieces' || menu === 'fusing' || menu === 'allowance'
-                  ? setMenu(undefined)
-                  : toggle('layers')
-              }
-            >
-              <GradeIcon name='layers' />
-              <span>LAYERS</span>
-            </Button>
-            <Button
-              type='button'
-              size='xs'
-              variant='surface'
-              aria-label='More tools'
-              aria-expanded={menu === 'tools'}
-              disabled={frozen}
-              onClick={() => toggle('tools')}
-            >
-              <GradeIcon name='more' />
-            </Button>
-          </div>
+              <Button
+                type='button'
+                size='xs'
+                variant='surface'
+                aria-label='More tools'
+                aria-expanded={menu === 'tools'}
+                disabled={frozen}
+                onClick={() => toggle('tools')}
+              >
+                <GradeIcon name='more' />
+              </Button>
+            </div>
+          )}
           {menu && (!frozen || fitting) && (
             <div
               hidden={!!fitting}
@@ -3618,16 +3897,24 @@ export function GradeStudio({
               )}
               {menu === 'pieces' && (
                 <PieceLinks
+                  key={sheet.pieceId}
                   model={model}
+                  display={artworkFixture}
                   point={selected}
                   size={active}
                   enabled={edit && !busy && !stack && layers.points === 'pick' && !pan}
                   onBack={() => setMenu('layers')}
                   onPiece={onPiece}
-                  onPair={(id) => {
+                  onPair={(id, closeMenu) => {
                     setPartner(id);
                     setIsolation('pair');
-                    onFit([sheet.pieceId, id]);
+                    if (closeMenu) {
+                      setMenu(undefined);
+                      if (!selected) setLens(false);
+                    }
+                    if (closeMenu && onFacingPartner) {
+                      if (facingPartner === id) onFit();
+                    } else onFit([sheet.pieceId, id]);
                   }}
                   onPreview={(preview) => {
                     setDraft(preview);
@@ -3683,7 +3970,10 @@ export function GradeStudio({
                   onPieces={() => setMenu('pieces')}
                   pair={focusPartner ?? pair}
                   isolation={isolated}
-                  onIsolate={setIsolation}
+                  onIsolate={(next) => {
+                    if (facingPartner && next !== 'pair') onFit([sheet.pieceId]);
+                    setIsolation(next);
+                  }}
                   grid={grid}
                   onGrid={setGrid}
                   onChange={(next) => {
@@ -3982,123 +4272,125 @@ export function GradeStudio({
             </div>
           )}
         </div>
-        <div className='grade-corners'>
-          {!rules && !keypadOpen && sizes.length > 1 && (
-            <div className={strip + ' grade-sizebar bg-bgColor border border-hairline'}>
-              {lane!.keys.filter(Boolean).map((s) => (
+        {!previewPieces && (
+          <div className='grade-corners'>
+            {!rules && !keypadOpen && sizes.length > 1 && (
+              <div className={strip + ' grade-sizebar bg-bgColor border border-hairline'}>
+                {lane!.keys.filter(Boolean).map((s) => {
+                  const follow = drawingSwitch(s);
+                  return (
+                    <Button
+                      type='button'
+                      size='xs'
+                      key={s}
+                      disabled={
+                        (frozen && !follow && !(browsingId && s === active)) || !scene.rows.has(s)
+                      }
+                      variant='surface'
+                      aria-pressed={s === active}
+                      onClick={follow ?? (() => chooseSize(s))}
+                    >
+                      <SizeSwatch color={display.color(s)} />
+                      {gridLabel(sheet, s)}
+                      {s === base ? ' •' : ''}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            <div className='grade-zoom'>
+              <Button
+                type='button'
+                size='xs'
+                variant='secondary'
+                aria-label={
+                  proposed?.data || walking ? 'FIT PAIR' : fitSelection ? 'FIT SELECTION' : 'FIT'
+                }
+                onClick={() => {
+                  if (proposed?.data) {
+                    setIsolation('all');
+                    onFit([proposed.data.rule.a.pieceId, proposed.data.rule.b.pieceId]);
+                  } else if (walking) {
+                    const pieces = [...new Set(walking.runs.map((r) => r.pieceId))];
+                    const other = pieces.find((id) => id !== sheet.pieceId);
+                    if (pieces.includes(sheet.pieceId) && pieces.length === 2 && other) {
+                      setPartner(other);
+                      setIsolation('pair');
+                    } else {
+                      // A composite section can run entirely on other pieces.
+                      setIsolation(other ? 'all' : 'piece');
+                    }
+                    onFit(pieces);
+                  } else if (folded) fitPreview();
+                  else if (draft?.others?.length) {
+                    setIsolation('all');
+                    onFit([...draft.pieces, ...draft.others.flatMap((o) => o.pieces)]);
+                  } else if (batch?.across?.size) {
+                    setBatch({ ...batch, inspect: true });
+                  } else onFit();
+                }}
+              >
+                <GradeIcon name='fit' />
+                {proposed?.data || walking ? (
+                  <span className='grade-fit-pair-label'>FIT PAIR</span>
+                ) : fitSelection ? (
+                  'FIT SELECTION'
+                ) : (
+                  <GradeFitReadout scale={scale} bounds={bounds} />
+                )}
+              </Button>
+            </div>
+            <div className='grade-check max-w-[calc(100%-7rem)]'>
+              {review.follow ? (
                 <Button
                   type='button'
                   size='xs'
-                  key={s}
-                  disabled={frozen || !scene.rows.has(s)}
-                  variant='surface'
-                  aria-pressed={s === active}
-                  onClick={() => chooseSize(s)}
+                  variant='secondary'
+                  aria-label='Return to seam pair'
+                  className='max-w-full'
+                  disabled={frozen}
+                  onClick={() => {
+                    chooseSize(review.follow);
+                    setLens(review.returnLens);
+                    setReview({ ...review, open: true, follow: '' });
+                    setCompare(true);
+                    setRules(true);
+                    setMenu(undefined);
+                  }}
                 >
-                  <SizeSwatch color={display.color(s)} />
-                  {gridLabel(sheet, s)}
-                  {s === base ? ' •' : ''}
+                  <GradeIcon name='left' />
+                  <strong>{gridLabel(sheet, review.follow)}</strong>
+                  <span className='truncate'>
+                    {walking && checks.seam
+                      ? seamTitle(checks.seam)
+                      : watched
+                        ? checks.caption(watched)
+                        : checks.seam
+                          ? 'RECALCULATING…'
+                          : 'NOT CHECKED'}
+                  </span>
                 </Button>
-              ))}
-            </div>
-          )}
-          <div className='grade-zoom'>
-            <Button
-              type='button'
-              size='xs'
-              variant='secondary'
-              aria-label={
-                proposed?.data || walking
-                  ? 'FIT PAIR'
-                  : batch?.across?.size || draft?.others?.length
-                    ? 'FIT SELECTION'
-                    : 'FIT'
-              }
-              onClick={() => {
-                if (proposed?.data) {
-                  setIsolation('all');
-                  onFit([proposed.data.rule.a.pieceId, proposed.data.rule.b.pieceId]);
-                } else if (walking) {
-                  const pieces = [...new Set(walking.runs.map((r) => r.pieceId))];
-                  const other = pieces.find((id) => id !== sheet.pieceId);
-                  if (pieces.includes(sheet.pieceId) && pieces.length === 2 && other) {
-                    setPartner(other);
-                    setIsolation('pair');
-                  } else {
-                    // A composite section can run entirely on other pieces.
-                    setIsolation(other ? 'all' : 'piece');
-                  }
-                  onFit(pieces);
-                } else if (folded) fitPreview();
-                else if (draft?.others?.length) {
-                  setIsolation('all');
-                  onFit([...draft.pieces, ...draft.others.flatMap((o) => o.pieces)]);
-                } else if (batch?.across?.size) {
-                  setIsolation('all');
-                  onFit([sheet.pieceId, ...batch.across.keys()]);
-                } else onFit();
-              }}
-            >
-              <GradeIcon name='fit' />
-              {proposed?.data || walking ? (
-                <span className='grade-fit-pair-label'>FIT PAIR</span>
-              ) : batch?.across?.size || draft?.others?.length ? (
-                'FIT SELECTION'
+              ) : !menu && returnToSeam ? (
+                returnToSeam
               ) : (
-                <GradeFitReadout scale={scale} bounds={bounds} />
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='secondary'
+                  disabled={frozen}
+                  onClick={() => {
+                    setRules(true);
+                    setCompare(true);
+                    setMenu(undefined);
+                    setReview({ ...review, open: true, follow: '', walk: '', location: undefined });
+                  }}
+                >
+                  △ {checking ? checks.caption(checking) : 'SEAM PAIRS'}
+                </Button>
               )}
-            </Button>
+            </div>
           </div>
-          <div className='grade-check max-w-[calc(100%-7rem)]'>
-            {review.follow ? (
-              <Button
-                type='button'
-                size='xs'
-                variant='secondary'
-                aria-label='Return to seam pair'
-                className='max-w-full'
-                disabled={frozen}
-                onClick={() => {
-                  chooseSize(review.follow);
-                  setLens(review.returnLens);
-                  setReview({ ...review, open: true, follow: '' });
-                  setCompare(true);
-                  setRules(true);
-                  setMenu(undefined);
-                }}
-              >
-                <GradeIcon name='left' />
-                <strong>{gridLabel(sheet, review.follow)}</strong>
-                <span className='truncate'>
-                  {walking && checks.seam
-                    ? seamTitle(checks.seam)
-                    : watched
-                      ? checks.caption(watched)
-                      : checks.seam
-                        ? 'RECALCULATING…'
-                        : 'NOT CHECKED'}
-                </span>
-              </Button>
-            ) : !menu && returnToSeam ? (
-              returnToSeam
-            ) : (
-              <Button
-                type='button'
-                size='xs'
-                variant='secondary'
-                disabled={frozen}
-                onClick={() => {
-                  setRules(true);
-                  setCompare(true);
-                  setMenu(undefined);
-                  setReview({ ...review, open: true, follow: '', walk: '', location: undefined });
-                }}
-              >
-                △ {checking ? checks.caption(checking) : 'SEAM PAIRS'}
-              </Button>
-            )}
-          </div>
-        </div>
+        )}
         {lens && referenceLens ? (
           <GradeDisplayContext.Provider value={referenceLens}>
             <GradeLens
@@ -4262,6 +4554,7 @@ export function GradeStudio({
             }
             onEdit={(text) => input({ ...entry, text }, false)}
             onApply={() => input(entry, true)}
+            onNavigate={(step) => finishCell(entry, step)}
             onCancel={cancel}
           />
         )}
@@ -4434,6 +4727,7 @@ export function GradeStudio({
             model={model}
             point={selected}
             edit={libraryWrite}
+            visible={visible}
             stack={stack}
             run={run}
             review={ruleReview}
@@ -4453,7 +4747,7 @@ export function GradeStudio({
             }}
           />
         )}
-        {rules &&
+        {showMatrix &&
           !library &&
           !revision &&
           !hardware &&
@@ -4532,6 +4826,7 @@ export function GradeStudio({
               onAllowance={() => setMenu('allowance')}
               onFacing={() => setMenu('pieces')}
               selecting={!!batch}
+              beforeBatch={pending && batch ? pointValues(model, selected) : undefined}
               selectionTools={
                 batch ? (
                   <>
@@ -4645,7 +4940,9 @@ export function GradeStudio({
           {library ? (
             <div className={strip}>
               <span className='min-w-0 flex-1 truncate'>
-                {pieceId} / {selected}
+                {rulePreview
+                  ? ruleNames
+                  : pieceTitle(artworkFixture, sheet.pieceId) + ' · ' + selected}
                 {!libraryWrite ? ' · VIEW' : ruleReview ? ' · PREVIEW' : ''}
               </span>
               <Button
@@ -4690,7 +4987,12 @@ export function GradeStudio({
               }}
             />
           ) : keypadOpen ? null : pending && draft ? (
-            <div className='flex items-center gap-1 px-2 py-1' data-fitting={!!fitting}>
+            <div
+              ref={pointConfirmation}
+              tabIndex={-1}
+              className='flex items-center gap-1 px-2 py-1'
+              data-fitting={!!fitting}
+            >
               <span
                 className={
                   'min-w-0 flex-1 overflow-auto break-words ' +
@@ -4747,7 +5049,8 @@ export function GradeStudio({
                     })}
                   </span>
                 )}
-                {!pointReview &&
+                {!groupedReview &&
+                  !pointReview &&
                   !fitting &&
                   !draft.allowancePreview &&
                   !draft.facingNote &&
@@ -4780,19 +5083,28 @@ export function GradeStudio({
                     ' · '}
                 {batch?.operation === 'copy point' &&
                   'FROM ' +
-                    (batch.sourcePiece ?? sheet.pieceId) +
+                    pieceTitle(artworkFixture, batch.sourcePiece ?? sheet.pieceId) +
                     ' / ' +
                     batch.source +
                     (batch.reflect ? ' ACROSS ' + batch.reflect.toUpperCase() : '') +
                     ' · '}
-                {!pointReview &&
+                {groupedReview ? (
+                  <GradeChanges
+                    edit={draft}
+                    names={draft.pieces.map((id) => pieceTitle(artworkFixture, id)).join(' + ')}
+                    hidden={false}
+                    visible={visible}
+                    grouped
+                  />
+                ) : (
+                  !pointReview &&
                   !fitting &&
                   !draft.allowancePreview &&
                   !draft.facingNote &&
                   !draft.fusingNote && (
                     <>
                       {draft.targets
-                        .map((s) => (visible.includes(s) ? s : s + ' (hidden)'))
+                        .map((s) => gridLabel(sheet, s) + (visible.includes(s) ? '' : ' (hidden)'))
                         .join(', ')}{' '}
                       · {draft.pieces.map((id) => pieceTitle(artworkFixture, id)).join(' + ')}
                       {batch || direction
@@ -4811,19 +5123,36 @@ export function GradeStudio({
                                     .map((l) => l.ruleId),
                                 ),
                               ];
-                              return ids.length
-                                ? ' · ' + a.id + ' LOCAL OVERRIDE OF RULE ' + ids.join(', ')
-                                : [];
+                              if (!ids.length) return [];
+                              const point =
+                                display.batchPoints && display.batchPoints.length > 1
+                                  ? a.id + ' · '
+                                  : '';
+                              return (
+                                ' · ' +
+                                point +
+                                (ids.length > 1 ? 'Exceptions to rules ' : 'Exception to rule ') +
+                                ids.join(', ')
+                              );
                             })
                         : sourceRule(draft.targets) &&
                           ' · LOCAL OVERRIDE OF RULE ' + sourceRule(draft.targets)}
                     </>
-                  )}
+                  )
+                )}
                 {draft.others?.map((edit) => (
-                  <OtherGradeChanges
+                  <GradeChanges
                     key={edit.model.sheet.pieceId}
                     edit={edit}
-                    hidden={isolated !== 'all'}
+                    names={edit.pieces.map((id) => pieceTitle(artworkFixture, id)).join(' + ')}
+                    hidden={
+                      !previewPieces &&
+                      !fitting &&
+                      isolated !== 'all' &&
+                      !(isolated === 'pair' && (focusPartner ?? pair) === edit.model.sheet.pieceId)
+                    }
+                    visible={visible}
+                    grouped={!!batch}
                   />
                 ))}
               </span>
@@ -5065,12 +5394,17 @@ export function GradeStudio({
           ) : batch ? (
             <BatchCommands
               selection={batch}
+              target={pickerModel}
+              distances={stations?.distances}
+              reason={pickTarget?.reason}
               points={scene.points}
               onChange={updateBatch}
               onCancel={cancel}
               onPreview={() =>
                 run(() => {
                   const preview = previewBatch(model, batch, stack, axisLock);
+                  if (batch.inspect || batch.picker)
+                    setBatch({ ...batch, inspect: false, picker: undefined });
                   setDraft(preview);
                   setPending(true);
                 })
@@ -5546,7 +5880,13 @@ export function GradeStudio({
                 {edit && axisLock !== 'xy' ? ' · ' + axisLock.toUpperCase() : ''}
                 {edit || rules ? ' ▾' : ''}
               </Button>
-              <div className='grade-toggles'>
+              <div
+                className='grade-toggles'
+                onMouseDown={(event) => {
+                  if (event.button === 0 && cell.current === document.activeElement)
+                    event.preventDefault();
+                }}
+              >
                 <Button
                   type='button'
                   size='xs'
@@ -5563,12 +5903,22 @@ export function GradeStudio({
                   variant='surface'
                   aria-pressed={rules}
                   onClick={() => {
+                    const input = cell.current;
+                    const label = input?.getAttribute('aria-label');
+                    if (entry && input && label && input === document.activeElement) {
+                      movingCell.current = {
+                        label,
+                        start: input.selectionStart,
+                        end: input.selectionEnd,
+                        direction: input.selectionDirection,
+                      };
+                    }
                     setQuickXY(rules && !!entry);
                     if (!rules && !edit && !compare && !editing)
                       setEdgeSide(pinned?.side ?? 'before');
                     setRules(!rules);
                     if (!rules && entry) setMode(entry.mode);
-                    restoreCell(rules ? footerMode : entry?.mode ?? mode);
+                    if (!movingCell.current) restoreCell(rules ? footerMode : entry?.mode ?? mode);
                   }}
                 >
                   <GradeIcon name='table' />

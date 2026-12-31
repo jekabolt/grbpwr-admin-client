@@ -1,7 +1,12 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { afterEach, expect, it, vi } from 'vitest';
-import { collectSizeRange, restoreSizeRange } from './grading/grade-archive';
+import { captureSizeRange, collectSizeRange, restoreSizeRange } from './grading/grade-archive';
+import { offsetPending } from './grading/offset-storage';
+import { shirtDartsKey } from './darts';
+import { elasticKey } from './elastic';
+import { fastenersKey } from './fasteners';
+import { readSkippedSeamIds, skippedSeamIdsKey } from './fitting-operations';
 import { workspacePatternKey } from './workspace-pieces';
 import { shirtPieceStorageKey } from './piece-edits';
 import { shirtPomsKey } from './points-of-measure';
@@ -10,7 +15,7 @@ import { chestFit } from './grading/chest-fit';
 import { readShirtChest } from './chest-adjustment';
 import { prepareFashionCraftButtons } from './fashioncraft-buttons';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
-import type { ShirtFixture } from './fixture';
+import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
 import { preFoldGuides, sameGuide } from './pre-fold-guides';
 import { shirtConstructionFeatures } from './sewing';
 import { fromPieceFraction, patternMarksKey } from './pattern-marks';
@@ -43,6 +48,120 @@ function emptyStorage() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.skipIf(!source || !rule || !existsSync(rule))(
+  'freezes peer construction and explicit removals without requiring a chest change',
+  async () => {
+    emptyStorage();
+    const files = {
+      file: new File([Uint8Array.from(await readFile(source!))], 'allsizes-l-m-s-xl-xs.dxf'),
+      rul: new File([Uint8Array.from(await readFile(rule!))], 'allsizes-l-m-s-xl-xs.rul'),
+    };
+    const { fixture: base, source: original } = await readShirtPatternSource(files, 'M');
+    const { fixture: peer } = await readShirtPatternSource(files, 'L');
+    const { fixture: small } = await readShirtPatternSource(files, 'S');
+    const id = shirtWorkspaceIdentity(peer);
+    const pending = offsetPending(shirtPieceStorageKey(peer));
+    localStorage.setItem(pending, 'interrupted');
+    await expect(captureSizeRange(files, base)).rejects.toThrow('size L');
+    expect(localStorage.getItem(pending)).toBe('interrupted');
+    localStorage.removeItem(pending);
+    const dart = {
+      id: 'waist',
+      kind: 'fish-eye',
+      pieceId: 'BP_1',
+      widthMm: 8,
+      top: { x: 0.4, y: 0.35 },
+      bottom: { x: 0.4, y: 0.65 },
+      widest: 0.5,
+    };
+    const sleeve = peer.pieces.find((p) => p.pieceId === 'SL_R')!;
+    const [start, end] = sleeve.contours[0].vertices;
+    const elastic = {
+      id: 'sleeve',
+      pieceId: sleeve.pieceId,
+      kind: 'elastic',
+      target: { type: 'edge', from: start.vertexId, to: end.vertexId },
+      ratio: 1.15,
+      rows: 1,
+      spacingMm: 10,
+      widthMm: 5,
+    };
+    const button = {
+      id: 'front',
+      name: 'Front',
+      diameterMm: 10,
+      holeAngle: 90,
+      a: { pieceId: 'FP_R', point: { x: 0.85, y: 0.45 } },
+      b: { pieceId: 'FP_L', point: { x: 0.15, y: 0.45 } },
+    };
+    const skipped = [peer.seams.find((s) => s.name === 'Right side')!.id];
+    localStorage.setItem(shirtDartsKey(id), JSON.stringify([dart]));
+    localStorage.setItem(elasticKey(id), JSON.stringify([elastic]));
+    localStorage.setItem(fastenersKey(peer), JSON.stringify([button]));
+    localStorage.setItem(skippedSeamIdsKey(peer), JSON.stringify(skipped));
+    localStorage.setItem(fastenersKey(small), '[]');
+    expect(localStorage.getItem(sizeRangeKey(base))).toBeNull();
+    expect(localStorage.getItem(workspacePatternKey(peer))).toBeNull();
+    const frozen = await captureSizeRange(files, base);
+    expect(frozen).toBeDefined();
+    // Another tab continues to work while the automatic backup is being encoded.
+    localStorage.setItem(shirtDartsKey(id), '[]');
+    localStorage.removeItem(fastenersKey(small));
+    localStorage.setItem(skippedSeamIdsKey(peer), JSON.stringify(['missing']));
+    await expect(collectSizeRange(files, base)).rejects.toThrow('skipped seams in size L');
+    const { blob } = await makeShirtProjectDownload(
+      base,
+      original,
+      {
+        placements: base.pieces.map(({ pieceId, positionM, sourceCenterMm }) => ({
+          pieceId,
+          sourceOriginM: [sourceCenterMm.x * 0.001, sourceCenterMm.y * 0.001, 0],
+          translationM: positionM,
+          rotationRowMajor: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+        })),
+        gradingRules: files.rul,
+        editable: { geometry: { pieces: [], removed: [] }, edits: {}, seams: [] },
+        collectSizeRange: frozen,
+      },
+      'recovery',
+    );
+    emptyStorage();
+    const copy = await readShirtProjectArchive(new File([blob], 'peer-backup.zip'));
+    if (!('file' in copy.document)) throw Error('Missing archived DXF');
+    const restored = (await readShirtPatternSource(copy.document, 'L')).fixture;
+    const restoredS = (await readShirtPatternSource(copy.document, 'S')).fixture;
+    const range = copy.editable.sizeRange!;
+    const row = range.rows.find((r) => r.size === 'L')!;
+    for (const invalid of [
+      { skippedSeamIds: ['missing'] },
+      { fasteners: [...row.cut!.fasteners!, ...row.cut!.fasteners!] },
+      { darts: [{ ...row.cut!.darts![0], pieceId: 'missing' }] },
+    ]) {
+      await expect(
+        restoreSizeRange(copy.document, 'M', {
+          ...range,
+          rows: [{ ...row, cut: { ...row.cut!, ...invalid } }],
+        }),
+      ).rejects.toThrow('size L');
+    }
+    expect(localStorage.getItem(fastenersKey(restored))).toBeNull();
+    for (const [k, v] of copy.rangeEntries) localStorage.setItem(k, JSON.stringify(v));
+    const doc = readShirtSizeState(restored);
+    expect(doc.darts).toEqual([dart]);
+    expect(doc.fixture.authoredDarts?.[0].dart).toEqual(dart);
+    expect(doc.elastic).toEqual([elastic]);
+    expect(doc.fixture.authoredElastic?.[0].operation).toEqual(elastic);
+    expect(doc.fasteners).toEqual([button]);
+    expect(readSkippedSeamIds(restored)).toEqual(skipped);
+    expect(localStorage.getItem(fastenersKey(restoredS))).toBe('[]');
+    expect(localStorage.getItem(fastenersKey(peer))).toBeNull();
+    const owner = (await readShirtPatternSource(copy.document, 'M')).fixture;
+    expect(localStorage.getItem(workspacePatternKey(owner))).toBeNull();
+    expect(await collectSizeRange(copy.document, owner)).toEqual(range);
+  },
+  180000,
+);
 
 it.skipIf(!source || !rule || !existsSync(rule))(
   'uses the verified seam assembly and the same chest geometry for grade edits and Techpack',

@@ -1,18 +1,41 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Button, EmptyCell, Input, Select, Textarea, ViewSwitch } from 'ui';
 import { batchOperations, cellRange, sameCell, type Batch, type GradeCell } from './batch';
 import { readPieceGrading, type PieceGrading, type GradeEditPreview } from './operations';
 import { linkedIds } from './groups';
 import type { GradeMode } from './rules';
-import { signed, strip } from './panels';
-import { seriesOf } from './height-grid';
+import { signed, strip, gradeShift } from './panels';
+import { seriesOf, gridLabel } from './height-grid';
 
 export type Selection = Batch & {
   model: PieceGrading;
   pick: 'range' | 'add';
   extend: boolean;
   handle?: 'first' | 'last';
+  inspect?: boolean;
+  picker?: { piece: string; nearby?: string[]; focus?: string; query?: string; list?: boolean };
 };
+
+// The first point owns the open matrix. Secondary pieces join with the
+// first selected point and leave when their last point is removed.
+export function pickBatchPoints(selection: Selection, matches: string[]): Selection {
+  const { picker, model } = selection;
+  if (!picker || !matches.length) return selection;
+  const { piece } = picker;
+  if (matches.length > 1)
+    return { ...selection, picker: { piece, nearby: matches, focus: matches[0] } };
+  const id = matches[0];
+  const here = piece === model.sheet.pieceId;
+  const points = here ? selection.points : selection.across?.get(piece) ?? [];
+  const next = points.includes(id) ? points.filter((p) => p !== id) : [...points, id];
+  if (here)
+    return { ...selection, picker: { piece }, points: id === points[0] ? selection.points : next };
+  const across = new Map(selection.across);
+  if (next.length) across.set(piece, next);
+  else across.delete(piece);
+  return { ...selection, picker: { piece }, across };
+}
+
 export function startSelection(
   model: PieceGrading,
   id: string,
@@ -112,10 +135,21 @@ export function BatchCell({
   );
 }
 
-export function OtherGradeChanges({ edit, hidden }: { edit: GradeEditPreview; hidden: boolean }) {
-  const { model, changes, affected, pieces } = edit;
-  const { sheet, fixture } = model;
-  const names = pieces.map((id) => fixture.pieceDisplayNames.get(id) ?? id).join(' + ');
+export function GradeChanges({
+  edit,
+  hidden,
+  names,
+  visible,
+  grouped,
+}: {
+  edit: GradeEditPreview;
+  hidden: boolean;
+  names: string;
+  visible: readonly string[];
+  grouped: boolean;
+}) {
+  const { model, changes, affected } = edit;
+  const { sheet } = model;
   if (edit.facingSheet)
     return (
       <span className='block' data-grade-review={sheet.pieceId}>
@@ -131,12 +165,24 @@ export function OtherGradeChanges({ edit, hidden }: { edit: GradeEditPreview; hi
           .join(' / ')}
       </span>
     );
+  const byChange = new Map<string, string[]>();
   const details = [...changes].flatMap(([size, outline]) => {
     const ring = model.rings.get(size)!;
-    return (affected?.get(size) ?? []).map((id) => {
+    return (affected?.get(size) ?? []).flatMap((id) => {
       const before = ring.anchors.get(id)!;
       const after = outline[ring.vertices.indexOf(ring.bindings.get(id)!)];
       const link = sheet.anchors.find((a) => a.id === id)?.links.find((l) => l.size === size);
+      if (grouped) {
+        const label =
+          id +
+          ' · ' +
+          gradeShift(before, after) +
+          (link?.ruleId && !link.exception ? ' · Exception to rule ' + link.ruleId : '');
+        const sizes = byChange.get(label) ?? [];
+        sizes.push(gridLabel(sheet, size) + (visible.includes(size) ? '' : ' (hidden)'));
+        byChange.set(label, sizes);
+        return [];
+      }
       return (
         size +
         ' / ' +
@@ -149,6 +195,16 @@ export function OtherGradeChanges({ edit, hidden }: { edit: GradeEditPreview; hi
       );
     });
   });
+  if (byChange.size)
+    return (
+      <span className='block' data-grade-review={sheet.pieceId}>
+        {[...byChange].map(([label, sizes]) => (
+          <span key={label} className='block'>
+            {sizes.join(', ')} · {names} · {label}
+          </span>
+        ))}
+      </span>
+    );
   return (
     <span className='block' data-grade-review={sheet.pieceId}>
       {names} · FROM {sheet.base}
@@ -163,6 +219,9 @@ export function OtherGradeChanges({ edit, hidden }: { edit: GradeEditPreview; hi
 }
 
 export function BatchCommands({
+  distances,
+  target,
+  reason,
   selection,
   onChange,
   points,
@@ -171,34 +230,37 @@ export function BatchCommands({
 }: {
   selection: Selection;
   onChange: (s: Selection) => void;
+  target?: PieceGrading;
+  distances?: ReadonlyMap<string, number>;
+  reason?: string;
   points: string[];
   onPreview: () => void;
   onCancel: () => void;
 }) {
-  const [more, setMore] = useState(false);
+  const { picker } = selection;
   const { operation, points: ids, cells } = selection;
   const factor = operation === 'multiply' || operation === 'divide';
   const number = factor || operation === 'set' || operation === 'add' || operation === 'subtract';
   const paste = operation === 'paste';
   const { model, sourcePiece } = selection;
   const primary = model.sheet.pieceId;
-  const [piece, setPiece] = useState(primary);
+  const piece = picker?.piece ?? primary;
   const here = piece === primary;
   const targets = here ? ids : selection.across?.get(piece) ?? [];
   const blocked = new Set(linkedIds(model.workspace, primary).filter((id) => id !== primary));
   for (const id of selection.across?.keys() ?? []) {
     for (const key of linkedIds(model.workspace, id)) if (key !== id) blocked.add(key);
   }
-  const other = useMemo(() => {
-    if (here) return { ids: points };
-    try {
-      const { sheet } = readPieceGrading(model.fixture, model.workspace, piece);
-      if (sheet.constant) return { ids: [], reason: 'Fixed size' };
-      return { ids: sheet.anchors.map((a) => a.id), reason: 'Match points on this piece first.' };
-    } catch (error) {
-      return { ids: [], reason: error instanceof Error ? error.message : 'Review the size group.' };
-    }
-  }, [here, model, piece, points]);
+  const all = here ? points : target?.sheet.anchors.map((a) => a.id) ?? [];
+  const query = picker?.query?.trim().toLowerCase();
+  const compact = all.length > 16 && !picker?.nearby && !query;
+  const choices =
+    picker?.nearby ??
+    (query
+      ? all.filter((id) => id.toLowerCase().includes(query))
+      : compact && !picker?.list
+        ? targets
+        : all);
   const otherCount = Array.from(selection.across?.values() ?? []).reduce(
     (n, row) => n + row.length,
     0,
@@ -219,19 +281,26 @@ export function BatchCommands({
   }
   return (
     <>
-      {more && (
-        <div className={strip}>
-          {model.fixture.pieces.length > 1 && (
+      {picker && (
+        <div
+          className='flex min-w-0 items-center gap-1 px-2 py-1 border-b border-hairline'
+          data-batch-picker={piece}
+        >
+          {!picker.nearby && model.fixture.pieces.length > 1 && (
             <Select
               native
               className='max-w-40'
               value={piece}
               aria-label='Target piece'
-              onChange={(event) => setPiece(event.target.value)}
+              onChange={(event) =>
+                update({ picker: { piece: event.target.value }, inspect: false })
+              }
             >
               {model.fixture.pieces.map(({ pieceId: id }) => (
                 <option key={id} value={id} disabled={blocked.has(id)}>
-                  {model.fixture.pieceDisplayNames.get(id) ?? id}
+                  {model.fixture.pieceDisplayNames.get(id) ??
+                    model.fixture.panelLayout?.labels?.[id] ??
+                    id}
                   {blocked.has(id)
                     ? ' · LINKED'
                     : id === primary
@@ -243,32 +312,100 @@ export function BatchCommands({
               ))}
             </Select>
           )}
-          {!other.ids.length && <span>{other.reason}</span>}
-          {other.ids.map((id) => (
+
+          {picker.nearby ? (
+            <Button
+              size='xs'
+              type='button'
+              variant='secondary'
+              onClick={() => update({ picker: { piece } })}
+            >
+              ‹ BACK
+            </Button>
+          ) : (
+            all.length > 16 && (
+              <Input
+                inputMode='search'
+                aria-label='Find point'
+                className='w-28'
+                placeholder='Find point'
+                value={picker.query ?? ''}
+                onChange={(event) => update({ picker: { piece, query: event.target.value } })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && query && choices.length === 1)
+                    onChange(pickBatchPoints(selection, [choices[0]]));
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    update({ picker: { piece } });
+                  }
+                }}
+              />
+            )
+          )}
+          {compact && (
             <Button
               type='button'
               size='xs'
-              key={id}
-              aria-disabled={here && id === ids[0]}
-              aria-pressed={targets.includes(id)}
-              variant={targets.includes(id) ? 'main' : 'secondary'}
-              onClick={() => {
-                if (here && id === ids[0]) return;
-                const next = targets.includes(id)
-                  ? targets.filter((p) => p !== id)
-                  : [...targets, id];
-                if (here) update({ points: next });
-                else {
-                  const across = new Map(selection.across);
-                  if (next.length) across.set(piece, next);
-                  else across.delete(piece);
-                  update({ across });
-                }
-              }}
+              variant={picker.list ? 'main' : 'secondary'}
+              aria-pressed={!!picker.list}
+              onClick={() => update({ picker: { piece, list: !picker.list } })}
             >
-              {id}
+              ALL POINTS
             </Button>
-          ))}
+          )}
+          <div
+            className={strip + ' flex-1'}
+            key={JSON.stringify([piece, query, picker.nearby, picker.list])}
+          >
+            {compact && !picker.list && !targets.length ? (
+              <span>{reason ?? 'Pick on the cut'}</span>
+            ) : (
+              !choices.length && (
+                <span>
+                  {reason ?? (query ? 'No matching points' : 'Match points on this piece first.')}
+                </span>
+              )
+            )}
+            {distances && (
+              <span className='inline-flex items-center gap-1'>
+                <span className='size-2 bg-textColor' aria-hidden='true' /> From corner · mm
+              </span>
+            )}
+            {(distances ? [...distances.keys()] : choices).map((id) => (
+              <Button
+                type='button'
+                size='xs'
+                key={id}
+                aria-label={
+                  distances ? id + ' · ' + distances.get(id)!.toFixed(2) + ' mm from corner' : id
+                }
+                data-batch-option={id}
+                aria-disabled={here && id === ids[0]}
+                aria-pressed={targets.includes(id)}
+                variant={targets.includes(id) ? 'main' : 'secondary'}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') update({ picker: { ...picker, focus: id } });
+                }}
+                onPointerLeave={() => {
+                  if (picker.focus === id) update({ picker: { ...picker, focus: undefined } });
+                }}
+                onFocus={() => update({ picker: { ...picker, focus: id } })}
+                onBlur={() => {
+                  if (picker.focus === id) update({ picker: { ...picker, focus: undefined } });
+                }}
+                onClick={() => onChange(pickBatchPoints(selection, [id]))}
+              >
+                {distances ? (
+                  <span className='flex flex-col items-center tabular-nums'>
+                    <strong>{distances.get(id)!.toFixed(2)}</strong>
+                    <span>{id}</span>
+                  </span>
+                ) : (
+                  id
+                )}
+              </Button>
+            ))}
+          </div>
         </div>
       )}
       <div className='flex items-center min-w-0'>
@@ -276,9 +413,11 @@ export function BatchCommands({
           <Button
             type='button'
             size='xs'
-            variant={more ? 'main' : 'secondary'}
-            aria-pressed={more}
-            onClick={() => setMore(!more)}
+            variant={picker ? 'main' : 'secondary'}
+            aria-pressed={!!picker}
+            onClick={() =>
+              update({ picker: picker ? undefined : { piece: primary }, inspect: false })
+            }
           >
             POINTS · {ids.length + otherCount}
             {otherCount ? ' / ' + (1 + selection.across!.size) + ' PCS' : ''}

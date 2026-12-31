@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { heightGridSchema } from './height-grid';
+import { gridLabel, heightGridSchema, samePosition } from './height-grid';
 
 const label = z.string().trim().min(1).max(96);
 const id = z.string().min(1);
@@ -57,6 +57,25 @@ export type CatalogRule = z.infer<typeof catalogRuleSchema>;
 export type RuleCatalog = z.infer<typeof ruleCatalogSchema>;
 export type RuleAssignment = RuleCatalog['assignments'][number];
 export type CatalogVersion = CatalogRule['versions'][number];
+
+// Compare the saved rules only. A point on the current pattern may have
+// local overrides, or no assignment at all. Never subtract unlike bases.
+export function compareSavedVersions(from: CatalogVersion, to: CatalogVersion) {
+  const sameBase = from.base === to.base && samePosition(from, to, from.base);
+  const before = new Map(from.offsets.map((p) => [p.size, p]));
+  const after = new Map(to.offsets.map((p) => [p.size, p]));
+  const keys = new Set([...after.keys(), ...before.keys()]);
+  const rows = [...keys].map((size) => {
+    const a = before.get(size);
+    const b = after.get(size);
+    const first = a && gridLabel(from, size);
+    const second = b && gridLabel(to, size);
+    const comparable = sameBase && samePosition(from, to, size);
+    const unchanged = comparable && a && b && Math.hypot(b.x - a.x, b.y - a.y) <= 1e-6;
+    return { size, a, b, first, second, comparable, unchanged };
+  });
+  return { sameBase, rows: rows.filter((r) => !r.unchanged) };
+}
 
 const bundleSchema = z
   .object({
