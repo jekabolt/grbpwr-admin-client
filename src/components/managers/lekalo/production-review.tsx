@@ -385,12 +385,19 @@ export function ProductionReview(props: Props) {
     }
   }
   const gradeAction = gradePair && (
-    <Command main disabled={disabled || gesture} label='Compare sizes' onClick={goGrade}>
-      grading ·{' '}
-      <span className='normal-case'>
-        {gradePair.peer} ↔ {gradePair.size}
-      </span>
-    </Command>
+    <Button
+      type='button'
+      variant='main'
+      size='sm'
+      data-contour-command=''
+      className='max-w-full whitespace-normal text-small normal-case tracking-normal [overflow-wrap:anywhere]'
+      disabled={disabled || gesture}
+      aria-label='Compare sizes'
+      title='Compare sizes'
+      onClick={goGrade}
+    >
+      grading · {gradePair.peer} ↔ {gradePair.size}
+    </Button>
   );
   const choosePair =
     pairOptions && pairOptions.length > 1 && gradePair ? (
