@@ -1,5 +1,6 @@
 import {
   copyWorkspacePatternPiece,
+  saveWorkspaceBoundaries,
   applyWorkspacePattern,
 } from '../../src/components/managers/lekalo/workspace-pieces';
 import { groupLooseDrawing } from '../../src/components/managers/lekalo/loose-pattern';
@@ -163,6 +164,39 @@ it('requires two independently labelled, identical grades including their stitch
   blocks[1].group = 1;
   sizes[1].cut = square(99);
   expect(get()).toBeUndefined();
+});
+
+it('moves only a generated interlining guide with the cut and respects an explicit replacement', async () => {
+  const labels = ['Material: Interlining', 'Category: Interlining', 'Annotation: FUSED']
+    .map((value) => [0, 'TEXT', 8, 15, 10, 50, 20, 50, 40, 4, 1, value].join('\n'))
+    .join('\n');
+  for (const stitch of [false, true]) {
+    const input = nativeSample({ marks: false, stitch }).replace(
+      '0\nENDBLK',
+      labels + '\n0\nENDBLK',
+    );
+    const { fixture, source } = await readShirtPatternSource({
+      file: new File([input], 'panel.dxf'),
+    });
+    const pieceId = fixture.pieces[0].pieceId;
+    const readSize = (f) => shirtPatternWriteJob(f, source).pieces[0].sizes[0];
+    const raw = readSize(fixture);
+    expect(raw.seam).toBeTruthy();
+    const cut = raw.cut.map((p) => ({ ...p, x: p.x * 1.1 }));
+    const apply = (f, role, points) =>
+      applyWorkspacePattern(
+        f,
+        saveWorkspaceBoundaries({ pieces: [], removed: [] }, [{ pieceId, role, points }]),
+      );
+    const moved = readSize(apply(fixture, 'cut-boundary', cut));
+    expect(moved.seam).toEqual(stitch ? raw.seam : cut);
+    if (!stitch) {
+      const inset = raw.cut.map(({ x, y }) => ({ x: 5 + x * 0.9, y: 5 + y * 0.9 }));
+      const custom = apply(fixture, 'sewing-boundary', inset);
+      expect(readSize(apply(custom, 'cut-boundary', cut)).seam).toEqual(inset);
+    }
+    expect(readSize(fixture)).toEqual(raw);
+  }
 });
 
 it('restricts special cases to labelled fusing, a real fold edge and a parallel DXF grain', () => {

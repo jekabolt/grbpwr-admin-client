@@ -3,6 +3,7 @@ import { readFileSync as read } from 'node:fs';
 import { basename } from 'node:path';
 import { readShirtPatternSource } from '../../src/components/managers/lekalo/pattern-source';
 import {
+  bindGradePoint,
   readPieceGrading,
   commitGradeEdit,
   pointValues,
@@ -10,12 +11,55 @@ import {
 } from '../../src/components/managers/lekalo/grading/operations';
 import { applyWorkspacePattern } from '../../src/components/managers/lekalo/workspace-pieces';
 import { saveGradeSheet } from '../../src/components/managers/lekalo/grading/document';
-import { defaultProduction } from '../../src/components/managers/lekalo/production-check';
+import {
+  checkProduction,
+  defaultProduction,
+} from '../../src/components/managers/lekalo/production-check';
 import { prepareCardDxf, verifyCardDxf } from '../../src/components/managers/lekalo/export-pattern';
 import {
   makeShirtProjectDownload,
   readShirtProjectArchive,
 } from '../../src/components/managers/lekalo/export-project';
+
+it.runIf(!!process.env.LEKALO_COLLECTION)(
+  'keeps the derived sewing guide on the graded interlining when moving from M/L to L/XL',
+  async () => {
+    const manifest = JSON.parse(read(process.env.LEKALO_MANIFEST ?? 'test-results/20d/in.json'));
+    const item = manifest.find((row) => row.id === '43ddab60b7e95f');
+    const file = new File([read(item.path)], item.name);
+    const { fixture, source } = await readShirtPatternSource({ file }, 'M');
+    const id = 'SL_R';
+    let geometry = { pieces: [], removed: [] };
+    const model = () => readPieceGrading(applyWorkspacePattern(fixture, geometry), geometry, id);
+    for (const point of ['P1', 'P2']) {
+      for (const size of ['M', 'L']) {
+        const current = model();
+        const ring = current.rings.get(size).outline;
+        const tip = (point === 'P1' ? Math.min : Math.max)(...ring.map((p) => p.x));
+        const index = ring.findIndex((p) => p.x === tip);
+        geometry = saveGradeSheet(geometry, bindGradePoint(current, size, index, point));
+      }
+    }
+    const compare = async () => {
+      const f = applyWorkspacePattern(fixture, geometry);
+      return checkProduction(f, source, { ...defaultProduction(f), geometry });
+    };
+    expect((await compare()).issue).toMatchObject({ code: 'G8-monotone', size: 'L' });
+    const before = model();
+    geometry = commitGradeEdit(
+      geometry,
+      previewGradeEdit(before, 'P1', { size: 'L', mode: 'base', scope: 'only', value: { x: 1 } }),
+    );
+    expect(model().rings.get('M').outline).toEqual(before.rings.get('M').outline);
+    expect(model().rings.get('L').outline).not.toEqual(before.rings.get('L').outline);
+    expect((await compare()).issue).toMatchObject({
+      code: 'G8-monotone',
+      size: 'XL',
+      gradePairs: expect.arrayContaining([expect.objectContaining({ size: 'XL', peer: 'L' })]),
+    });
+  },
+  90000,
+);
 
 it.runIf(!!process.env.LEKALO_COLLECTION)(
   'edits one dense shirt size, protects locked ranks and reproduces the release after ZIP restore',

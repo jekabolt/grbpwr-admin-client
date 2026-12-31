@@ -96,6 +96,8 @@ export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>>
     chestGradeSource?: ShirtFixture;
     chestGradeFixtures?: ReadonlyMap<string, ShirtFixture>;
     confirmedZero?: ReadonlySet<string>;
+    /** Imported fusible parts that have no independent sewing path. */
+    sewingFromCut?: ReadonlySet<string>;
     stitchInsets?: ReadonlyMap<string, number>;
     patternSlots?: ReadonlyMap<string, PatternSlotKey>;
     sheetLayers?: SheetLayers;
@@ -640,6 +642,7 @@ export function shirtFixtureFromCatalog(
     geometryPlacementApplied: false,
   } satisfies PatternImportDxfProductPhaseEAssemblyProjectionV1;
   const unverifiedStitchContours = new Set<string>();
+  const sewingFromCut = new Set<string>();
   const pieceFeatures = new Map<string, CadTablePieceFeatures>();
   const pieceDisplayNames = new Map<string, string>();
   const tableProjection: PatternImportDxfProductPhaseEAssemblyProjectionV1 = {
@@ -650,10 +653,11 @@ export function shirtFixtureFromCatalog(
       if (!native || !block?.cut) return piece;
       const { features } = native;
       if (native.savedDisplayName) pieceDisplayNames.set(piece.pieceId, native.savedDisplayName);
-      const sewing =
-        features.find((feature) => feature.kind === 'seam')?.pts ??
-        block.seam?.pts ??
-        (fusedCutOnly(block, catalog.generatedFusing) ? block.cut.pts : undefined);
+      let sewing = features.find((feature) => feature.kind === 'seam')?.pts ?? block.seam?.pts;
+      if (!sewing && fusedCutOnly(block, catalog.generatedFusing)) {
+        sewing = block.cut.pts;
+        sewingFromCut.add(piece.pieceId);
+      }
       if (block.unverifiedStitchContour && !sewing) unverifiedStitchContours.add(piece.pieceId);
       const pieceKey = patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey);
       const cutPathId = block.cut.paths[0];
@@ -702,6 +706,7 @@ export function shirtFixtureFromCatalog(
     projection,
     tableProjection,
     unverifiedStitchContours,
+    ...(sewingFromCut.size && { sewingFromCut }),
     pieceFeatures,
     pieceDisplayNames,
     pieces,
