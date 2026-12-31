@@ -108,3 +108,32 @@ LEKALO_UI_ROOT="$LEKALO_REPORT/recovery" node scripts/lekalo-regression/save-rec
 The navigation run verifies the first finding, alternate pairs, both visible sizes and the location of a turn. A separate edit run uses the right sleeve without a rule file. It establishes two points with the standard Grading tool, edits L, checks M and exercises undo, redo and a fresh DXF check. The model test uses the dense shirt with a rule file, checks the lock and compares the saved and reopened output.
 
 The recovery run needs the local project with ID `bdb748576c7c20`. Both pages share one isolated version history. It verifies competing writes, dropped requests and replies, a stale reload prompt and unavailable browser storage. The HTTP transport test in `project-store-transport.test.ts` needs a loopback socket.
+
+## Production overview and group edits
+
+The group tests exercise both interpretations of one outline, explicit zero allowance, locked pieces, unchanged references and grain direction. With the local collection they also compare 15 DXF crossings to independently measured source geometry. For the blazer, keep the measured arc tolerance separate from the release threshold.
+
+Use a separate directory for the group UI run. Include the single-size ZIPs with `archiveDxf === 'stitch'` in the collection report. Do not mix individual pair edits into this run. The browser checks apply 7.5 mm and 90 degrees as test inputs, compare the original, undo and redo each group, then check every affected piece in the reopened archive. First-save recovery uses a synthetic lost response on an isolated origin.
+
+```sh
+LEKALO_COLLECTION=1 yarn vitest run scripts/lekalo-regression/production-groups.test.mjs
+for profile in desktop tablet phone; do
+  LEKALO_GROUPS=1 LEKALO_UI_PROFILE=$profile LEKALO_ZIP_SET=/path/to/single-outlines LEKALO_UI_ROOT=test-results/groups node scripts/lekalo-archive-review.mjs --dist
+done
+for width in 390 1180 1440; do
+  LEKALO_SURVEY=1 LEKALO_WIDTH=$width LEKALO_UI_CASES=db86ba2d970a60,1687fb05d8297d,b68d83b5966dc3,e01babea7d5ce0 node scripts/lekalo-regression/production-ui.mjs --dist
+done
+LEKALO_FIRST_SAVE=1 node scripts/lekalo-regression/save-recovery.mjs --dist
+```
+
+Include the hoodie `4dfa6c6d89e113` and trousers `74eb694d93f019` in the group run for the mirror consent, device rotation and collapsing belt loop checks. To catch WebKit falling back to parsing on the main thread, check the five graded shirt ZIPs on both loads. Use files named by ID in the isolated directory.
+
+```sh
+for profile in desktop tablet phone; do
+  LEKALO_GRADE_WORKER=1 LEKALO_UI_PROFILE=$profile LEKALO_ZIP_SET=/path/to/zip-copies \
+  LEKALO_UI_CASES=db02f45be31db1,14aa05672aed4d,686db7478c06a5,350baa056e3494,23b5eb830d376a \
+  LEKALO_UI_ROOT=test-results/graded-worker node scripts/lekalo-archive-review.mjs --dist
+done
+```
+
+Deploy the server that accepts `SavePatternProjectRequest.creation_id` before the new client. Existing clients can omit this field. Do not retry an uncertain create as an unkeyed write. The recovery screen checks the saved ZIP against the server response.

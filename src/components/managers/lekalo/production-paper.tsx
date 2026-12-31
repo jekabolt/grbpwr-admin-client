@@ -16,6 +16,8 @@ type Props = {
   fixture: ShirtFixture;
   id: string;
   paths?: Point[][];
+  highlightLocation?: boolean;
+  highlightGrain?: boolean;
   pair?: {
     before?: Point[];
     gauge?: PairGuide;
@@ -35,6 +37,8 @@ export function ProductionPaper({
   fixture,
   id,
   paths,
+  highlightLocation,
+  highlightGrain,
   finding,
   pair,
   item,
@@ -46,6 +50,8 @@ export function ProductionPaper({
 }: Props) {
   const key = item?.key ?? id;
   const clip = useId();
+  const arrow = useId();
+  const grainFocus = highlightGrain || finding?.code === 'grain';
   const { size, ref, view, reset, update } = useSeamCamera(key);
   const drag = useRef<{ id: number; start: Point; origin: Point } | undefined>(undefined);
   const [moving, move] = useState<Point>();
@@ -85,7 +91,7 @@ export function ProductionPaper({
     const outline = cut?.length ? (mark ? [...cut, mark.n.at] : cut) : [{ x: 0, y: 0 }];
     const box = bboxOf(pair ? [...outline, ...(pair.before ?? []), ...(seam ?? [])] : outline);
     const unit = Math.max(1, box.maxX - box.minX, 0.01) / Math.max(size.width - 72, 1);
-    const padding = pair && size.height < 270 ? 28 : 94;
+    const padding = pair && size.height < 270 ? 28 : size.width < 520 ? 116 : 94;
     const fit = Math.max(unit, (box.maxY - box.minY) / Math.max(size.height - padding, 1));
     return {
       x: (box.maxX + box.minX) / 2,
@@ -95,9 +101,10 @@ export function ProductionPaper({
     };
   }, [cut, mark, size, pair?.before, seam]);
   const unit = frame.w / size.width / view.zoom;
+  const location = highlightLocation ? paths?.find((p) => p.length === 1)?.[0] : undefined;
   const focus = () => {
-    const a = detail?.at ?? mark?.n.at;
-    const b = detail?.moved ?? detail?.station ?? detail?.at ?? target;
+    const a = detail?.at ?? mark?.n.at ?? location;
+    const b = detail?.moved ?? detail?.station ?? detail?.at ?? target ?? location;
     if (!a || !b) return reset();
     const zoom = Math.max(
       1,
@@ -231,15 +238,32 @@ export function ProductionPaper({
                 </clipPath>
               </defs>
             )}
+            {highlightGrain && (
+              <defs>
+                <marker
+                  id={arrow}
+                  viewBox='0 0 8 8'
+                  refX='7'
+                  refY='4'
+                  markerWidth='5'
+                  markerHeight='5'
+                  orient='auto'
+                >
+                  <path
+                    d='M1 1L7 4L1 7'
+                    stroke='var(--color-highlightColor)'
+                    strokeWidth='1.25'
+                    fill='none'
+                  />
+                </marker>
+              </defs>
+            )}
             {layers?.features?.grain && (
               <polyline
                 clipPath={pair ? 'url(#' + clip + ')' : undefined}
-                stroke={
-                  finding?.code === 'grain'
-                    ? 'var(--color-highlightColor)'
-                    : 'var(--color-labelColor)'
-                }
-                strokeWidth={finding?.code === 'grain' ? 2 * unit : undefined}
+                stroke={grainFocus ? 'var(--color-highlightColor)' : 'var(--color-labelColor)'}
+                strokeWidth={grainFocus ? 2 * unit : undefined}
+                markerEnd={highlightGrain ? 'url(#' + arrow + ')' : undefined}
                 points={coords([layers.features.grain.a, layers.features.grain.b])}
               />
             )}
@@ -451,12 +475,12 @@ export function ProductionPaper({
             {Math.round(view.zoom * 100)}%
           </Button>
         </ZoomControls>
-        {mark && (
+        {(mark || location) && (
           <Button
             type='button'
             variant='surface'
             size='sm'
-            aria-label='Focus notch'
+            aria-label={mark ? 'Focus notch' : 'Focus issue'}
             onClick={focus}
           >
             focus

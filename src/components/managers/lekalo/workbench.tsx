@@ -13,6 +13,7 @@ import { ProductionReview, type ProductionEntry } from './production-review';
 import { defaultProduction } from './production-check';
 import { useProductionCheck } from './use-production-check';
 import { checkPairTransaction, pairEdit } from './production-pair';
+import { prepareProductionGroup } from './production-group';
 import { changeSourceMark, checkPlacedMark } from './production-marks';
 import { FlatDrawingIssue } from './loose-pattern';
 import { FlatPreview } from './flat-preview';
@@ -178,6 +179,7 @@ import {
   patternProjectKeys,
   PatternProjectConflictError,
   savePatternProjectArchive,
+  newProjectId,
   techCardPatternProjectTitle,
 } from './project-store';
 import { ModelBar, modelSizesState, ModelTiles } from './model-tiles';
@@ -2923,7 +2925,7 @@ function ShirtWorkbench({
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [shapeHelp, setShapeHelp] = useState<CanvasShape | 'pen'>();
   const [curvePieceId, setCurvePieceId] = useState<string>();
-  const beforeContour = useRef<{ bounds: SheetKeyboardView['bounds']; grading: boolean }>({
+  const beforeContour = useRef<{ bounds: SheetKeyboardView['bounds']; grading: boolean; survey?: ProductionEntry; detail?: ShirtPoint }>({
     bounds: undefined, grading: false,
   });
   const canvasSurface = useRef<HTMLDivElement>(null);
@@ -2979,14 +2981,7 @@ function ShirtWorkbench({
     readMannequin(mannequinKey(initialFixture)),
   );
   const [viewMode, setViewMode] = useState<PatternImportDxfPhaseECadWorkbenchViewModeV1>(() =>
-    requestedFitting.current
-      ? 'mannequin-only'
-      : pickedMannequin &&
-          (initialSource.draft || (finishing && window.matchMedia('(max-width: 608px)').matches))
-        ? 'desktop-only'
-        : window.matchMedia('(max-width: 608px)').matches
-          ? 'desktop-only'
-          : 'split',
+    requestedFitting.current ? 'mannequin-only' : 'desktop-only',
   );
 
   useEffect(() => {
@@ -5653,6 +5648,7 @@ function ShirtWorkbench({
         fixture.projection.sizeToken,
         asNew ? undefined : remoteProject
       );
+      if (!copy.projectId) copy.creationId = newProjectId();
       attempt = { copy, blob: archive.blob, stored: false };
       // A refused local IndexedDB operation must not prevent a normal online save.
       try {
@@ -5665,6 +5661,7 @@ function ShirtWorkbench({
       sizeSnapshot?.assertCurrent();
       const saved = await savePatternProjectArchive(adminService, {
         archive: archive.blob,
+        creationId: copy.creationId,
         title: projectTitle,
         project: asNew ? undefined : remoteProject,
         techCardId: asNew ? 0 : remoteProject?.techCardId,
@@ -14066,12 +14063,11 @@ function ShirtWorkbench({
       setSource(loadedSource);
       setActiveDocument(active);
       selectCanvasTool();
-      if (window.matchMedia('(max-width: 608px)').matches) {
-        // Only a deliberate fitting entry should hide a newly opened pattern.
-        if (!sameProject || (viewMode === 'mannequin-only' && !nextMannequin))
-          setViewMode(requestedFitting.current && fromServer ? 'mannequin-only' : 'desktop-only');
-      } else if (!nextMannequin) setViewMode('split');
-      else if (isShirtDraftProject(next)) setViewMode('desktop-only');
+      // Opening a different pattern must not start a hidden fitting build.
+      // Keep the chosen view through a size switch and honour direct fitting links.
+      if (requestedFitting.current && fromServer) setViewMode('mannequin-only');
+      else if (!sameProject || (viewMode === 'mannequin-only' && !nextMannequin))
+        setViewMode('desktop-only');
       setSelectedMarkId(undefined);
       setEditingGraphicId(undefined);
       setColorways(restoreColorways(replacement));
@@ -19006,12 +19002,40 @@ function ShirtWorkbench({
                 }
               : undefined
           }
-          contour={(id) => {
+          source={source}
+          options={checkOptions}
+          prepareGroup={(ids, choice) => {
+            assertLoadedDrawing();
+            return prepareProductionGroup(
+              baseFixture, fixture, pieceEdits, workspacePattern.symmetryLinks ?? [], ids, choice,
+              (id, patch, prior, drawing) => {
+                const { next, edited } = preparePieceEdit(id, patch, undefined, undefined, prior, drawing);
+                return { next, preview: previewPrecisionFixture(edited, customSeams, patternMarks) };
+              },
+            );
+          }}
+          commitGroup={(plan) => {
+            assertLoadedDrawing();
+            if (plan.original !== fixture || plan.edits !== pieceEdits || !checkEnabled || running ||
+                serverState === 'saving' || !production.result)
+              throw Error('The pattern changed. Preview the group again.');
+            production.result.assertCurrent?.();
+            commitPieceEdits(plan.next);
+          }}
+          contour={(id, internal, finding) => {
             setProductionEntry(undefined);
             setWorkspace(false);
             if (viewMode === 'mannequin-only') setViewMode('desktop-only');
             selectPiece(id);
-            focusContour(id);
+            if (internal) {
+              selectCanvasTool();
+              beginPieceDesk(id, true);
+            } else focusContour(id);
+            if (finding) {
+              beforeContour.current.survey = { survey: true, pieceId: id, target: finding.target };
+              // The contour desk has its own camera in piece coordinates.
+              beforeContour.current.detail = finding.paths?.find((path) => path.length === 1)?.[0];
+            }
           }}
           grade={gradeFromCheck}
           changePair={(id, choice, apply) => {
@@ -21473,7 +21497,7 @@ function ShirtWorkbench({
           defaultSplitPercent: 55.5,
           workspaceControlsAtBottom: true,
           fixedWorkspaceControls: true,
-          keepMannequinMounted: true,
+          keepMannequinMounted: !!body && !importing,
           hideWorkspaceDock: bottomPanelOpen,
           workspaceStartAction: bottomPanelOpen ? undefined : (
               <ShirtColorwayMenu
@@ -24531,6 +24555,7 @@ function ShirtWorkbench({
                               <ShirtPieceHandles
                                 dxfSource={source}
                                 initialInternal={startInternal}
+                                initialDetail={beforeContour.current.survey?.pieceId === pieceId ? beforeContour.current.detail : undefined}
                                 poms={pointsOfMeasure}
                                 grades={async(size)=>{
                                   const source=sizeRangeSources.get(size)??(sourceFiles?(await readShirtPatternSource(sourceFiles,size)).fixture:undefined);
@@ -24575,7 +24600,8 @@ function ShirtWorkbench({
                                   fitContour(id);
                                 }}
                                 onExit={() => {
-                                  const { bounds } = beforeContour.current;
+                                  const { bounds, survey } = beforeContour.current;
+                                  if (survey) setProductionEntry(survey);
                                   setKeyboardView((previous) => ({
                                     action: 'focus', bounds, paddingRatio: 0, sequence: (previous?.sequence ?? 0) + 1,
                                   }));

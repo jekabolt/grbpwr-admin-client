@@ -116,6 +116,7 @@ for (const width of process.env.LEKALO_WIDTH
     await p.goto(url.href, { waitUntil: 'commit' });
     await loaded();
     async function increase(n = 1) {
+      await p.bringToFront();
       const shape = p
         .locator('[data-cad-zero-connect-piece] [data-cad-zero-connect-material]')
         .first();
@@ -145,7 +146,77 @@ for (const width of process.env.LEKALO_WIDTH
     const action = (name) => press(panel.getByRole('button', { name, exact: true }).first());
     return { p, go, file, loaded, increase, save, version, panel, state, action };
   }
+  async function lostCreationReply(closeTab = false) {
+    const a = await session(),
+      { p } = a;
+    let reads = 0,
+      creates = 0,
+      created;
+    const title = 'First receipt ' + width;
+    let payload;
+    await a.increase();
+    await p.route('**/api/admin/pattern-project/save', async (route) => {
+      const x = route.request().postDataJSON();
+      creates++;
+      assert.match(x.creationId, /^[A-Z2-7]{26}$/);
+      assert.equal(x.projectId, '');
+      assert.equal(x.title, title);
+      const b = Buffer.from(x.payload, 'base64');
+      assert.equal(hash(b), x.payloadSha256);
+      created = {
+        ...project,
+        currentRevision: 1,
+        lockVersion: 1,
+        title: x.title,
+        id: x.creationId,
+        payloadSha256: x.payloadSha256,
+        payloadSize: b.length,
+      };
+      payload = x.payload;
+      await p.route('**/api/admin/pattern-project/' + created.id + '*', (q) => {
+        reads++;
+        return q.fulfill({ json: { project: created, payload: x.payload } });
+      });
+      return route.abort('failed');
+    });
+    await a.file(/^save as$/i);
+    const modal = p.locator('[data-cad-dialog]').filter({ hasText: /project name/i });
+    await modal.locator('input').fill(title);
+    await press(modal.getByRole('button', { name: /^save$/i }));
+    if (closeTab) {
+      await p.waitForFunction(() => !!document.querySelector('[data-project-recovery]'));
+      assert.ok(payload);
+      await p.close({ runBeforeUnload: false });
+      const b = await session();
+      await b.p.route('**/api/admin/pattern-project/' + created.id + '*', (q) =>
+        q.fulfill({ json: { project: created, payload } }),
+      );
+      await b.file(/^local copies$/i);
+      await b.state('copies');
+      await b.action('check server');
+      await b.panel.getByText('Saved on server · v1').waitFor();
+      const [copy] = await Promise.all([b.p.waitForEvent('download'), b.action('download zip')]);
+      assert.equal(hash(await readFile(await copy.path())), created.payloadSha256);
+      assert.equal(creates, 1);
+      console.log(width, 'local copy verified after closing the tab');
+      await b.p.close();
+      return;
+    }
+    await a.state('saved');
+    await a.action('use receipt');
+    await p.waitForFunction(
+      (id) => new URL(location.href).searchParams.get('project') === id,
+      created.id,
+    );
+    await p.reload({ waitUntil: 'commit' });
+    await a.loaded();
+    assert.equal(creates, 1);
+    assert.ok(reads >= 2);
+    console.log(width, 'first write recovered', creates, reads);
+    await p.close();
+  }
   try {
+    if (process.env.LEKALO_FIRST_SAVE === '1') await lostCreationReply();
     const a = await session(),
       b = await session();
     await a.increase();
@@ -244,6 +315,7 @@ for (const width of process.env.LEKALO_WIDTH
     assert.equal(hash(blob), newest);
     assert.equal(committed, 6);
     assert.equal(writes, 10);
+    if (process.env.LEKALO_FIRST_SAVE === '1') await lostCreationReply(true);
     assert.deepEqual(errors, []);
     console.log(width, 'stale confirmation and quota failure protected', writes, committed, 'OK');
   } catch (error) {

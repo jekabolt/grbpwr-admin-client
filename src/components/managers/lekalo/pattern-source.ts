@@ -1,13 +1,5 @@
-import { expandRul, parseRul } from 'lib/pattern-import/adapters/rul';
-import { isUnsupportedFormat } from 'lib/pattern-import/adapters/sniff/errors';
-import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
-import {
-  assemblyDigest,
-  readLekaloShirtCatalog,
-  shirtFixtureFromCatalog,
-  type ShirtFixture,
-} from './fixture';
-import assembly from './assembly.json';
+import { prepareGradedSource } from './graded-source';
+import { readLekaloShirtCatalog, shirtFixtureFromCatalog, type ShirtFixture } from './fixture';
 import { restoredPanelLayout, type PanelLayout } from './torso-placement';
 import { readPatternSheets, withSheetPurpose } from './pattern-sheets';
 import type { LayerCard } from './sheet-layers';
@@ -24,38 +16,44 @@ export type PatternSourceFiles = Readonly<{
   archiveId?: string;
 }>;
 
-async function prepareGradedSource(file: File, ruleFile: File) {
-  const [bytes, rulBytes] = await Promise.all([file.arrayBuffer(), ruleFile.arrayBuffer()]);
-  const rul = parseRul(rulBytes, ruleFile.name);
-  let expansion;
-  try {
-    expansion = expandRul({ dxf: bytes, dxfName: file.name, rul, rulName: ruleFile.name });
-  } catch (reason) {
-    if (isUnsupportedFormat(reason) && reason.code === 'rul-dxf-sized') return { bytes };
-    throw reason;
-  }
-  const expanded = new TextEncoder().encode(expansion.text).buffer;
-  const sourceSha256 =
-    expansion.sample === assembly.size
-      ? await assemblyDigest(bytes, await sha256Hex(new Uint8Array(bytes)))
-      : undefined;
-  const original =
-    sourceSha256 === assembly.sha256 ? readLekaloShirtCatalog(bytes, file.name) : undefined;
-  const [catalog, sampleCatalog] = await Promise.all([
-    readLekaloShirtCatalog(expanded, file.name),
-    original,
-  ]);
-  return {
-    bytes,
-    expanded,
-    catalog,
-    sampleCatalog,
-    sourceSha256,
-    sizes: expansion.sizes,
-    grades: expansion.grades,
-    rul,
-    sample: expansion.sample,
+type GradedSource = Awaited<ReturnType<typeof prepareGradedSource>>;
+
+// Expanding RUL and segmenting every size can block the pattern desk for
+// seconds. Some WebKit versions cannot read a File cloned from a ZIP into
+// a worker. Transfer owned buffers and leave the original Files readable.
+async function gradedSource(file: File, rul: File): Promise<GradedSource> {
+  const read = async () => {
+    const [bytes, rulBytes] = await Promise.all([file.arrayBuffer(), rul.arrayBuffer()]);
+    return { bytes, rulBytes, dxfName: file.name, rulName: rul.name };
   };
+  const input = await read();
+  if (typeof Worker === 'undefined') return prepareGradedSource(input);
+  let worker: Worker | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const reader = new Worker(new URL('./graded-source.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker = reader;
+    const source = await new Promise<GradedSource | undefined>((resolve) => {
+      reader.onmessage = ({ data }: MessageEvent<GradedSource | undefined>) => resolve(data);
+      reader.onmessageerror = () => resolve(undefined);
+      reader.onerror = (error) => {
+        error.preventDefault();
+        resolve(undefined);
+      };
+      // A stalled worker must not leave the project permanently loading.
+      timer = setTimeout(() => resolve(undefined), 120000);
+      reader.postMessage(input, [input.bytes, input.rulBytes]);
+    });
+    if (source) return source;
+  } catch {
+    // Module workers may be disabled in this browser.
+  } finally {
+    clearTimeout(timer);
+    worker?.terminate();
+  }
+  return prepareGradedSource(await read());
 }
 
 const gradedSources = new WeakMap<
@@ -66,7 +64,7 @@ const gradedSources = new WeakMap<
 function loadGradedSource(file: File, rul: File) {
   const prior = gradedSources.get(file);
   if (prior?.rul === rul) return prior.result;
-  const result = prepareGradedSource(file, rul).catch((reason) => {
+  const result = gradedSource(file, rul).catch((reason) => {
     if (gradedSources.get(file)?.result === result) gradedSources.delete(file);
     throw reason;
   });

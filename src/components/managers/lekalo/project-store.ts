@@ -148,11 +148,23 @@ export function uncertainWrite(reason: unknown) {
   );
 }
 
+// The server accepts 26 base32 characters. Reserve a fresh key for a first
+// save before the network call so recovery can address that exact project.
+export function newProjectId() {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  // Match the server's 128-bit base32 IDs. The last symbol has two padding bits.
+  return Array.from(
+    crypto.getRandomValues(new Uint8Array(26)),
+    (n, i) => alphabet[n & (i === 25 ? 28 : 31)],
+  ).join('');
+}
+
 export async function savePatternProjectArchive(
   service: Pick<PatternProjectService, 'SavePatternProject'> &
     Partial<Pick<PatternProjectService, 'GetPatternProject'>>,
   input: {
     archive: Blob;
+    creationId?: string;
     title: string;
     project?: PatternProject;
     techCardId?: number;
@@ -164,6 +176,7 @@ export async function savePatternProjectArchive(
   const bytes = new Uint8Array(await input.archive.arrayBuffer());
   const request: SavePatternProjectRequest = {
     projectId: input.project?.id ?? '',
+    creationId: input.project?.id ? undefined : input.creationId,
     title: input.title.trim() || 'untitled',
     techCardId: input.techCardId ?? input.project?.techCardId ?? 0,
     format: SHIRT_PROJECT_FORMAT,
@@ -174,6 +187,20 @@ export async function savePatternProjectArchive(
   try {
     const response: SavePatternProjectResponse = await service.SavePatternProject(request);
     const saved = requireProject(response.project);
+    // A keyed creation is an acknowledgement of this exact first revision.
+    // A mismatched receipt must leave the local ZIP available for recovery.
+    if (
+      request.creationId &&
+      (saved.id !== request.creationId ||
+        Number(saved.currentRevision) !== 1 ||
+        Number(saved.lockVersion) !== 1 ||
+        saved.title !== request.title ||
+        saved.format !== request.format ||
+        Number(saved.techCardId ?? 0) !== Number(request.techCardId) ||
+        saved.payloadSha256 !== request.payloadSha256 ||
+        Number(saved.payloadSize) !== bytes.length)
+    )
+      throw new PatternProjectConflictError();
     if (
       (input.project?.id && saved.id !== input.project.id) ||
       (input.project?.lockVersion != null &&

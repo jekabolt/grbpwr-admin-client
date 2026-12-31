@@ -1,3 +1,4 @@
+import { inspectGroupUI } from './lekalo-regression/group-ui.mjs';
 import { inspectPairUI, savedPairUI } from './lekalo-regression/pair-ui.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -9,6 +10,10 @@ import { mkdir, readdir } from 'node:fs/promises';
 const root = process.env.LEKALO_ZIP_SET;
 if (!root) throw Error('Set LEKALO_ZIP_SET to an isolated project directory.');
 const profile = process.env.LEKALO_UI_PROFILE;
+const groups = process.env.LEKALO_GROUPS === '1';
+const expectGradeWorker = process.env.LEKALO_GRADE_WORKER === '1';
+if (groups && (process.env.LEKALO_PAIR_SAVE || process.env.LEKALO_PAIR))
+  throw Error('Run group edits separately from individual outline edits.');
 const modes = ['desktop', 'phone', 'tablet'];
 if (profile && !modes.includes(profile)) throw Error('Choose desktop, tablet or phone.');
 const folder =
@@ -88,6 +93,21 @@ for (const mode of profile ? [profile] : modes) {
     try {
       console.log('opening', name);
       await setupRelease(page);
+      // The fallback parser produces the same file. Check the actual message
+      // from the worker on both loads so a blocked main thread cannot pass.
+      if (expectGradeWorker)
+        await page.addInitScript(() => {
+          window.gradeResults = [];
+          window.Worker = class extends window.Worker {
+            constructor(...args) {
+              super(...args);
+              if (String(args[0]).includes('graded-source.worker'))
+                this.addEventListener('message', ({ data }) => {
+                  if (data?.catalog) window.gradeResults.push(data.sizes);
+                });
+            }
+          };
+        });
       const project = {
         id: 'QA20',
         lockVersion: 1,
@@ -196,6 +216,12 @@ for (const mode of profile ? [profile] : modes) {
       }
       let prior;
       const production = async () => {
+        if (expectGradeWorker) {
+          const loaded = await page.evaluate(() => window.gradeResults);
+          (record.grades ??= []).push(loaded);
+          if (!loaded.some((sizes) => same(sizes, ['XS', 'S', 'M', 'L', 'XL'])))
+            throw Error('Missing graded worker result on ' + phase);
+        }
         await page
           .locator('[data-production-status]:not([data-production-status=pending])')
           .first()
@@ -212,7 +238,16 @@ for (const mode of profile ? [profile] : modes) {
         const overflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
         const show = panel.getByRole('button', { name: /^show piece$/i });
         const jump = panel.getByRole('button', { name: /^open /i });
-        if (phase === 'reopen' && ((await show.isVisible()) || (await jump.isVisible()))) {
+        if (groups) {
+          record.group = await inspectGroupUI(
+            page,
+            panel,
+            press,
+            record.group,
+            read(current).editable.edits,
+            name,
+          );
+        } else if (phase === 'reopen' && ((await show.isVisible()) || (await jump.isVisible()))) {
           const size = (await show.isVisible())
             ? orig.size
             : (await jump.innerText()).replace(/^open\s+/i, '').trim();
@@ -317,7 +352,7 @@ for (const mode of profile ? [profile] : modes) {
         { timeout: 20000 },
       );
       record.readyAfter = await production();
-      if (record.readyBefore.status !== record.readyAfter.status)
+      if (!groups && record.readyBefore.status !== record.readyAfter.status)
         throw Error('Cut quantity changed the DXF verdict');
       record.reopened = reads === 2 && record.saves === 1 && record.cornerIdsKept;
       if (!record.reopened) throw Error('Missing second read, duplicate save or lost corners');
