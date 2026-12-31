@@ -1,3 +1,5 @@
+import { compound, verifySpans, type SpanSelection } from './desk-chain';
+import { seamChains } from './seam-chain';
 import { protectCorrection, type Protection } from './desk-protect';
 import { v4 as uuidv4 } from 'uuid';
 import { dartPaths } from './darts';
@@ -588,18 +590,18 @@ export function balance(
   skipped: ReadonlySet<string>,
   tolerance: Tolerance,
   protect: Protection = 'free',
+  selection?: SpanSelection,
 ): Trial {
   const { review, change } = seeSeam(state, active, seam, skipped, tolerance);
   const row = change?.row;
-  if (
-    !row ||
-    !change ||
-    row.seam.sideATail?.length ||
-    row.seam.sideBTail?.length ||
-    row.seam.sideA.pieceId === row.seam.sideB.pieceId
-  )
-    throw Error('Choose a join between two individual edges.');
-  const ids = [row.seam.sideA.pieceId, row.seam.sideB.pieceId];
+  if (!row || !change || row.passes) throw Error('Choose a measurable join.');
+  const selected = compound(row.seam) ? selection : undefined;
+  if (!selected && (compound(row.seam) || row.seam.sideA.pieceId === row.seam.sideB.pieceId))
+    throw Error('Choose a section on each side in Balance.');
+  const ids = seamChains(row.seam).map((parts, side) => parts[selected?.[side] ?? 0]?.pieceId);
+  if (!ids[0] || !ids[1] || (choice === 'both' && ids[0] === ids[1]))
+    throw Error('Choose two different pieces.');
+  const address = (side: 0 | 1) => (selected ? { side, index: selected[side] } : undefined);
   const steps: FitStep[] = [];
   const ctx = { original: state.source, active, skipped };
   const notch = change.check.kind === 'notch';
@@ -614,6 +616,7 @@ export function balance(
     ids[i]!,
     anchor,
     split ? row.differenceMm / (2 * row.ratio) : undefined,
+    address(i),
   );
   steps.push(first.step);
   if (split) {
@@ -624,7 +627,7 @@ export function balance(
       Math.abs(remaining.row.differenceMm) < 0.02
     )
       throw Error('Use a single edge to correct this join.');
-    steps.push(fitPair(ctx, first, remaining, ids[1]!, anchor).step);
+    steps.push(fitPair(ctx, first, remaining, ids[1]!, anchor, undefined, address(1)).step);
   }
   const title = (notch ? 'Return notch · ' : 'Balance · ') + change.name;
   const next = trial(state, steps, title);
@@ -639,6 +642,7 @@ export function balance(
     (!notch && Math.abs(after.row.differenceMm) > 0.05)
   )
     throw Error('The correction would worsen a notch interval. Adjust it by hand.');
+  if (selected) verifySpans(row, after.row, selected, choice);
   const changes = notch ? [first.delta] : [after.row.a - row.a, after.row.b - row.b];
   const impact = reviewContour(
     state.plan.candidate,

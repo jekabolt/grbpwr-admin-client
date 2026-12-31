@@ -1,3 +1,5 @@
+import { compound, orderedSpans, type SpanAddress } from './desk-chain';
+import { seamChains } from './seam-chain';
 import { pathOf, pointAt, project } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
@@ -143,6 +145,7 @@ export function locateShift(
   row: Row,
   check: Check,
   manualShift?: number,
+  address?: SpanAddress,
 ): Check {
   const { seam } = row;
   const i = check.index;
@@ -159,14 +162,12 @@ export function locateShift(
   const sections = row.notches?.sections,
     old = before.notches?.sections;
   if (!sections || !old || !sections[i] || !sections[i + 1]) return check;
-  const side = seam.sideA.pieceId === id ? 'a' : 'b';
-  const current = side === 'a' ? seam.sideA : seam.sideB;
-  if (
-    current.pieceId !== id ||
-    seam.sideA.pieceId === seam.sideB.pieceId ||
-    seam.sideATail?.length ||
-    seam.sideBTail?.length
-  )
+  if (compound(seam) && !address) return check;
+  const group = address?.side ?? (seam.sideA.pieceId === id ? 0 : 1);
+  const side = group === 0 ? 'a' : 'b';
+  const index = address?.index ?? 0;
+  const current = seamChains(seam)[group][index];
+  if (!current || current.pieceId !== id || (!address && seam.sideA.pieceId === seam.sideB.pieceId))
     return check;
   const plan = pairShirtPatternSeam(fixture, seamForNotchReview(seam), Math.max(row.a, row.b));
   if (plan.status !== 'matched') return { ...check, kind: 'pair', priority: 5 };
@@ -179,13 +180,23 @@ export function locateShift(
     (side === 'a'
       ? check.delta / (sections[i]!.easeMm === undefined ? row.ratio : 1)
       : -check.delta);
-  const axis = row.sides[side === 'a' ? 0 : 1][0]!;
+  const segment = orderedSpans(row, group).find((v) => v.index === index);
+  if (!segment) return check;
+  const { span: axis, reverse, lo, hi } = segment;
   const path = pathOf(axis.samples, false);
-  const reverse = !!axis.walkBackward !== (side === 'b' && seam.direction === 'reversed');
+  const position = stop[side].arcMm;
+  if (
+    address &&
+    (position <= lo + 0.001 ||
+      position >= hi - 0.001 ||
+      !path ||
+      project(path, stop[side].pointMm).d > 0.1)
+  )
+    return check;
   const at = stop[side].pointMm;
   const found = { ...check, at, peer: stop[opposite].pointMm, delta: -amount };
-  if (!path || Math.abs(path.total - row[side]) > 0.1) return found;
-  const s = stop[side].arcMm + amount;
+  if (!path || Math.abs(path.total - axis.lengthMm) > 0.1) return found;
+  const s = position - lo + amount;
   if (s <= 0 || s >= path.total) return found;
   const target = pointAt(path, reverse ? path.total - s : s);
   const candidate = { ...found, target };

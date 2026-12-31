@@ -28,6 +28,8 @@ export type Finding = {
   title: string;
   why: string;
   paths?: Point[][];
+  mark?: string;
+  markIndex?: number;
   seam?: string;
   noTarget?: boolean;
   peer?: string;
@@ -49,6 +51,8 @@ function inspectPieces(f: ShirtFixture, ids?: ReadonlySet<string>) {
           out.push({
             id,
             title: 'Imported notch',
+            mark: item.key,
+            markIndex: item.index,
             level: 'blocked',
             why: item.why,
             paths: [[item.n.at], [item.n.at, item.q]],

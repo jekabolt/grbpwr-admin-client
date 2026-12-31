@@ -11,6 +11,7 @@ import { fittingAssembly } from './fitting-operations';
 import { comparePrecisionEdit } from './precision-pattern-preview';
 import { seamLengthDiagnostics, type SeamLengthDiagnostic } from './seam-length-check';
 import type { ShirtFixture, ShirtPoint } from './fixture';
+import { shirtConstructionFeatures } from './sewing';
 import { stitchStations } from './contour-stitch';
 import type { ContourMove } from './contour-geometry';
 
@@ -126,11 +127,21 @@ export function reviewContour(
   const oldPieces = new Map(before.pieces.map((p) => [p.pieceId, p]));
   for (const piece of after.pieces) {
     const source = oldPieces.get(piece.pieceId);
+    if (source) {
+      const a = shirtConstructionFeatures(before, piece.pieceId)?.notches;
+      const b = shirtConstructionFeatures(after, piece.pieceId)?.notches;
+      if (a !== b && (a?.length !== b?.length || a?.some((n, i) => n.origin !== b?.[i]?.origin)))
+        marked.add(piece.pieceId);
+    }
     const old = source?.contours[0].vertices;
     const a = source && stitchStations(before, source);
     const b = stitchStations(after, piece);
     const ring = piece.contours[0].vertices;
     if (
+      !!before.confirmedZero?.has(piece.pieceId) !== !!after.confirmedZero?.has(piece.pieceId) ||
+      before.authoredAllowances?.get(piece.pieceId) !==
+        after.authoredAllowances?.get(piece.pieceId) ||
+      before.stitchInsets?.get(piece.pieceId) !== after.stitchInsets?.get(piece.pieceId) ||
       JSON.stringify(before.allowanceProfiles?.get(piece.pieceId)) !==
         JSON.stringify(after.allowanceProfiles?.get(piece.pieceId)) ||
       !old ||

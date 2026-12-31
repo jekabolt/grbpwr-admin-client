@@ -5,7 +5,8 @@ import { createServer } from 'vite';
 
 import { setupRelease, releaseUrl } from './lekalo-desk-release.mjs';
 function pairedFixture() {
-  const ids = ['a', 'b'];
+  const chain = process.argv.includes('--repair-chain');
+  const ids = chain ? ['a', 'b', 'c'] : ['a', 'b'];
   const pieces = ids.map((id, i) => ({
     id,
     name: 'Side ' + id,
@@ -44,6 +45,12 @@ function pairedFixture() {
       { x: 0, y: 200 },
     ],
   }));
+  if (chain) {
+    for (const [i, piece] of pieces.entries()) {
+      const height = [270, 200, 84][i];
+      piece.outline = piece.outline.map((p) => ({ ...p, y: (p.y * height) / 200 }));
+    }
+  }
   const span = (pieceId) => ({ pieceId, from: pieceId + ':cut:1', to: pieceId + ':cut:3' });
   const geometry = { removed: [], pieces };
   const seams = [
@@ -64,7 +71,11 @@ function pairedFixture() {
     edgeFraction: 1,
     points: [{ x: 1, y: 0.5 }],
   }));
-  return { geometry, seams, marks };
+  if (chain) {
+    seams[0].bTail = [{ ...span('c'), walkBackward: true }];
+    seams[0].plannedRatio = 1.02;
+  }
+  return { geometry, seams, marks: chain ? [] : marks };
 }
 
 // Production bundles have no test-only page. Seed the same in-browser draft used
@@ -1527,7 +1538,25 @@ try {
       touch ? 'touch' : 'desktop',
     );
   }
-  if (process.argv.includes('--hand-grades') || process.argv.includes('--hand-pen')) {
+  if (process.argv.includes('--repair-marks')) {
+    const { testMarks } = await import('./lekalo-contour-repairs.mjs');
+    for (const width of useWebKit ? [390, 1180] : [1440, 390, 1180]) {
+      if (
+        !process.argv.some((v) => v.startsWith('--width=')) ||
+        process.argv.includes('--width=' + width)
+      )
+        await testMarks({ browser, width, useWebKit });
+    }
+  } else if (process.argv.includes('--repair-chain')) {
+    const { testRepairs } = await import('./lekalo-contour-repairs.mjs');
+    for (const width of useWebKit ? [390, 1180] : [1440, 390, 1180]) {
+      if (
+        !process.argv.some((v) => v.startsWith('--width=')) ||
+        process.argv.includes('--width=' + width)
+      )
+        await testRepairs({ editor, width, useWebKit });
+    }
+  } else if (process.argv.includes('--hand-grades') || process.argv.includes('--hand-pen')) {
     const { gradeTest, penTest } = await import('./lekalo-contour-hand.mjs');
     for (const width of process.argv.includes('--desktop-only')
       ? [1440]

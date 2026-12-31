@@ -6,8 +6,7 @@
 // "drills 0 ≠ source 7" on every block that has one.
 
 import type { PtMm } from '../types';
-import { bboxOf, dist } from '../write/geom';
-import { DRILL_CIRCLE_SEGMENTS, DRILL_SQUARE_MM } from '../write/plan';
+import { bboxOf, dist, DRILL_CIRCLE_SEGMENTS, DRILL_SQUARE_MM } from '../write/geom';
 
 /** Written coordinates are read back through the DXF text; this covers their rounding. */
 const MARK_TOL_MM = 0.05;

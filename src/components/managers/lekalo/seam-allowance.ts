@@ -1,3 +1,4 @@
+import { inside } from './grading/containment';
 import { z } from 'zod';
 import { edgeRunsOf, pointOnEdgeRun } from 'lib/fusing-dxf/edge-runs';
 import { distanceToPolyline, mod, pathOf, pointAt, project } from 'lib/grade-map/geom';
@@ -251,11 +252,18 @@ export function allowanceCornerWidths(
 }
 
 export function projectAllowance(
-  vertices: readonly Station[], profile: AllowanceProfile, fold?: Fold,
+  vertices: readonly Station[],
+  profile: AllowanceProfile,
+  fold?: Fold,
 ) {
   const activeFold = foldSegments(vertices, fold);
   const sewing = vertices.map(({ pointMm }) => pointMm);
-  if (!profile.edges.length && !profile.corners.length && !activeFold.length && !profile.foldEdges?.length) {
+  if (
+    !profile.edges.length &&
+    !profile.corners.length &&
+    !activeFold.length &&
+    !profile.foldEdges?.length
+  ) {
     if (!profile.defaultMm) return { cut: sewing, sewing };
     const offset = offsetContour(sewing, profile.defaultMm);
     if (!offset.report.ok || !ringStrictlyInside(sewing, offset.pts))
@@ -266,15 +274,33 @@ export function projectAllowance(
   const kinds = new Map(profile.corners.map(({ at, kind }) => [at, kind]));
   if (kinds.size !== profile.corners.length || [...kinds.keys()].some((at) => !indices.has(at)))
     throw new Error('An allowance refers to a corner that was removed.');
+  // Clipping can leave a simple closed outline while silently cutting off
+  // a chosen corner in a narrow recess. Check the actual finished boundary.
+  const explicit: ShirtPoint[][] = [];
   const result = projectEdgeFinishes(vertices, profile.defaultMm, [], undefined, {
     widths,
     join: (join) => {
       const kind = kinds.get(join.current.id);
-      if (kind) kinds.delete(join.current.id);
-      return allowanceJoinPoints(join, kind);
+      const points = allowanceJoinPoints(join, kind);
+      if (kind) {
+        kinds.delete(join.current.id);
+        explicit.push(points);
+      }
+      return points;
     },
   });
   if (kinds.size) throw new Error('An allowance corner is too small to edit.');
+  for (const join of explicit) {
+    for (const [i, point] of join.entries()) {
+      const prev = join[i - 1];
+      if (
+        distanceToPolyline(point, result.cut, true) > 0.02 ||
+        (prev &&
+          distanceToPolyline(advance(prev, minus(point, prev), 0.5), result.cut, true) > 0.02)
+      )
+        throw Error('The cut would trim this corner. Reduce the width or change the corner.');
+    }
+  }
   return result;
 }
 
@@ -408,16 +434,24 @@ export function firstAllowanceHit(
   outward: ShirtPoint,
   cut: readonly ShirtPoint[],
 ) {
+  // Measure ray parameters in millimetres. A tolerance in multiples of
+  // the source edge would let a long seam hit a point behind the notch.
+  const norm = Math.hypot(outward.x, outward.y);
+  if (!(norm > 0) || !Number.isFinite(norm) || cut.length < 3 || !inside(origin, cut, 1e-6)) return;
+  const ray = { x: outward.x / norm, y: outward.y / norm };
+  const boundary = closestOnPolyline(origin, cut, true);
+  if (boundary.d <= 1e-6) return boundary.q;
   let target: ShirtPoint | undefined;
   let gap = Infinity;
   for (const [i, start] of cut.entries()) {
     const delta = minus(cut[(i + 1) % cut.length]!, start);
-    const determinant = cross(outward, delta);
-    if (Math.abs(determinant) < 1e-8) continue;
+    const extent = Math.hypot(delta.x, delta.y);
+    const determinant = cross(ray, delta);
+    if (!extent || Math.abs(determinant) <= 1e-12 * extent) continue;
     const relative = minus(start, origin);
     const t = cross(relative, delta) / determinant;
-    const s = cross(relative, outward) / determinant;
-    if (t < -1e-7 || s < -1e-7 || s > 1 + 1e-7 || t >= gap) continue;
+    const s = cross(relative, ray) / determinant;
+    if (t < 0 || s * extent < -1e-7 || (s - 1) * extent > 1e-7 || t >= gap) continue;
     gap = t;
     target = advance(start, delta, Math.max(0, Math.min(1, s)));
   }
