@@ -5,7 +5,7 @@ import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import type { ShirtFixture } from './fixture';
 import type { ShirtDxfSource } from './export-project';
 import type { ProductionOptions } from './production-check';
-import type { ProductionIssue } from './production-issue';
+import { issueTitle, nextStep, type ProductionIssue } from './production-issue';
 import type { Finding } from './studio-check';
 import { captureSizeRange } from './grading/size-archive';
 import { productionLayers } from './production-layers';
@@ -233,8 +233,8 @@ export function productionSurvey(
         size,
         source: file(id),
         role: issue.gradePairs ? 'size' : role ?? 'piece',
-        title: issue.gradePairs ? 'Compare graded outlines' : 'DXF · ' + issue.code,
-        detail: issue.detail,
+        title: issue.gradePairs ? 'Compare graded outlines' : issueTitle(issue),
+        detail: nextStep(issue) ?? issue.detail,
         release: issue,
         paths: issue.paths ?? (issue.at ? [[issue.at]] : undefined),
       });

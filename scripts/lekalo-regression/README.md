@@ -126,6 +126,8 @@ done
 LEKALO_FIRST_SAVE=1 node scripts/lekalo-regression/save-recovery.mjs --dist
 ```
 
+To verify the authored notch on CLR_4 before and after saving, run the archive review with `LEKALO_SURVEY=1 LEKALO_UI_ALL=1 LEKALO_UI_CASES=76348bf4f0a2e9` and set `LEKALO_ZIP_SET` to the archive directory. This exercises the second issue while the DXF is blocked on BP.
+
 Include the hoodie `4dfa6c6d89e113` and trousers `74eb694d93f019` in the group run for the mirror consent, device rotation and collapsing belt loop checks. To catch WebKit falling back to parsing on the main thread, check the five graded shirt ZIPs on both loads. Use files named by ID in the isolated directory.
 
 ```sh

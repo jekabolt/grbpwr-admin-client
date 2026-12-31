@@ -238,7 +238,10 @@ export function ProductionSurvey(props: Props) {
               <span className='max-w-full truncate'>
                 {nameOf(drawings.get(r.size) ?? fixture, r.id)} · {r.size}
               </span>
-              <span className='max-w-full break-words text-control'>{r.title}</span>
+              <span className='max-w-full break-words text-control'>
+                {r.release && 'DXF · '}
+                {r.title}
+              </span>
             </Button>
           ))}
           {!visible.length && (

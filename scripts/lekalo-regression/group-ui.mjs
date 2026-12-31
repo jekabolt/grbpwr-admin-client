@@ -58,9 +58,32 @@ export async function inspectGroupUI(page, panel, press, previous, edits, archiv
     await click('Apply group');
     await ready();
     assert.equal((await ids('stitch')).length, initial.stitch.length - 2);
+    const right = panel.locator('[data-survey-role=grain]').filter({ hasText: 'Hood R' });
+    await press(right);
+    assert.equal(await right.getAttribute('aria-pressed'), 'true');
+    // Cancelling a second, uncommitted group on the linked piece must
+    // preserve the first transaction, including when a keyboard is attached.
+    await click('set grain');
+    await click('↑ vertical');
+    await click('Preview group');
+    await panel.locator('[data-production-group=preview]').waitFor();
+    const cancel =
+      viewport.width === 1440 ? 'Control+z' : viewport.width === 1180 ? 'Meta+z' : 'Escape';
+    await page.keyboard.press(cancel);
+    await ready();
+    assert.equal((await ids('stitch')).length, initial.stitch.length - 2);
+    assert.deepEqual(await ids('grain'), initial.grain);
     await click('Undo');
     await ready();
     assert.deepEqual(await ids('stitch'), initial.stitch);
+    if (viewport.width === 1440) {
+      await page.keyboard.press('Control+y');
+      await ready();
+      assert.equal((await ids('stitch')).length, initial.stitch.length - 2);
+      await page.keyboard.press('Control+z');
+      await ready();
+      assert.deepEqual(await ids('stitch'), initial.stitch);
+    }
   }
   if (archive === '74eb694d93f019') {
     await click('Group outlines');

@@ -38,6 +38,60 @@ export type ProductionIssue = {
   detail: string;
 };
 
+export const issueTitle = (issue: ProductionIssue) => {
+  switch (issue.code) {
+    case 'notch':
+      return 'Notch off the cut edge';
+    case 'fabric':
+      return 'Different fabric';
+    case 'grain':
+      return 'Check grainline';
+    case 'stitch':
+      return 'Missing stitch line';
+    case 'cut':
+      return 'Set seam allowance';
+    case 'G20-nested-piece':
+      return 'Check nested outlines';
+    case 'G5-features':
+      return 'Check drill marks and internal lines';
+    case 'G16-glyphs':
+      return 'Check marks inside piece';
+    case 'G8-monotone':
+      return 'Check the order of graded outlines';
+    case 'size':
+      return 'Check size range';
+    case 'outline':
+      return 'Check contours';
+    case 'readback':
+      return 'DXF differs after reopening';
+    default:
+      return 'Check production DXF';
+  }
+};
+export function nextStep(issue: ProductionIssue) {
+  switch (issue.code) {
+    case 'size':
+      return 'Compare the piece set and outlines across sizes. You can save the working ZIP while you review them.';
+    case 'G8-monotone':
+      return 'Compare adjacent sizes in Grading and check that each outline follows the size order.';
+    case 'fabric':
+      return 'Check this piece’s material. Use the project ZIP to keep separate fabric files.';
+    case 'grain':
+      return 'Check the grainline on this piece before cutting.';
+    case 'cut':
+      return 'Add the cut outside the stitch line. Choose 0 mm only if the two lines coincide.';
+    case 'stitch':
+      return 'Keep the original cut and add a stitch line inside, or use the outline as the stitch line.';
+    case 'G5-features':
+    case 'G16-glyphs':
+      return 'Check which lines and marks belong to the pattern and which are annotations.';
+    case 'G20-nested-piece':
+      return 'Review the inner contour and confirm which piece it belongs to.';
+    default:
+      return;
+  }
+}
+
 export function pairTitle(pair: GradePair) {
   switch (pair.kind) {
     case 'extra-turn':

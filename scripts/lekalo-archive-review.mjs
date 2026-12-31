@@ -232,6 +232,36 @@ for (const mode of profile ? [profile] : modes) {
           .getAttribute('data-production-status');
         await press(button('Production check'));
         const panel = page.locator('[data-production-review]');
+        if (process.env.LEKALO_SURVEY === '1' && name === '76348bf4f0a2e9') {
+          // The file is blocked on BP. A separate authored notch is off
+          // CLR_4. The overview must expose both before and after a ZIP save.
+          await press(panel.getByRole('button', { name: 'Review all', exact: true }));
+          const survey = panel.locator('[data-production-survey=ready]');
+          await survey.waitFor({ timeout: 85000 });
+          const blocker = await panel.locator('[data-survey-role]').first().innerText();
+          if (!blocker.includes('BP') || !blocker.includes('Check drill marks and internal lines'))
+            throw Error('Missing internal line check on BP');
+          const mark = panel.locator('[data-survey-role=mark]').filter({
+            hasText: /CLR_4[\s\S]*Notch 2 · 0\.19 mm off cut/,
+          });
+          await press(mark);
+          await press(panel.getByRole('button', { name: 'review notch', exact: true }));
+          const pin = page.locator('[data-desk-location]').first();
+          const distance = await pin.evaluate((node) => {
+            const a = node.getBoundingClientRect();
+            const b = node.ownerSVGElement.getBoundingClientRect();
+            return Math.hypot(
+              a.x + a.width / 2 - b.x - b.width / 2,
+              a.y + a.height / 2 - b.y - b.height / 2,
+            );
+          });
+          if (distance > 2) throw Error('Notch marker is not centred');
+          (record.notchFocus ??= []).push(distance);
+          await press(button('Back to pattern'));
+          await survey.waitFor({ timeout: 85000 });
+          if ((await mark.getAttribute('aria-pressed')) !== 'true')
+            throw Error('Selected notch lost on return');
+        }
         await press(panel.getByRole('button', { name: 'Review DXF' }));
         const output = panel.locator('[data-production-file]');
         const detail = (await output.innerText()).slice(0, 200);

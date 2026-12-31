@@ -11,7 +11,13 @@ import type { ProductionOptions, ProductionResult } from './production-check';
 import type { ShirtDxfSource } from './export-project';
 import { ProductionSurvey, rowKey } from './production-survey-view';
 import type { GroupChange, GroupPlan } from './production-group';
-import { pairTitle, type GradePair, type ProductionIssue } from './production-issue';
+import {
+  issueTitle,
+  nextStep,
+  pairTitle,
+  type GradePair,
+  type ProductionIssue,
+} from './production-issue';
 import { checkMarkSeams, placedMarkIndex, reviewMarks, type ReviewMark } from './production-marks';
 import { ProductionPair } from './production-pair-view';
 import type { PairChange, PairMode } from './production-pair';
@@ -64,59 +70,6 @@ type Props = {
   switchSize?: (size: string, entry: ProductionEntry) => void;
 };
 type Section = 'survey' | 'finding' | 'marks' | 'drawing' | 'seams' | 'file' | 'pair';
-const issueTitle = (issue: ProductionIssue) => {
-  switch (issue.code) {
-    case 'notch':
-      return 'Notch off the cut edge';
-    case 'fabric':
-      return 'Different fabric';
-    case 'grain':
-      return 'Check grainline';
-    case 'stitch':
-      return 'Missing stitch line';
-    case 'cut':
-      return 'Set seam allowance';
-    case 'G20-nested-piece':
-      return 'Check nested outlines';
-    case 'G5-features':
-      return 'Check drill marks and internal lines';
-    case 'G16-glyphs':
-      return 'Check marks inside piece';
-    case 'G8-monotone':
-      return 'Check the order of graded outlines';
-    case 'size':
-      return 'Check size range';
-    case 'outline':
-      return 'Check contours';
-    case 'readback':
-      return 'DXF differs after reopening';
-    default:
-      return 'Check production DXF';
-  }
-};
-function nextStep(issue: ProductionIssue) {
-  switch (issue.code) {
-    case 'size':
-      return 'Compare the piece set and outlines across sizes. You can save the working ZIP while you review them.';
-    case 'G8-monotone':
-      return 'Compare adjacent sizes in Grading and check that each outline follows the size order.';
-    case 'fabric':
-      return 'Check this piece’s material. Use the project ZIP to keep separate fabric files.';
-    case 'grain':
-      return 'Check the grainline on this piece before cutting.';
-    case 'cut':
-      return 'Add the cut outside the stitch line. Choose 0 mm only if the two lines coincide.';
-    case 'stitch':
-      return 'Keep the original cut and add a stitch line inside, or use the outline as the stitch line.';
-    case 'G5-features':
-    case 'G16-glyphs':
-      return 'Check which lines and marks belong to the pattern and which are annotations.';
-    case 'G20-nested-piece':
-      return 'Review the inner contour and confirm which piece it belongs to.';
-    default:
-      return;
-  }
-}
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function ProductionReview(props: Props) {
   const {
@@ -329,6 +282,33 @@ export function ProductionReview(props: Props) {
       warn(errorText(e));
     }
   }
+  // After a button unmounts (e.g. Preview), focus can fall back to body
+  // even with a modal dialog. Keep history scoped to the review in both
+  // cases. Native text editing and nested dialogs retain their own undo.
+  useLayoutEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      const root = dialog.current;
+      if (!root?.open || event.defaultPrevented || event.isComposing || event.altKey) return;
+      if (!event.metaKey && !event.ctrlKey) return;
+      const target = event.target;
+      if (
+        !(target instanceof Element) ||
+        (target !== document.body && target.closest('dialog') !== root) ||
+        target.closest('input,textarea,[contenteditable="true"]')
+      )
+        return;
+      const key =
+        event.code === 'KeyZ' ? 'z' : event.code === 'KeyY' ? 'y' : event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (group) selectGroup(undefined);
+      else history(event.shiftKey || key === 'y' ? 1 : -1);
+    };
+    document.addEventListener('keydown', keyDown, true);
+    return () => document.removeEventListener('keydown', keyDown, true);
+  });
   function apply(restore = false) {
     if (!item || !decision || disabled || gesture) return;
     try {
@@ -452,17 +432,7 @@ export function ProductionReview(props: Props) {
         else if (focused) pick('file');
         else if (!gesture) exit();
       }}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.target instanceof HTMLInputElement && e.key !== 'Escape') return;
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-          e.preventDefault();
-          // A preview has no history entry yet. Never undo an older edit
-          // behind the group selection while reviewing a proposal.
-          if (group) selectGroup(undefined);
-          else history(e.shiftKey ? 1 : -1);
-        }
-      }}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <div className='flex h-full flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] [@media(any-pointer:coarse)]:[--menu-row:calc(var(--spacing)*11)] [@media(any-pointer:coarse)]:[&_button]:min-h-11 [@media(any-pointer:coarse)]:[&_button]:min-w-11'>
         {!group && (
@@ -500,7 +470,12 @@ export function ProductionReview(props: Props) {
             aria-label='Production checks'
           >
             {nav('survey', 'all', '')}
-            {nav('marks', 'notches', String(remaining.length), !items.length)}
+            {nav(
+              'marks',
+              'notches',
+              remaining.length ? String(remaining.length) : '',
+              !items.length,
+            )}
             {nav('drawing', 'drawing', String(blocked + warnings), !drawing.length)}
             {nav('seams', 'seams', seams.length ? String(reviewSeams) : '–')}
             {nav('file', 'DXF', issue ? '!' : check ? '✓' : '…')}

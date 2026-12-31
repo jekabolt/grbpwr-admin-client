@@ -15829,7 +15829,7 @@ function ShirtWorkbench({
 
       if (handled) event.preventDefault();
     }
-    if (covered) return;
+    if (covered || productionEntry) return;
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
