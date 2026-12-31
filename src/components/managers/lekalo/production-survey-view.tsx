@@ -19,6 +19,12 @@ import { pairGauge, pairNotches, pairOptions } from './production-pair';
 import { checkMarkSeams } from './production-marks';
 import { ProductionPaper } from './production-paper';
 
+// On short landscape phones a stacked list leaves only one row visible
+// and competes with the pattern for vertical space.
+const split = 'flex min-h-0 flex-1 flex-col landscape:flex-row sm:flex-row';
+const rail =
+  'max-h-[36%] shrink-0 overflow-y-auto overscroll-contain border-b border-borderColor landscape:max-h-none landscape:border-r landscape:border-b-0 max-sm:landscape:w-[min(36%,11rem)] sm:max-h-none sm:border-r sm:border-b-0';
+
 type Group = 'outlines' | 'grain';
 type Props = {
   fixture: ShirtFixture;
@@ -218,12 +224,8 @@ export function ProductionSurvey(props: Props) {
           {error && <Command onClick={() => restart((n) => n + 1)}>retry</Command>}
         </div>
       )}
-      <div className='flex min-h-0 flex-1 flex-col sm:flex-row'>
-        <div
-          className='max-h-[36%] shrink-0 overflow-y-auto overscroll-contain border-b border-borderColor sm:max-h-none sm:w-72 sm:border-r sm:border-b-0'
-          ref={list}
-          aria-label='Issues by piece'
-        >
+      <div className={split}>
+        <div className={rail + ' sm:w-72'} ref={list} aria-label='Issues by piece'>
           {visible.map((r, i) => (
             <Button
               type='button'
@@ -464,8 +466,8 @@ function GroupEditor({
           </Command>
         )}
       </div>
-      <div className='flex min-h-0 flex-1 flex-col sm:flex-row'>
-        <div className='max-h-[36%] shrink-0 overflow-y-auto overscroll-contain border-b border-borderColor sm:max-h-none sm:w-64 sm:border-r sm:border-b-0'>
+      <div className={split}>
+        <div className={rail + ' sm:w-64'}>
           {list.map((r) => (
             <div
               key={r.id}
