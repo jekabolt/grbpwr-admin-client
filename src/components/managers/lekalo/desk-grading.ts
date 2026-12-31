@@ -58,6 +58,8 @@ export type GradeRow = {
   audit?: ReturnType<typeof gradeAudit>;
   references?: ReturnType<typeof projectReferences>['notes'];
   checks?: {
+    name: string;
+    detail: string;
     label: string;
     pieceId: string;
     seam: string;
@@ -172,25 +174,29 @@ export function gradeAudit(current: Checks, prior: Checks = current) {
       (before?.report.raw === undefined || Math.abs(before.report.raw - report.raw!) >= 0.02);
     const unknown = report.length === 'NOT CHECKED' && (!raw || !!report.reason);
     const issue = !!(c.lengthIssue || c.notchIssue || sections.length || unknown || rawChanged);
-    const detail = [
+    const summary = [
+      c.notchIssue?.includes('different numbers of corresponding notches')
+        ? 'Notch counts differ'
+        : c.notchIssue,
       unknown
         ? report.reason || 'Stitch line not verified'
         : raw
-          ? 'Length difference ' +
+          ? 'Difference ' +
             (rawChanged && before?.report.raw != null
               ? mm(Math.abs(before.report.raw)) + ' → '
               : '') +
-            mm(Math.abs(report.raw!)) +
-            ' · no planned ease'
+            mm(Math.abs(report.raw!))
           : c.lengthIssue && report.deviation !== undefined
             ? 'Off plan by ' + mm(Math.abs(report.deviation))
-            : 'Within tolerance',
-      c.notchIssue,
+            : c.notchIssue || sections.length
+              ? ''
+              : 'Within tolerance',
       sections.length ? sections.length + ' intervals outside tolerance' : '',
     ]
       .filter(Boolean)
       .join(' · ');
-    return { check: c, existing: !state.has(seam.id), detail, issue };
+    const detail = raw && !unknown ? summary + ' · no planned ease' : summary;
+    return { check: c, existing: !state.has(seam.id), detail, summary, issue };
   });
   const findings = entries.filter((entry) => entry.issue);
   return {
@@ -228,7 +234,7 @@ function addGradeChecks(
 ) {
   const context = new Map<string, Shape>();
   row.checks = audit.entries
-    .flatMap(({ check: c, existing, detail, issue }) => {
+    .flatMap(({ check: c, existing, detail, summary, issue }) => {
       const parts = c.stitching?.flat() ?? [];
       const selected = row.shapes.find((v) => parts.some((p) => p.pieceId === v.id));
       const id = parts[0]?.pieceId ?? c.seam.sideA.pieceId;
@@ -249,6 +255,8 @@ function addGradeChecks(
           pieceId: s.id,
           seam: c.seam.id,
           paths,
+          name: c.seam.name,
+          detail: audit.unplanned === audit.total ? summary : detail,
           label: c.seam.name + ' · ' + detail,
           existing,
           issue,

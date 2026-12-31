@@ -51,6 +51,7 @@ export const DeskState = createContext<{
   sizes?: () => void;
   apply: () => void;
   applyLabel: string;
+  review?: string;
   count: number;
   hasChanges: boolean;
   attention: boolean;
@@ -79,6 +80,13 @@ export function DeskHeader({
   children?: ReactNode;
 }) {
   const desk = useContext(DeskState)!;
+  if (desk.review)
+    return (
+      <header data-pattern-header='' data-review-header=''>
+        <span>{desk.review}</span>
+        <span className='ml-auto text-labelColor'>On this device</span>
+      </header>
+    );
   return (
     <header data-pattern-header=''>
       <Command label='Back to pattern' disabled={!leave} onClick={() => leave?.()}>

@@ -308,12 +308,6 @@
   ) {
   pointer-events: auto;
 }
-[data-contour-allowance] [data-contour-keypad] {
-  position: static;
-  flex-basis: 100%;
-  width: 100%;
-  margin: 0;
-}
 [data-contour-allowance] > div:has([data-contour-field]) {
   flex-wrap: wrap;
 }
@@ -327,7 +321,7 @@
   height: clamp(6rem, 20dvh, 10rem);
 }
 [data-impact-measure] > button,
-[data-desk-panel='changes'] > button {
+[data-draft-body] > button {
   width: 100%;
   border-bottom: 1px solid var(--color-borderColor);
   padding-block: 0.375rem;
@@ -409,6 +403,7 @@
   width: auto;
 }
 [data-desk-panel] > button,
+[data-desk-panel] [data-draft-body] > button,
 [data-desk-panel] [data-impact-measure] > button {
   width: 100%;
   min-width: 0;
@@ -706,11 +701,16 @@ span[data-ruler-launch] {
   left: 0;
   right: var(--reserve-side, 0px);
 }
-[data-contour-focus] [data-desk-panel='changes'] > :first-child {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-bgColor);
+/* The close control stays outside the scrolling content, including for keyboard focus. */
+[data-contour-focus] [data-desk-panel='changes'][role='region'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+[data-draft-body] {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 [data-contour-focus] [data-desk-panel='warnings'] {
   display: flex;
@@ -1066,6 +1066,34 @@ span[data-ruler-launch] {
     margin: 0;
   }
 }
+@media (max-width: 48rem) {
+  /* Let the two lengths and their action fit next to the pair on phones. */
+  [data-seam-comparison] button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(9rem, 45%);
+    align-items: center;
+    padding-block: 0.25rem;
+  }
+  [data-seam-comparison] button > svg {
+    grid-row: 1 / 3;
+    height: min(7.5rem, 15dvh);
+  }
+  [data-seam-comparison] button > div {
+    grid-template-columns: 1fr;
+    row-gap: 0.25rem;
+  }
+  [data-seam-comparison] button > div > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  [data-seam-comparison] button > div > div > :last-child {
+    white-space: nowrap;
+  }
+  [data-seam-comparison] button > span {
+    margin: 0;
+  }
+}
 
 [data-contour-focus]:has(
     [data-desk-panel][role='region']:is(
@@ -1074,7 +1102,8 @@ span[data-ruler-launch] {
         [data-desk-panel='warnings']
       )
   ) {
-  --reserve-end: clamp(9rem, 35dvh, 11rem);
+  --contour-footer: 0px;
+  --reserve-end: clamp(8rem, 32dvh, 10rem);
   --reserve-side: 0px;
 }
 [data-contour-focus]
@@ -1089,6 +1118,49 @@ span[data-ruler-launch] {
   /* Confirmation must remain reachable even if a nested tool reserves zero space. */
   height: min(100%, max(5rem, var(--reserve-end, 11rem)));
   border-width: 1px 0 0;
+}
+
+/* The review owns the actions while open. Give the empty tool row back to the pattern. */
+[data-contour-focus]:has(
+    [data-desk-panel]:is(
+        [data-desk-panel='warnings'],
+        [data-desk-panel='discard'],
+        [data-desk-panel='confirmDiscard']
+      )
+  )
+  [data-contour-tools]
+  > footer {
+  display: none;
+}
+[data-contour-focus] [data-review-header] {
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+}
+[data-size-impact] > :first-child {
+  min-width: 2rem;
+  text-align: left;
+}
+[data-warning-list] [data-size-impact] {
+  padding-block: 0.25rem;
+  line-height: 1.25;
+}
+[data-size-canvas] > footer button {
+  width: auto;
+}
+[data-review-actions] {
+  padding-block: 0.25rem;
+}
+[data-review-actions] button {
+  width: auto;
+  min-width: max-content;
+}
+@media (max-width: 24rem) {
+  [data-review-actions] button {
+    padding-inline: 0.25rem;
+  }
+}
+[data-fit-board] footer button[aria-label='Keep fitting'] {
+  width: auto;
+  min-width: 6rem;
 }
 
 /* Leave room for two size rows and the always-visible confirmation controls. */
@@ -1193,9 +1265,9 @@ span[data-ruler-launch] {
 
 /* Preserve the hit area when the kit switches to compact commands. */
 @media (any-pointer: coarse) {
-  [data-contour-tools] :is([data-selection-menu], [data-motion-menu]) button,
-  [data-contour-tools] [data-contour-panel='motion'] button,
-  [data-contour-tools] [data-contour-panel] > button,
+  [data-contour-focus] :is([data-tool-rail], [data-contour-panel], [role='alert']) button,
+  [data-contour-focus] :is([data-align-bar], [data-ruler-ui]) :is(button, input, select),
+  [data-contour-tools] [data-motion-menu] button,
   [data-contour-tools] > :is(header, footer, [data-contour-keypad]) :is(button, input) {
     min-height: 44px !important;
     min-width: 44px !important;
@@ -1263,6 +1335,16 @@ span[data-ruler-launch] {
   width: 100%;
   white-space: normal;
   padding-inline: 0.125rem;
+}
+[data-correction-comparison] tfoot td {
+  border: 0;
+  padding: 0;
+}
+[data-correction-comparison] tfoot button {
+  width: 100%;
+}
+[data-correction-comparison] thead button {
+  padding-block: 0.375rem;
 }
 [data-correction-comparison] th:not(:first-child) {
   padding: 0;
@@ -1382,6 +1464,8 @@ span[data-ruler-launch] {
   width: 24rem;
 }
 [data-compare-actions] {
+  width: 100%;
+  gap: 0.625rem;
   border: 0;
 }
 [data-fit-controls] > [role='alert'] {
@@ -1487,6 +1571,7 @@ span[data-ruler-launch] {
 }
 [data-table-actions] {
   top: calc(var(--desk-rows, 3rem) + 0.5rem);
+  right: calc(var(--reserve-side, 0px) + 0.5rem);
   z-index: 2;
 }
 [data-table-actions] button {
@@ -2030,9 +2115,21 @@ span[data-ruler-launch] {
   [data-contour-tools] > footer {
     flex-wrap: nowrap;
   }
-  [data-contour-focus]:has([data-contour-panel='motion']) {
+  [data-contour-focus]:has([data-contour-panel='motion'], [data-contour-allowance]) {
     --reserve-side: 0px;
     --reserve-end: var(--tool-height);
+  }
+  [data-contour-focus] [data-contour-tools] [data-contour-panel]:has([data-contour-allowance]) {
+    top: auto;
+    width: 100%;
+    height: var(--tool-height);
+    border-width: 1px 0 0;
+  }
+  [data-contour-panel] [data-contour-allowance] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    column-gap: 1rem;
+    align-items: center;
   }
   [data-contour-focus] [data-contour-tools] [data-contour-panel='motion'] {
     display: grid;
@@ -2107,6 +2204,12 @@ span[data-ruler-launch] {
     calc(100dvh - var(--contour-bar) - var(--contour-footer) - var(--desk-rows, 0px) - 2rem)
   );
   overflow-y: auto;
+}
+[data-contour-focus] [data-contour-tools] [data-selection-menu]:has([data-contour-allowance]) {
+  width: min(21rem, 100vw - 2rem);
+}
+[data-contour-panel] [data-contour-allowance] {
+  width: 100%;
 }
 [data-selection-menu] > :is(div, label, section) {
   grid-column: 1 / -1;

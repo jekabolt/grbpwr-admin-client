@@ -4,6 +4,91 @@ import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
 import { setupRelease, releaseUrl } from './lekalo-desk-release.mjs';
+function pairedFixture() {
+  const ids = ['a', 'b'];
+  const pieces = ids.map((id, i) => ({
+    id,
+    name: 'Side ' + id,
+    grades: process.argv.includes('--rules')
+      ? {
+          L: [
+            { x: 0, y: 0 },
+            { x: 130, y: 0 },
+            { x: 130, y: 110 },
+            { x: 130, y: 220 },
+            { x: 0, y: 220 },
+          ],
+          XL: [
+            { x: 0, y: 0 },
+            { x: 140, y: 0 },
+            { x: 140, y: 240 },
+            { x: 0, y: 240 },
+          ],
+        }
+      : process.argv.includes('--hand-grades')
+        ? {
+            L: [
+              { x: 0, y: 0 },
+              { x: 130, y: 0 },
+              { x: 130, y: 220 },
+              { x: 0, y: 220 },
+            ],
+          }
+        : undefined,
+    sourceCenterMm: { x: 200 * i, y: 100 },
+    outline: [
+      { x: 0, y: 0 },
+      { x: 120, y: 0 },
+      { x: 120, y: 100 },
+      { x: 120, y: 200 },
+      { x: 0, y: 200 },
+    ],
+  }));
+  const span = (pieceId) => ({ pieceId, from: pieceId + ':cut:1', to: pieceId + ':cut:3' });
+  const geometry = { removed: [], pieces };
+  const seams = [
+    {
+      id: 'join',
+      name: 'Side seam',
+      direction: 'reversed',
+      notchSections: true,
+      a: span('a'),
+      b: span('b'),
+    },
+  ];
+  const marks = ids.map((pieceId) => ({
+    pieceId,
+    id: pieceId + '-n',
+    mode: 'notch',
+    edges: [pieceId + ':cut:1', pieceId + ':cut:2'],
+    edgeFraction: 1,
+    points: [{ x: 1, y: 0.5 }],
+  }));
+  return { geometry, seams, marks };
+}
+
+// Production bundles have no test-only page. Seed the same in-browser draft used
+// by the dev entry, before startup. Its source id is the empty draft DXF digest.
+async function installPair(page) {
+  const { createHash, randomUUID } = await import('node:crypto');
+  const doc = { kind: 'draft', id: randomUUID(), name: 'Paired sides', size: 'M' };
+  const dxf = ['999', doc.id, '0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC', '0', 'EOF', ''].join(
+    '\n',
+  );
+  const id = createHash('sha256').update(dxf).digest('hex') + ':M';
+  await page.addInitScript(
+    ({ id, doc, example }) => {
+      if (!location.search.includes('relativePair')) return;
+      history.replaceState({ ...history.state, lekaloDraft: doc }, '');
+      const key = (name) => 'lekalo:shirt-' + name + ':1:' + id;
+      if (localStorage.getItem(key('workspace-pieces'))) return;
+      localStorage.setItem(key('workspace-pieces'), JSON.stringify(example.geometry));
+      localStorage.setItem(key('seams'), JSON.stringify(example.seams));
+      localStorage.setItem(key('pattern-marks'), JSON.stringify(example.marks));
+    },
+    { id, doc, example: pairedFixture() },
+  );
+}
 const released = process.argv.includes('--beta') || process.argv.includes('--dist');
 const server = released
   ? undefined
@@ -55,13 +140,10 @@ const server = released
         if(location.search.includes('relativePair') && !history.state?.lekaloSourceId){
           const doc={kind:'draft',id:crypto.randomUUID(),name:'Paired sides',size:'M'};
           const {fixture}=await readShirtDraftProject(doc);
-          const ids=['a','b'];
-          const pieces=ids.map((id,i)=>({id,name:'Side '+id,grades:location.search.includes('ruleDemo')?{L:[{x:0,y:0},{x:130,y:0},{x:130,y:110},{x:130,y:220},{x:0,y:220}],XL:[{x:0,y:0},{x:140,y:0},{x:140,y:240},{x:0,y:240}]}:location.search.includes('gradeDemo')?{L:[{x:0,y:0},{x:130,y:0},{x:130,y:220},{x:0,y:220}]}:undefined,sourceCenterMm:{x:200*i,y:100},
-            outline:[{x:0,y:0},{x:120,y:0},{x:120,y:100},{x:120,y:200},{x:0,y:200}]}));
-          const span=pieceId=>({pieceId,from:pieceId+':cut:1',to:pieceId+':cut:3'});
-          wsLocal.setItem(workspacePatternKey(fixture),JSON.stringify({removed:[],pieces}));
-          wsLocal.setItem(shirtSeamStorageKey(fixture),JSON.stringify([{id:'join',name:'Side seam',direction:'reversed',notchSections:true,a:span('a'),b:span('b')}]));
-          wsLocal.setItem(patternMarksKey(fixture),JSON.stringify(ids.map(pieceId=>({pieceId,id:pieceId+'-n',mode:'notch',edges:[pieceId+':cut:1',pieceId+':cut:2'],edgeFraction:1,points:[{x:1,y:.5}]}))));
+          const {geometry,seams,marks}=${JSON.stringify(pairedFixture())};
+          wsLocal.setItem(workspacePatternKey(fixture),JSON.stringify(geometry));
+          wsLocal.setItem(shirtSeamStorageKey(fixture),JSON.stringify(seams));
+          wsLocal.setItem(patternMarksKey(fixture),JSON.stringify(marks));
           const lekaloSourceId=await writeActivePatternSource(doc);
           history.replaceState({...history.state,lekaloSourceId},'','?paired');
         }
@@ -80,14 +162,18 @@ try {
   browser = await (useWebKit ? webkit : chromium).launch();
   const errors = [];
   async function editor(touch = false, paired = false, viewport = { width: 1180, height: 820 }) {
-    const page = await browser.newPage(
-      touch
+    const profile = {
+      serviceWorkers: 'block',
+      ...(touch
         ? { viewport, hasTouch: true, isMobile: true }
-        : { viewport: { width: 1440, height: 900 } },
-    );
+        : { viewport: { width: 1440, height: 900 } }),
+    };
+    const page = process.argv.includes('--reopen-path')
+      ? await (await browser.newContext(profile)).newPage()
+      : await browser.newPage(profile);
     activePage = page;
     if (released) {
-      if (paired) throw Error('This fixture requires local sources.');
+      if (paired) await installPair(page);
       await setupRelease(page);
     }
     if (useWebKit)
@@ -144,6 +230,13 @@ try {
       );
       console.log('Imported DXF and RUL');
     }
+    console.log(
+      'Profile',
+      useWebKit ? 'WebKit' : 'Chromium',
+      page.viewportSize().width,
+      page.viewportSize().height,
+      touch ? 'touch' : 'mouse',
+    );
     const back = page.locator(
       paired ? '[data-cad-zero-connect-piece="b"]' : '[data-cad-zero-connect-piece="BP_1"]',
     );

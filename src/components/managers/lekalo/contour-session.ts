@@ -536,8 +536,6 @@ export function restoreDesk(raw: string, source: ShirtFixture, root: ContourPlan
     (!ids.has(saved.origin.pieceId) || saved.origin.projectSize !== source.projection.sizeToken)
   )
     throw new Error('The working piece or size changed.');
-  if (!ids.has(saved.active) || [...saved.past, ...saved.future].some((s) => !ids.has(s.pieceId)))
-    throw new Error('A draft piece is missing.');
   const next = stageDesk(beginDesk(source, root), saved.past);
   if (draftResult(next.plan, !saved.result.startsWith('ordered.')) !== saved.result)
     throw new Error('The replayed pattern differs from the saved draft.');

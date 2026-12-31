@@ -129,15 +129,15 @@ export async function rules({ editor, width, useWebKit }) {
   await ctl(/^inspect L$/i);
   await ctl(/^proportional$/i);
   await ctl(/^include L$/i);
-  await ctl(/^on table$/i);
+  await ctl(/^keep in draft$/i);
   await page.locator('[data-grade-overlay=L]').first().waitFor();
   await snap('overlay');
   assert.deepEqual(await saved(), original);
-  await ctl(/^apply 2 sizes$/i);
+  await ctl(/^review 2 sizes$/i);
   await ctl(/^cancel$/i);
   assert.deepEqual(await saved(), original);
+  await ctl(/^review 2 sizes$/i);
   await ctl(/^apply 2 sizes$/i);
-  await ctl(/^confirm sizes$/i);
   await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
   const changed = await saved();
   assert.notDeepEqual(changed.pieces[1].grades.L, original.pieces[1].grades.L);
@@ -373,7 +373,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
   }
-  await ctl(/^on table$/i);
+  await ctl(/^keep in draft$/i);
   await snap('graded-overlay');
   if (refs) {
     assert.deepEqual(await references(), []);
@@ -411,12 +411,12 @@ export async function realSizes({ editor, center, width, useWebKit }) {
         'true',
       );
       await screen.getByText(/independent size or open draft/i).waitFor({ timeout: 5000 });
-      assert.ok(await screen.getByRole('button', { name: 'On table' }).isDisabled());
+      assert.ok(await screen.getByRole('button', { name: 'Keep in draft' }).isDisabled());
       await snap('conflict');
       await ctl(/^exclude L$/i);
-      await ctl(/^on table$/i);
+      await ctl(/^keep in draft$/i);
+      await ctl(/^review 2 sizes$/i);
       await ctl(/^apply 2 sizes$/i);
-      await ctl(/^confirm sizes$/i);
       await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
       const ids = await references();
       assert.equal(ids.length, 2);
@@ -442,9 +442,9 @@ export async function realSizes({ editor, center, width, useWebKit }) {
       await press(bar.getByRole('button', { name: /^done$/i }));
     }
     await snap('resumed');
-    await ctl(/^on table$/i);
+    await ctl(/^keep in draft$/i);
   }
-  const labelFits = await page.getByRole('button', { name: /^apply 3 sizes$/i }).evaluate((el) => {
+  const labelFits = await page.getByRole('button', { name: /^review 3 sizes$/i }).evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
     const text = range.getBoundingClientRect();
@@ -463,8 +463,8 @@ export async function realSizes({ editor, center, width, useWebKit }) {
       localStorage.setItem(target, (previous ?? '{}') + ' ');
       return { k: target, previous };
     });
+    await ctl(/^review 3 sizes$/i);
     await ctl(/^apply 3 sizes$/i);
-    await ctl(/^confirm sizes$/i);
     await screen
       .getByText(/changed.*review sizes/i)
       .first()
@@ -476,9 +476,31 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     }, key);
     await ctl(/^dismiss$/i);
   }
-  await ctl(/^apply 3 sizes$/i);
+  await ctl(/^review 3 sizes$/i);
   if (refs) {
     await snap('confirm');
+    assert.equal(await page.locator('[data-contour-tools] > footer:visible').count(), 0);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    const review = screen.locator('[data-review-actions]');
+    assert.equal(await review.getByRole('button').count(), 3);
+    assert.ok(await review.evaluate((el) => el.clientWidth >= el.scrollWidth - 1));
+    if (touch && !useWebKit) {
+      const session = await page.context().newCDPSession(page);
+      const send = (type, ...touchPoints) =>
+        session.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const confirm = review.getByRole('button', { name: 'Apply 3 sizes' });
+      const box = await confirm.boundingBox();
+      const finger = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+      await send('touchStart', finger);
+      await send('touchStart', finger, { x: width / 2, y: 220, id: 2 });
+      await send('touchEnd');
+      assert.ok(await confirm.isVisible());
+      await send('touchStart', finger);
+      await send('touchCancel');
+      assert.ok(await confirm.isVisible());
+      assert.deepEqual(await moved(), []);
+      await session.detach();
+    }
     if (width === 390) {
       const visible = await screen.getByText(/^seams without planned ease/i).evaluate((el) => {
         const area = el.closest('[data-warning-list]').getBoundingClientRect();
@@ -490,11 +512,11 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     if (width === 1440) {
       await ctl(/^review size S$/i);
       await screen.locator('[data-size-preview=S]').waitFor({ timeout: 90000 });
-      await ctl(/^on table$/i);
-      await ctl(/^apply 3 sizes$/i);
+      await ctl(/^keep in draft$/i);
+      await ctl(/^review 3 sizes$/i);
     }
   }
-  await ctl(/^confirm sizes$/i);
+  await ctl(/^apply 3 sizes$/i);
   await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
   const drawn = () =>
     page.evaluate(

@@ -624,8 +624,11 @@ function ContourEditor({
     '(max-width: 37.49rem), (max-height: 31.25rem) and (max-width: 60rem) and (any-pointer: coarse)',
   );
   const inlineMotion = panel === 'motion' && !bottomControls;
+  const allowancePanel = panel === 'allowance' || panel === 'edge-allowance';
   const atSelection =
-    !bottomControls && panel && ['pick', 'handle', 'range', 'mode', 'actions'].includes(panel);
+    !bottomControls &&
+    panel &&
+    (allowancePanel || ['pick', 'handle', 'range', 'mode', 'actions'].includes(panel));
   const [pad, setPad] = useState<number>();
   const [right, setRight] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -4635,9 +4638,9 @@ function ContourEditor({
                   data-contour-panel={panel}
                   data-selection-menu=''
                   role='group'
-                  aria-label='Selection controls'
+                  aria-label={allowancePanel ? 'Seam allowance' : 'Selection controls'}
                 >
-                  {panel !== 'pick' && (
+                  {panel !== 'pick' && !allowancePanel && (
                     <div className='flex items-center justify-between pl-2'>
                       <span>
                         {panel === 'range'

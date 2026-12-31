@@ -85,11 +85,9 @@ export function DraftImpact({
     highlight(current === 'Measures' ? measure : undefined);
     // Keep the result and the tabs visible when selecting a row below the fold.
     const tabsNode = tabsRef.current;
-    const dock = tabsNode?.closest<HTMLElement>('[data-desk-panel]');
+    const dock = tabsNode?.closest<HTMLElement>('[data-draft-body]');
     if (current === 'Measures' && tabsNode && dock) {
-      const header = dock.firstElementChild;
-      dock.scrollTop +=
-        tabsNode.getBoundingClientRect().top - (header ?? dock).getBoundingClientRect().bottom;
+      dock.scrollTop += tabsNode.getBoundingClientRect().top - dock.getBoundingClientRect().top;
     }
     return () => highlight(undefined);
   }, [current, measure, highlight]);

@@ -664,6 +664,37 @@ type Props = {
   grades?: import('./hand-grades').GradeReader;
   editor: (binding: Binding, unit: number) => ReactNode;
 };
+function draftSnapshot(next: ReturnType<typeof beginDesk>) {
+  const outlines = [
+    ...new Set(
+      next.past.flatMap((step) =>
+        'fitting' in step
+          ? step.steps.map((p) => p.pieceId)
+          : 'pair' in step
+            ? step.pair.map((s) => s.pieceId)
+            : 'internal' in step
+              ? [step.pieceId, ...step.internal.put.map((m) => m.pieceId)]
+              : [step.pieceId],
+      ),
+    ),
+  ].flatMap((id) => {
+    const fixture = next.plan.candidate;
+    const piece = fixture.pieces.find((p) => p.pieceId === id);
+    if (!piece) return [];
+    const ring = shownPrecisionCut(fixture, piece);
+    const stride = Math.ceil(ring.length / 256);
+    return [
+      {
+        id,
+        points: ring
+          .filter((_, k) => k % stride === 0)
+          .map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })),
+      },
+    ];
+  });
+  return { outlines, result: draftResult(next.plan) };
+}
+
 const restoringPreview = (panel?: string) =>
   panel === 'restore' || panel === 'conflict' || panel === 'forget';
 export function ContourDesk({
@@ -703,7 +734,9 @@ export function ContourDesk({
   const [markId, setMarkId] = useState<string>();
   const [nativeIds] = useState(() => new Map<string, string>());
   const [history, setState] = useState<ReturnType<typeof beginDesk>>();
-  const state = history ?? beginDesk(current, root);
+  const initial = useMemo(() => beginDesk(current, root), [current, root]);
+  const state = history ?? initial;
+  const [snapshots] = useState(() => new WeakMap<typeof state, ReturnType<typeof draftSnapshot>>());
   const source = state.source;
   const [pins, setPins] = useState<Watch[]>([]);
   const [active, setActive] = useState(first);
@@ -749,6 +782,28 @@ export function ContourDesk({
   const cancelSize = useRef<(() => boolean) | undefined>(undefined);
   const [message, setMessage] = useState('');
   const [unsaved, setUnsaved] = useState(false);
+  useEffect(() => {
+    // Surface a stale draft when returning to the canvas, before the next gesture.
+    const recheck = () => {
+      if (document.hidden) return;
+      try {
+        backup.check();
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : String(error));
+      }
+    };
+    const storage = (e: StorageEvent) => {
+      if (!e.key || e.key.endsWith(backup.key)) recheck();
+    };
+    window.addEventListener('storage', storage);
+    window.addEventListener('pageshow', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('pageshow', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [backup]);
   const [peer, setPeer] = useState<ShirtFixture>();
   const [inspected, highlight] = useState<import('./contour-dependencies').MeasurementChange>();
   const inspection =
@@ -878,18 +933,24 @@ export function ContourDesk({
     labels.find((p) => p.id === id)?.label ?? state.plan.candidate.pieceDisplayNames.get(id) ?? id;
   const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
   const stack = useRef<HTMLDivElement>(null);
+  const noticeRow = useRef<HTMLDivElement>(null);
+  const hasNotice = !!(message || unsaved);
   useLayoutEffect(() => {
-    const node = stack.current;
-    if (!node) return;
-    const sync = () => canvas.style.setProperty('--desk-rows', node.offsetHeight + 'px');
+    const rows = [stack.current, noticeRow.current].filter((n): n is HTMLDivElement => !!n);
+    if (!rows.length) return;
+    const sync = () =>
+      canvas.style.setProperty(
+        '--desk-rows',
+        rows.reduce((height, row) => height + row.offsetHeight, 0) + 'px',
+      );
     const observer = new ResizeObserver(sync);
-    observer.observe(node);
+    rows.forEach((row) => observer.observe(row));
     sync();
     return () => {
       observer.disconnect();
       canvas.style.removeProperty('--desk-rows');
     };
-  }, [canvas, session, restoring, board, internal, !!change, ids.length, !!layoutIds]);
+  }, [canvas, session, restoring, board, internal, !!change, ids.length, !!layoutIds, hasNotice]);
   function guard(fn: () => void) {
     try {
       setMessage('');
@@ -935,42 +996,17 @@ export function ContourDesk({
         if (range?.rows.length || resumeSizes) backup.clear();
         return;
       }
-      const outlines = [
-        ...new Set(
-          next.past.flatMap((step) =>
-            'fitting' in step
-              ? step.steps.map((p) => p.pieceId)
-              : 'pair' in step
-                ? step.pair.map((s) => s.pieceId)
-                : 'internal' in step
-                  ? [step.pieceId, ...step.internal.put.map((m) => m.pieceId)]
-                  : [step.pieceId],
-          ),
-        ),
-      ].flatMap((id) => {
-        const fixture = next.plan.candidate;
-        const piece = fixture.pieces.find((p) => p.pieceId === id);
-        if (!piece) return [];
-        const ring = shownPrecisionCut(fixture, piece);
-        const stride = Math.ceil(ring.length / 256);
-        return [
-          {
-            id,
-            points: ring
-              .filter((_, k) => k % stride === 0)
-              .map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })),
-          },
-        ];
-      });
+      // Switching a selection changes the recovery target, not the geometry.
+      const snapshot = snapshots.get(next) ?? draftSnapshot(next);
+      snapshots.set(next, snapshot);
       backup.save({
         // Persist intent only. Recompute the size documents and guards on resume.
         sizeIntent: rangeIntent(selectedRange) ?? recheck,
         watches,
         savedAt: Date.now(),
-        outlines,
+        ...snapshot,
         origin: returnTo,
         version: deskVersion(version(next.root), returnTo),
-        result: draftResult(next.plan),
         active: id,
         internal: lines,
         markId: focus || undefined,
@@ -1018,9 +1054,16 @@ export function ContourDesk({
       setMessage(e instanceof Error ? e.message : String(e));
     }
   }
-  function close() {
+  function close(applied = false) {
     conflict.current = false;
-    backup.clear();
+    let notice = '';
+    try {
+      backup.clear();
+    } catch (error) {
+      // The write to the pattern has already succeeded. Do not offer Apply twice.
+      if (!applied) throw error;
+      notice = 'Pattern updated. Local draft could not be cleared. Check it before resuming.';
+    }
     setUnsaved(false);
     setRange(undefined);
     setResumeSizes(undefined);
@@ -1028,7 +1071,7 @@ export function ContourDesk({
     setPanel(undefined);
     setActive(first);
     setSelected(undefined);
-    setMessage('');
+    setMessage(notice);
     setPins([]);
     cameras.clear();
     selections.clear();
@@ -1241,6 +1284,18 @@ export function ContourDesk({
     });
   }
   const [cutWarnings, setCutWarnings] = useState<string[]>([]);
+  const needsReview =
+    attention ||
+    cutWarnings.length > 0 ||
+    !!range?.rows.some(
+      (row) => row.warnings.length || row.audit?.findings.length || row.audit?.lost.length,
+    );
+  const targets = appliedSizes.length === 1 ? appliedSizes[0] : appliedSizes.length + ' sizes';
+  const confirmLabel = follow
+    ? 'Apply & open tool'
+    : range?.rows.length
+      ? 'Apply ' + targets
+      : 'Apply anyway';
   function applyDesk(confirm = false, launch?: import('./contour-review').ConstructionRequest) {
     guard(() => {
       const next = withInput();
@@ -1294,7 +1349,7 @@ export function ContourDesk({
             ? gradeCommit(next.plan.geometry!, range.rows)
             : undefined,
       );
-      close();
+      close(true);
       if (launch) {
         exit();
         root.construction?.(launch);
@@ -1325,7 +1380,7 @@ export function ContourDesk({
             return;
           }
           commitDesk(state, current);
-          close();
+          close(true);
           exit();
         }}
         desk={{
@@ -1733,19 +1788,28 @@ export function ContourDesk({
           {alignment.bar}
         </div>
       )}
-      {(message || unsaved) && (
-        <div role='alert' className='border-b border-borderColor px-2 py-stack text-error'>
-          {message || (unsaved ? 'Draft in memory only. Free local space before closing.' : '')}
-          {unsaved && !restoring && (
-            <Command onClick={() => guard(() => save(state))}>Retry local save</Command>
-          )}
-          {message.startsWith('Not saved.') &&
-            session &&
-            ' Your draft is still open. Retry Apply all.'}
-          {message.startsWith('Not saved.') && !panel && (
-            <Command onClick={() => applyDesk()}>Retry</Command>
-          )}
-          {message && !restoring && <Command onClick={() => setMessage('')}>Dismiss</Command>}
+      {hasNotice && (
+        <div
+          ref={noticeRow}
+          data-draft-notice=''
+          role='alert'
+          className='flex w-full flex-wrap items-center border-b border-borderColor px-2 py-1'
+        >
+          <span className='min-w-0 flex-auto py-1 text-error'>
+            {message || 'Draft in memory only. Free local space before closing.'}
+            {message.startsWith('Not saved.') &&
+              session &&
+              ' Your draft is still open. Retry Apply all.'}
+          </span>
+          <div className='ml-auto flex flex-wrap items-center'>
+            {unsaved && !restoring && (
+              <Command onClick={() => guard(() => save(state))}>Retry local save</Command>
+            )}
+            {message.startsWith('Not saved.') && !panel && (
+              <Command onClick={() => applyDesk()}>Retry</Command>
+            )}
+            {message && !restoring && <Command onClick={() => setMessage('')}>Dismiss</Command>}
+          </div>
         </div>
       )}
       {!solo && !board && !restoring && (
@@ -1964,36 +2028,59 @@ export function ContourDesk({
               <div data-warning-list='' data-range-review={range?.rows.length || undefined}>
                 <div className='px-2 py-stack' role='alert'>
                   {!!range?.rows.length && (
-                    <div className='pb-2'>
-                      Apply to {appliedSizes.join(' + ')} ·{' '}
+                    <div>
+                      {appliedSizes.join(' + ')} ·{' '}
                       {hasBase ? (range.scale ? 'Proportional' : 'Same mm') : 'Individual changes'}
                       <div className='mt-1 flex flex-col divide-y divide-borderColor'>
-                        {range.rows.map((r) => (
-                          <Command
-                            key={r.size}
-                            label={'Review size ' + r.size}
-                            onClick={() => inspectSize(r.size)}
-                          >
-                            <span className='flex w-full items-center gap-2 normal-case'>
-                              <span>{r.size}</span>
-                              <span className='flex-1 whitespace-normal text-left'>
-                                {r.audit ? r.audit.total + ' seams' : 'Cut only'}
-                                {!!r.moves?.length && ' · ' + r.moves.length + ' size adjustments'}
-                                {!!r.references?.length &&
-                                  ' · ' +
-                                    r.references.length +
-                                    (r.references.length === 1 ? ' reference' : ' references')}
+                        {range.rows.map((r) => {
+                          const existing = r.audit?.findings.filter((f) => f.existing).length ?? 0;
+                          // Warnings for unlocatable seams are already in the audit.
+                          const changed =
+                            (r.checks?.filter((item) => item.issue && !item.existing).length ?? 0) +
+                            r.warnings.filter((text) => !text.startsWith('Existing · ')).length;
+                          return (
+                            <Command
+                              key={r.size}
+                              label={'Review size ' + r.size}
+                              onClick={() => inspectSize(r.size)}
+                            >
+                              <span
+                                data-size-impact=''
+                                className='flex w-full items-center gap-2 normal-case'
+                              >
+                                <span className='shrink-0'>{r.size}</span>
+                                <span className='flex min-w-0 flex-1 flex-col items-start gap-1 whitespace-normal text-left'>
+                                  <span>
+                                    {changed
+                                      ? changed + ' to check'
+                                      : existing
+                                        ? 'No new issues'
+                                        : r.audit
+                                          ? 'No issues found'
+                                          : 'Cut only'}
+                                    {!!existing && ' · ' + existing + ' existing'}
+                                  </span>
+                                  <span className='text-labelColor'>
+                                    {r.audit ? r.audit.total + ' seams' : 'Cut only'}
+                                    {!!r.moves?.length &&
+                                      ' · ' +
+                                        r.moves.length +
+                                        (r.moves.length === 1 ? ' adjustment' : ' adjustments')}
+                                    {!!r.references?.length &&
+                                      ' · ' +
+                                        r.references.length +
+                                        (r.references.length === 1 ? ' reference' : ' references')}
+                                  </span>
+                                </span>
+                                <span aria-hidden='true'>→</span>
                               </span>
-                              <span>
-                                {(r.audit?.findings.length ?? 0) + r.warnings.length} to review →
-                              </span>
-                            </span>
-                          </Command>
-                        ))}
+                            </Command>
+                          );
+                        })}
                       </div>
                       {range.rows.some((r) => r.audit?.unplanned) && (
                         <div className='text-labelColor'>
-                          Seams without planned ease show length differences only.
+                          Seams without planned ease · lengths only
                         </div>
                       )}
                     </div>
@@ -2033,18 +2120,23 @@ export function ContourDesk({
                 ))}
                 <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
               </div>
-              <div className='flex flex-wrap justify-end'>
+              <div
+                data-review-actions=''
+                className='flex items-center gap-1 border-t border-borderColor'
+              >
                 <Command onClick={() => setPanel(undefined)}>Cancel</Command>
-                <Command onClick={() => applyDesk(true, follow)}>
-                  {follow
-                    ? 'Apply & open tool'
-                    : range?.rows.length
-                      ? 'Confirm sizes'
-                      : 'Apply anyway'}
-                </Command>
-                <Command main onClick={() => setPanel('changes')}>
-                  Review draft
-                </Command>
+                <div className='ml-auto flex items-center gap-1'>
+                  <Command main={needsReview} onClick={() => setPanel('changes')}>
+                    Review draft
+                  </Command>
+                  <Command
+                    label={confirmLabel}
+                    main={!needsReview}
+                    onClick={() => applyDesk(true, follow)}
+                  >
+                    {confirmLabel}
+                  </Command>
+                </div>
               </div>
             </>
           ) : panel === 'confirmDiscard' ? (
@@ -2115,103 +2207,110 @@ export function ContourDesk({
                   ×
                 </Command>
               </div>
-              {attention && (
-                <div className='px-1 pb-2 text-highlightColor'>
-                  {issues.length > 0
-                    ? issues.length + ' seam' + (issues.length === 1 ? '' : 's') + ' to check'
-                    : unknown.length
-                      ? 'Review unmeasured seams'
-                      : linkAlerts.length + ' linked items to review'}
-                </div>
-              )}
-              {!!review.changedIds.size && (
-                <Command label='Review affected pieces' onClick={() => openFit('Check')}>
-                  Review affected pieces →
-                </Command>
-              )}
-              {anchorsChanged && <div className='px-2 py-1'>Fit references changed</div>}
-              {state.plan.geometry?.fitLandmarks?.map((a) => (
-                <div key={a.pieceId + '-' + a.task} className='px-2 py-1'>
-                  {name(a.pieceId)} · {tasks[a.task]} ·{' '}
-                  {resolveLandmark(state.plan.candidate, a)
-                    ? 'reference saved'
-                    : 'choose points again'}
-                </div>
-              ))}
-              {!!(state.plan.rules?.length || rulesChanged) && (
-                <div className='p-2'>
-                  Constraints · {state.plan.rules?.length ?? 0}
-                  {state.plan.rules?.map((r, i) => (
-                    <div key={r.id}>
-                      {i + 1} · {name(r.pieceId)} · {r.label}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {!!sizes.length && (
-                <Command onClick={openSizes}>
-                  Size range ·{' '}
-                  {[review.size, ...(range?.rows.map((r) => r.size) ?? [])].join(' + ')}
-                </Command>
-              )}
-              <GradeChecks review={review} base={source} now={state.plan.candidate} load={grades} />
-              <ReviewNotes review={review} hideSizes />
-              {review.seams.length > 0 && (
-                <div className='flex border-y border-borderColor'>
-                  <Command onClick={() => openFit('Balance')}>Balance seam</Command>
-                  <Command onClick={() => openFit('Join')}>True seam</Command>
-                </div>
-              )}
-              <DraftImpact
-                source={source}
-                plan={state.plan}
-                onDrawing={(id, key) =>
-                  guard(() => {
-                    const next = withInput();
-                    if (!next) return;
-                    save(next, id, null, pins, true, key);
-                    setStartTool(undefined);
-                    setEdgeStart(undefined);
-                    setShared(true);
-                    setInternal(true);
-                  })
-                }
-                steps={state.past}
-                highlight={highlight}
-                ids={[...review.changedIds]}
-                name={name}
-                onPiece={(id) =>
-                  select(
-                    id,
-                    review.seams.find((s) => members(s).includes(id)),
-                  )
-                }
-                seamCount={review.seams.length}
-              >
-                {[...issues, ...review.seams.filter((s) => !issues.includes(s))].map((s) => {
-                  const pair = members(s);
-                  return (
-                    <Command
-                      key={s.id}
-                      disabled={!pair.length}
-                      onClick={() => select(pair.includes(active) ? active : pair[0]!, s)}
-                    >
-                      <span className='flex w-full flex-col items-start whitespace-normal text-left normal-case'>
-                        <span>{seamLabel(s.name)}</span>
-                        <span
-                          className={
-                            seamWithinTolerance(s, tolerance)
-                              ? 'text-labelColor'
-                              : 'text-highlightColor'
-                          }
-                        >
-                          {seamHeadline(namedSeam(s, name))}
+              <div data-draft-body=''>
+                {attention && (
+                  <div className='px-1 pb-2 text-highlightColor'>
+                    {issues.length > 0
+                      ? issues.length + ' seam' + (issues.length === 1 ? '' : 's') + ' to check'
+                      : unknown.length
+                        ? 'Review unmeasured seams'
+                        : linkAlerts.length + ' linked items to review'}
+                  </div>
+                )}
+                {!!review.changedIds.size && (
+                  <Command label='Review affected pieces' onClick={() => openFit('Check')}>
+                    Review affected pieces →
+                  </Command>
+                )}
+                {anchorsChanged && <div className='px-2 py-1'>Fit references changed</div>}
+                {state.plan.geometry?.fitLandmarks?.map((a) => (
+                  <div key={a.pieceId + '-' + a.task} className='px-2 py-1'>
+                    {name(a.pieceId)} · {tasks[a.task]} ·{' '}
+                    {resolveLandmark(state.plan.candidate, a)
+                      ? 'reference saved'
+                      : 'choose points again'}
+                  </div>
+                ))}
+                {!!(state.plan.rules?.length || rulesChanged) && (
+                  <div className='p-2'>
+                    Constraints · {state.plan.rules?.length ?? 0}
+                    {state.plan.rules?.map((r, i) => (
+                      <div key={r.id}>
+                        {i + 1} · {name(r.pieceId)} · {r.label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!!sizes.length && (
+                  <Command onClick={openSizes}>
+                    Size range ·{' '}
+                    {[review.size, ...(range?.rows.map((r) => r.size) ?? [])].join(' + ')}
+                  </Command>
+                )}
+                <GradeChecks
+                  review={review}
+                  base={source}
+                  now={state.plan.candidate}
+                  load={grades}
+                />
+                <ReviewNotes review={review} hideSizes />
+                {review.seams.length > 0 && (
+                  <div className='flex border-y border-borderColor'>
+                    <Command onClick={() => openFit('Balance')}>Balance seam</Command>
+                    <Command onClick={() => openFit('Join')}>True seam</Command>
+                  </div>
+                )}
+                <DraftImpact
+                  source={source}
+                  plan={state.plan}
+                  onDrawing={(id, key) =>
+                    guard(() => {
+                      const next = withInput();
+                      if (!next) return;
+                      save(next, id, null, pins, true, key);
+                      setStartTool(undefined);
+                      setEdgeStart(undefined);
+                      setShared(true);
+                      setInternal(true);
+                    })
+                  }
+                  steps={state.past}
+                  highlight={highlight}
+                  ids={[...review.changedIds]}
+                  name={name}
+                  onPiece={(id) =>
+                    select(
+                      id,
+                      review.seams.find((s) => members(s).includes(id)),
+                    )
+                  }
+                  seamCount={review.seams.length}
+                >
+                  {[...issues, ...review.seams.filter((s) => !issues.includes(s))].map((s) => {
+                    const pair = members(s);
+                    return (
+                      <Command
+                        key={s.id}
+                        disabled={!pair.length}
+                        onClick={() => select(pair.includes(active) ? active : pair[0]!, s)}
+                      >
+                        <span className='flex w-full flex-col items-start whitespace-normal text-left normal-case'>
+                          <span>{seamLabel(s.name)}</span>
+                          <span
+                            className={
+                              seamWithinTolerance(s, tolerance)
+                                ? 'text-labelColor'
+                                : 'text-highlightColor'
+                            }
+                          >
+                            {seamHeadline(namedSeam(s, name))}
+                          </span>
                         </span>
-                      </span>
-                    </Command>
-                  );
-                })}
-              </DraftImpact>
+                      </Command>
+                    );
+                  })}
+                </DraftImpact>
+              </div>
             </>
           )}
         </div>
@@ -2235,10 +2334,15 @@ export function ContourDesk({
               }
             : undefined,
           apply: () => applyDesk(),
-          applyLabel: range?.rows.length
-            ? 'Apply ' +
-              (appliedSizes.length === 1 ? appliedSizes[0] : appliedSizes.length + ' sizes')
-            : 'Apply all',
+          applyLabel: range?.rows.length ? 'Review ' + targets : 'Apply all',
+          review:
+            panel === 'warnings'
+              ? range?.rows.length
+                ? 'Check sizes'
+                : 'Check changes'
+              : panel === 'discard' || panel === 'confirmDiscard'
+                ? 'Leave draft'
+                : undefined,
           count: review.changedIds.size,
           hasChanges: !!(
             range?.rows.length ||

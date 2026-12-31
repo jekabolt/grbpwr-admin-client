@@ -21,8 +21,8 @@ export async function session({ editor, center, useWebKit, width }) {
         label +
         '.png',
     });
-  const submit = async () => {
-    await ctl(/^apply all$/i);
+  const submit = async (retry = false) => {
+    await ctl(retry ? /^retry$/i : /^apply all$/i);
     const warning = screen.locator('[data-desk-panel="warnings"]');
     if (await warning.isVisible()) {
       assert.ok(await warning.getByRole('button', { name: /review draft/i }).isVisible());
@@ -50,6 +50,18 @@ export async function session({ editor, center, useWebKit, width }) {
   const field = tools.locator('footer input').first();
   await hit(await center(point));
   await field.fill('8');
+  if (process.argv.includes('--save-cycle')) {
+    await main(/^keep in draft$/i);
+    await submit();
+    await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 8000 });
+    const changed = await outline();
+    assert.notEqual(changed, original);
+    assert.equal(await saved(), null);
+    await main(/^back to pattern$/i);
+    await verifyProjectCycle(page, press, enter, outline, changed, settle);
+    await page.close();
+    return;
+  }
   await main(/^seam changes$/i);
   await main(/^edit together$/i);
   const active = screen.locator('[data-desk-piece][data-active]');
@@ -117,8 +129,42 @@ export async function session({ editor, center, useWebKit, width }) {
   const input = tools.getByLabel('Width (mm)', { exact: true });
   await input.fill('101');
   assert.ok(await button(/^keep width$/i).isDisabled());
-  await input.fill('7');
-  if (await button(/^hide keypad$/i).isVisible()) await main(/^hide keypad$/i);
+  const allowance = tools.locator('[data-contour-panel="allowance"]');
+  assert.equal(
+    await allowance.evaluate((n) => n.hasAttribute('data-selection-menu')),
+    width !== 390,
+  );
+  if (touch) {
+    if (await button(/^hide keypad$/i).isVisible()) await main(/^hide keypad$/i);
+    await press(input);
+    const keypad = allowance.locator('[data-floating-pad]');
+    await press(keypad.getByRole('button', { name: '7', exact: true }));
+    assert.equal(await input.inputValue(), '7');
+    await snap('allowance-pad');
+    await main(/^hide keypad$/i);
+    if (width === 390) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(
+        () => {
+          const rect = document
+            .querySelector('[data-contour-panel=allowance]')
+            ?.getBoundingClientRect();
+          return rect && rect.width >= innerWidth - 1 && rect.top > innerHeight / 2;
+        },
+        null,
+        { timeout: 5000 },
+      );
+      await snap('allowance-rotated');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await input.waitFor();
+      assert.equal(await input.inputValue(), '7');
+    }
+    assert.ok(
+      await allowance
+        .locator('button')
+        .evaluateAll((nodes) => nodes.every((el) => el.offsetHeight >= 44 && el.offsetWidth >= 44)),
+    );
+  } else await input.fill('7');
   await snap('allowance');
   await main(/^keep width$/i);
   assert.equal((await saved()).past.at(-1).operation.kind, 'allowance');
@@ -157,6 +203,17 @@ export async function session({ editor, center, useWebKit, width }) {
     .first()
     .waitFor({ state: 'attached', timeout: 5000 });
   await snap('measures');
+  assert.ok(
+    await panel.evaluate((el) => {
+      const tabs = el.querySelector('[data-impact-tabs]').getBoundingClientRect();
+      const header = el.firstElementChild.getBoundingClientRect();
+      return (
+        tabs.top >= header.bottom - 1 &&
+        el.querySelector('[data-draft-body]').getBoundingClientRect().top >= header.bottom - 1
+      );
+    }),
+    'The draft header must not cover the scrolling area',
+  );
   await ctl(/^half chest/i);
   assert.equal(await measure.locator('[data-draft-shape]').count(), 3);
   assert.ok((await measure.locator('[data-draft-path]').count()) >= 3);
@@ -199,9 +256,15 @@ export async function session({ editor, center, useWebKit, width }) {
   await submit();
   await screen.getByRole('alert').waitFor({ timeout: 4000 });
   await snap('save-error');
+  if (touch) {
+    for (const name of [/^retry$/i, /^dismiss$/i]) {
+      const rect = await screen.getByRole('button', { name }).boundingBox();
+      assert.ok(rect && rect.height >= 44 && rect.width >= 44, 'Recovery action must be tappable');
+    }
+  }
   assert.deepEqual(await values(), initial);
   assert.ok(await saved());
-  await submit();
+  await submit(true);
   await page.locator('[data-desk-session]').waitFor({ state: 'hidden', timeout: 5000 });
   assert.equal(await saved(), null);
   const applied = await values();
@@ -271,4 +334,77 @@ export async function session({ editor, center, useWebKit, width }) {
   await settle();
   await page.close();
   console.log('Mixed session, restore, failed write, retry, undo, redo, reopen passed', width);
+}
+
+// A real edit and real ZIP, with Playwright intercepting every project request.
+// Simulate an interrupted response after commit, a fresh open and a concurrent edit.
+async function verifyProjectCycle(page, press, enter, outline, changed, settle) {
+  const { createHash } = await import('node:crypto');
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const requests = [];
+  let stored;
+  const projectId = 'QA36';
+  await page.route('**/api/admin/pattern-project/' + projectId + '*', (route) => {
+    requests.push('read');
+    return route.fulfill({ json: stored });
+  });
+  await page.route('**/api/admin/pattern-project/save', (route) => {
+    const body = route.request().postDataJSON();
+    const version = Number(body.expectedLockVersion || 0);
+    requests.push('write ' + version);
+    if (version === 2) return route.fulfill({ status: 409, json: { message: 'project changed' } });
+    const zip = Buffer.from(body.payload, 'base64');
+    const project = {
+      id: projectId,
+      title: body.title,
+      format: body.format,
+      techCardId: body.techCardId || 0,
+      payloadSize: zip.length,
+      payloadSha256: createHash('sha256').update(zip).digest('hex'),
+      currentRevision: version + 1,
+      lockVersion: version + 1,
+    };
+    stored = { project, payload: body.payload };
+    if (version === 1) return route.abort('failed');
+    return route.fulfill({ json: { project } });
+  });
+  const button = (name) => page.getByRole('button', { name }).first();
+  const file = () => button('File actions');
+  const save = async () => {
+    await press(file());
+    await press(
+      page
+        .getByText(/^save$/i)
+        .filter({ visible: true })
+        .first(),
+    );
+  };
+  const status = async (text) =>
+    page.waitForFunction((text) => document.body.innerText.toLowerCase().includes(text), text, {
+      timeout: 35000,
+    });
+  await status('local changes');
+  await save();
+  await status('saved');
+  assert.deepEqual(requests, ['write 0']);
+  const doc = JSON.parse(
+    strFromU8(unzipSync(Buffer.from(stored.payload, 'base64'))['project.json']),
+  );
+  assert.ok(doc);
+  await save();
+  await status('saved');
+  assert.deepEqual(requests, ['write 0', 'write 1', 'read']);
+  await settle();
+  await page.reload({ waitUntil: 'commit' });
+  await enter();
+  assert.equal(await outline(), changed, 'The saved contour must survive reopening the project');
+  assert.deepEqual(requests, ['write 0', 'write 1', 'read', 'read']);
+  await press(button('Back to pattern'));
+  await save();
+  await status('project changed');
+  assert.deepEqual(requests, ['write 0', 'write 1', 'read', 'read', 'write 2']);
+  console.log(
+    'Contour → local → ZIP → lost reply → readback → reopen → conflict',
+    page.viewportSize().width,
+  );
 }

@@ -224,6 +224,7 @@ export function contourBackup(identity: string, store: Store = wsLocal) {
       throw new Error('Draft changed in another tab. Reopen before continuing.');
   }
   return {
+    key,
     read: () => previous,
     check,
     save(data: unknown) {

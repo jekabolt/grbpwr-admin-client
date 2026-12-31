@@ -61,24 +61,18 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return encoded;
 }
 
-export function base64ToBytes(encoded: string): Uint8Array {
-  const chunks: Uint8Array[] = [];
+export function base64ToBytes(encoded: string): Uint8Array<ArrayBuffer> {
+  // The entire ZIP can reach 48 MiB. Keep a single result buffer and one
+  // decoded chunk, including during recovery on memory-constrained devices.
+  const source = encoded.replace(/[\t\n\f\r ]/g, '');
+  const padding = source.endsWith('==') ? 2 : source.endsWith('=') ? 1 : 0;
+  const bytes = new Uint8Array(Math.floor((source.length * 3) / 4) - padding);
   let length = 0;
-  for (let offset = 0; offset < encoded.length; offset += BASE64_CHARS) {
-    const binary = atob(encoded.slice(offset, Math.min(offset + BASE64_CHARS, encoded.length)));
-    const chunk = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) {
-      chunk[index] = binary.charCodeAt(index);
-    }
-    chunks.push(chunk);
-    length += chunk.byteLength;
+  for (let offset = 0; offset < source.length; offset += BASE64_CHARS) {
+    const binary = atob(source.slice(offset, offset + BASE64_CHARS));
+    for (let i = 0; i < binary.length; i++) bytes[length++] = binary.charCodeAt(i);
   }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  if (length !== bytes.length) throw Error('Incomplete project archive.');
   return bytes;
 }
 
@@ -107,6 +101,16 @@ export async function getPatternProjectArchive(
   service: Pick<PatternProjectService, 'GetPatternProject'>,
   id: string,
 ): Promise<{ project: PatternProject; archive: File }> {
+  const { project, bytes } = await readProject(service, id);
+  return {
+    project,
+    archive: new File([bytes.buffer], `${displayPatternProjectTitle(project.title)}.zip`, {
+      type: 'application/zip',
+    }),
+  };
+}
+
+async function readProject(service: Pick<PatternProjectService, 'GetPatternProject'>, id: string) {
   const request: GetPatternProjectRequest = { id, revision: 0 };
   const response: GetPatternProjectResponse = await service.GetPatternProject(request);
   const project = requireProject(response.project);
@@ -129,16 +133,24 @@ export async function getPatternProjectArchive(
       throw Error('The saved project is incomplete. Reload the project.');
     }
   }
-  return {
-    project,
-    archive: new File([bytes.slice().buffer], `${displayPatternProjectTitle(project.title)}.zip`, {
-      type: 'application/zip',
-    }),
-  };
+  return { project, bytes, digest };
+}
+
+function uncertainWrite(reason: unknown) {
+  if (!(reason instanceof Error) || reason.name === 'AbortError') return false;
+  const status = (reason as Error & { status?: number }).status;
+  if (status !== undefined) return status === 408 || status >= 500;
+  return (
+    reason instanceof TypeError ||
+    reason instanceof SyntaxError ||
+    reason.name === 'TimeoutError' ||
+    /network|timeout|load failed|failed to fetch/i.test(reason.message)
+  );
 }
 
 export async function savePatternProjectArchive(
-  service: Pick<PatternProjectService, 'SavePatternProject'>,
+  service: Pick<PatternProjectService, 'SavePatternProject'> &
+    Partial<Pick<PatternProjectService, 'GetPatternProject'>>,
   input: {
     archive: Blob;
     title: string;
@@ -149,14 +161,14 @@ export async function savePatternProjectArchive(
   // Same limit as the admin service. Refuse before copying the ZIP into base64 on mobile.
   if (input.archive.size > 48 * 1024 * 1024)
     throw Error('Project exceeds 48 MiB. Keep a local ZIP.');
-  const payload = bytesToBase64(new Uint8Array(await input.archive.arrayBuffer()));
+  const bytes = new Uint8Array(await input.archive.arrayBuffer());
   const request: SavePatternProjectRequest = {
     projectId: input.project?.id ?? '',
     title: input.title.trim() || 'untitled',
     techCardId: input.techCardId ?? input.project?.techCardId ?? 0,
     format: SHIRT_PROJECT_FORMAT,
-    payload,
-    payloadSha256: await patternProjectSha256(input.archive),
+    payload: bytesToBase64(bytes),
+    payloadSha256: await sha256Hex(bytes),
     expectedLockVersion: input.project?.lockVersion ?? 0,
   };
   try {
@@ -164,6 +176,12 @@ export async function savePatternProjectArchive(
     const saved = requireProject(response.project);
     if (
       (input.project?.id && saved.id !== input.project.id) ||
+      (input.project?.lockVersion != null &&
+        saved.lockVersion != null &&
+        Number(saved.lockVersion) !== Number(input.project.lockVersion) + 1) ||
+      (input.project?.currentRevision != null &&
+        saved.currentRevision != null &&
+        Number(saved.currentRevision) !== Number(input.project.currentRevision) + 1) ||
       (saved.payloadSha256 && saved.payloadSha256 !== request.payloadSha256) ||
       (saved.payloadSize != null && Number(saved.payloadSize) !== input.archive.size)
     )
@@ -171,7 +189,37 @@ export async function savePatternProjectArchive(
     return saved;
   } catch (error) {
     if (isPatternProjectConflict(error)) throw new PatternProjectConflictError();
-    throw error;
+    // A dropped reply is ambiguous. Never retry a write, or guess the id of a new project.
+    // Read the latest revision once and verify the actual ZIP as well as both counters.
+    const before = input.project;
+    if (
+      !before?.id ||
+      !before.lockVersion ||
+      !before.currentRevision ||
+      !service.GetPatternProject ||
+      !uncertainWrite(error)
+    )
+      throw error;
+    const latest = await readProject(
+      { GetPatternProject: service.GetPatternProject.bind(service) },
+      before.id,
+    ).catch((reason) => {
+      if (isPatternProjectConflict(reason)) throw reason;
+      throw error;
+    });
+    const saved = latest.project;
+    if (Number(saved.lockVersion) === Number(before.lockVersion)) throw error;
+    if (
+      Number(saved.lockVersion) !== Number(before.lockVersion) + 1 ||
+      Number(saved.currentRevision) !== Number(before.currentRevision) + 1 ||
+      saved.title !== request.title ||
+      saved.format !== request.format ||
+      Number(saved.techCardId ?? 0) !== Number(request.techCardId) ||
+      latest.digest !== request.payloadSha256 ||
+      latest.bytes.length !== input.archive.size
+    )
+      throw new PatternProjectConflictError();
+    return saved;
   }
 }
 
