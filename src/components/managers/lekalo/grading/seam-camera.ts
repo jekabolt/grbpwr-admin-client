@@ -160,6 +160,11 @@ export function useSeamCamera(key: string, memory?: CameraMemory) {
     ref,
     size,
     view,
+    update: (edit: (v: PaperView) => PaperView) => {
+      live.current = edit(live.current);
+      if (memory) memory.current = live.current;
+      setView(live.current);
+    },
     reset: () => {
       live.current = fitPaper;
       if (memory) memory.current = fitPaper;

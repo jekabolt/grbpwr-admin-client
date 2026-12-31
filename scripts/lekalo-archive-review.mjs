@@ -1,3 +1,4 @@
+import { inspectPairUI, savedPairUI } from './lekalo-regression/pair-ui.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
 import { readFile, writeFile } from 'node:fs/promises';
 import { chromium, webkit } from '@playwright/test';
@@ -7,7 +8,13 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir } from 'node:fs/promises';
 const root = process.env.LEKALO_ZIP_SET;
 if (!root) throw Error('Set LEKALO_ZIP_SET to an isolated project directory.');
-const folder = 'test-results/archive-review-final/';
+const profile = process.env.LEKALO_UI_PROFILE;
+const modes = ['desktop', 'phone', 'tablet'];
+if (profile && !modes.includes(profile)) throw Error('Choose desktop, tablet or phone.');
+const folder =
+  (process.env.LEKALO_UI_ROOT ?? 'test-results/archive-review-final') +
+  '/' +
+  (profile ? profile + '/' : '');
 await mkdir(folder, { recursive: true });
 const names = (await readdir(root)).filter((n) => n.endsWith('.zip')).map((n) => n.slice(0, -4));
 if (!names.length) throw Error('No projects found');
@@ -24,10 +31,23 @@ const summary = (x) => ({
   POM: x.pointsOfMeasure?.length,
 });
 const results = [];
-for (const mode of ['desktop', 'phone', 'tablet']) {
+const pairTrials = new Map();
+if (process.env.LEKALO_PAIR_SAVE) {
+  for (const line of (await readFile(process.env.LEKALO_PAIR_SAVE + '/results.jsonl', 'utf8'))
+    .trim()
+    .split('\n')) {
+    const row = JSON.parse(line);
+    if (row.archiveDxf !== 'stitch') continue;
+    const trial = row.pairs?.find(
+      (p) => p.notches && p.trials.some((t) => t.mode === 'outside' && t.valid),
+    );
+    if (trial) pairTrials.set(row.id, trial.id);
+  }
+}
+for (const mode of profile ? [profile] : modes) {
   const touch = mode !== 'desktop';
   const browser = await (touch ? webkit : chromium).launch();
-  for (const name of touch
+  for (const name of touch && !profile && !process.env.LEKALO_UI_ALL
     ? names.filter((n) =>
         [
           'outline-conflict',
@@ -38,6 +58,8 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
         ].includes(n),
       )
     : names) {
+    if (process.env.LEKALO_UI_CASES && !process.env.LEKALO_UI_CASES.split(',').includes(name))
+      continue;
     const payload = await readFile(root + '/' + name + '.zip');
     const orig = read(payload);
     const record = { name, mode, before: summary(orig), errors: [] };
@@ -52,9 +74,19 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
       hasTouch: touch,
       isMobile: touch,
     });
-    page.setDefaultTimeout(16000);
-    page.on('pageerror', (e) => record.errors.push(e.message.slice(0, 100)));
+    page.setDefaultTimeout(37000);
+    let phase = 'open';
+    page.on('pageerror', (e) => record.errors.push(phase + ' · ' + e.message.slice(0, 350)));
+    page.on('requestfailed', (r) => {
+      if (!r.url().includes('.worker-')) return;
+      (record.workerRequests ??= []).push([
+        phase,
+        r.url().split('/').pop(),
+        r.failure()?.errorText,
+      ]);
+    });
     try {
+      console.log('opening', name);
       await setupRelease(page);
       const project = {
         id: 'QA20',
@@ -67,15 +99,27 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
       };
       const url = new URL(releaseUrl);
       url.searchParams.set('project', project.id);
-      let reads = 0;
+      let reads = 0,
+        current = payload;
       await page.route('**/api/admin/pattern-project/QA20*', (r) => {
         reads++;
-        return r.fulfill({ json: { project, payload: payload.toString('base64') } });
+        return r.fulfill({ json: { project, payload: current.toString('base64') } });
       });
       await page.route('**/api/admin/pattern-project/save', async (r) => {
         const body = r.request().postDataJSON();
         const bytes = Buffer.from(body.payload, 'base64');
         const saved = read(bytes);
+        current = bytes;
+        Object.assign(project, {
+          lockVersion: 2,
+          currentRevision: 2,
+          payloadSize: bytes.length,
+          payloadSha256: createHash('sha256').update(bytes).digest('hex'),
+        });
+        record.cornerIdsKept = orig.editable.geometry.pieces.every((p) =>
+          same(p.cornerIds, saved.editable.geometry.pieces.find((x) => x.id === p.id)?.cornerIds),
+        );
+        record.saves = (record.saves || 0) + 1;
         record.after = summary(saved);
         record.changedQuantity = Object.entries(saved.editable.edits)
           .filter(
@@ -104,17 +148,7 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
             (item) => !b?.some((other) => other.id === item.id),
           ).length;
         }
-        await r.fulfill({
-          json: {
-            project: {
-              ...project,
-              lockVersion: 2,
-              currentRevision: 2,
-              payloadSize: bytes.length,
-              payloadSha256: createHash('sha256').update(bytes).digest('hex'),
-            },
-          },
-        });
+        await r.fulfill({ json: { project } });
       });
       await page.goto(url.href, { waitUntil: 'commit', timeout: 60000 });
       const button = (label) => page.getByRole('button', { name: label, exact: true }).first();
@@ -144,7 +178,15 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
         await page.waitForFunction(() => !new URL(location.href).searchParams.has('project'));
       }
       await button('File actions').waitFor({ timeout: 110000 });
-      await page.waitForTimeout(1400);
+
+      if (mode === 'desktop' || mode === 'tablet') {
+        await press(
+          page
+            .getByRole('group', { name: 'Workspace view' })
+            .getByRole('button', { name: 'Pattern', exact: true }),
+        );
+      }
+      await page.waitForTimeout(450);
       if (mode === 'phone') {
         await press(button('View and size'));
         await press(
@@ -164,6 +206,55 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
         record.conflictOpened = !record.after && record.rendered === orig.pieces.length;
         continue;
       }
+      let prior;
+      const production = async () => {
+        await page
+          .locator('[data-production-status]:not([data-production-status=pending])')
+          .first()
+          .waitFor({ state: 'attached', timeout: 85000 });
+        const status = await page
+          .locator('[data-production-status]')
+          .first()
+          .getAttribute('data-production-status');
+        await press(button('Production check'));
+        const panel = page.locator('[data-production-review]');
+        await press(panel.getByRole('button', { name: 'Review DXF' }));
+        const output = panel.locator('[data-production-file]');
+        const detail = (await output.innerText()).slice(0, 200);
+        const overflow = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
+        const show = panel.getByRole('button', { name: /^show piece$/i });
+        if (phase === 'reopen' && (await show.isVisible())) {
+          await press(show);
+          await panel.locator('[data-production-paper]').waitFor({ timeout: 10000 });
+          record.target = await panel.getAttribute('data-review-piece');
+          if (!orig.pieces.some((piece) => piece.pieceId === record.target))
+            throw Error('Wrong production target ' + record.target);
+          if (process.env.LEKALO_PAIR)
+            record.pair = await inspectPairUI(page, panel, press, folder + 'pair-' + name + '.png');
+        }
+        if (pairTrials.has(name)) {
+          prior = await savedPairUI(
+            page,
+            panel,
+            press,
+            pairTrials.get(name),
+            prior,
+            folder + 'paired-' + name,
+          );
+          if (phase === 'reopen') {
+            if (read(current).editable.edits[pairTrials.get(name)]?.allowanceMm !== 7.5)
+              throw Error('Missing allowance in saved ZIP');
+            record.pairSaved = true;
+          }
+        }
+        await press(panel.getByRole('button', { name: 'Back to pattern' }));
+        await panel.waitFor({ state: 'hidden' });
+        if (/interrupted|another tab|I\/O read|stale drawing/i.test(detail) || overflow > 1)
+          throw Error('Incorrect check ' + detail);
+        return { status, detail };
+      };
+      record.readyBefore = await production();
+      phase = 'edit';
       const shape = page
         .locator('[data-cad-zero-connect-piece] [data-cad-zero-connect-material]')
         .first();
@@ -177,6 +268,7 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
         await press(button('Design Summary'));
       }
       await press(button('Increase cut quantity'));
+
       if (touch && (await button('Close Design Summary').isVisible()))
         await press(button('Close Design Summary'));
       await press(button('File actions'));
@@ -195,10 +287,54 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
             .first(),
         ),
       ]);
-      await page.waitForTimeout(700);
+
+      // Reload the actual save response as soon as the application goes idle.
+      page.on('dialog', async (d) => {
+        console.log('dialog', d.type(), d.message().slice(0, 90));
+        if (d.type() === 'beforeunload' && record.saves === 1) await d.accept();
+        else await d.dismiss();
+      });
+      await page.waitForLoadState('networkidle', { timeout: 8500 }).catch(() => {});
+      phase = 'reload';
+      await page.reload({ waitUntil: 'commit', timeout: 60000 });
+      phase = 'reopen';
+      await button('File actions').waitFor({ timeout: 50000 });
+      if (mode === 'desktop' || mode === 'tablet') {
+        await press(
+          page
+            .getByRole('group', { name: 'Workspace view' })
+            .getByRole('button', { name: 'Pattern', exact: true }),
+        );
+      }
+      if (
+        mode === 'phone' &&
+        !(await page.locator('[data-cad-zero-connect-piece]').first().isVisible())
+      ) {
+        await press(button('View and size'));
+        await press(
+          page
+            .getByRole('group', { name: 'Workspace view' })
+            .getByRole('button', { name: 'Pattern' }),
+        );
+      }
+      await page.waitForFunction(
+        (n) => document.querySelectorAll('[data-cad-zero-connect-piece]').length === n,
+        record.before.pieces,
+        { timeout: 20000 },
+      );
+      record.readyAfter = await production();
+      if (record.readyBefore.status !== record.readyAfter.status)
+        throw Error('Cut quantity changed the DXF verdict');
+      record.reopened = reads === 2 && record.saves === 1 && record.cornerIdsKept;
+      if (!record.reopened) throw Error('Missing second read, duplicate save or lost corners');
     } catch (e) {
-      record.error = String(e).slice(0, 160);
-      record.message = (await page.locator('body').innerText()).slice(0, 220);
+      record.error = String(e).slice(0, 460);
+      record.message = (
+        await page
+          .locator('body')
+          .innerText({ timeout: 4000 })
+          .catch(() => '')
+      ).slice(0, 220);
     } finally {
       console.log(JSON.stringify(record));
       await writeFile(folder + 'after20.json', JSON.stringify(results, null, 2));
@@ -209,6 +345,7 @@ for (const mode of ['desktop', 'phone', 'tablet']) {
 }
 
 if (
+  !results.length ||
   results.some(
     (r) =>
       r.error ||
@@ -223,6 +360,8 @@ if (
           r.before.size !== r.after.size ||
           r.before.marks !== r.after.marks ||
           r.before.seams !== r.after.seams ||
+          !r.reopened ||
+          ['fasteners', 'sheets', 'darts', 'POM'].some((k) => r.before[k] !== r.after[k]) ||
           r.changedQuantity?.length !== 1 ||
           !r.extensions ||
           r.waistband === false ||

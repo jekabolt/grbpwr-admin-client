@@ -44,3 +44,47 @@ done
 
 
 The seven-piece card fixture above must contain only UNI blocks. The delivery check expects all seven pieces to be ungraded in the first card write. On desktop use `LEKALO_CPU=6` for a slower Chromium renderer or `LEKALO_SLOW_SYNC=1` for delayed loading of the operations chunk. The test still requires one upload and one card write, including after an interrupted attachment and retry. A separate session downloads and byte-compares the delivered DXF.
+
+## Production readiness and source marks
+
+A DXF case now compares the background check with the actual production write and verifies that a blocking diagnostic resolves to a real size and piece. Keep the report from the collection run. The mark replay reads its first blocking notch, checks the edited size through ZIP, and separately simulates decisions in every size. Internal conversions here are deliberate test inputs. A successful write proves file integrity for those choices only. It does not approve their manufacturing intent.
+
+```sh
+export LEKALO_REPORT=test-results/production-corpus
+yarn test:lekalo:collection
+LEKALO_MARK_REPORT="$LEKALO_REPORT" node_modules/.bin/vitest run --maxWorkers=1 scripts/lekalo-regression/production.test.mjs
+```
+
+The following commands run on a local production build with the same isolated API as the archive test. The browser test without private inputs uses a generated panel, an internal conversion, a manual slide, cancellation, history, a download and reimport. Set `LEKALO_STALE=1` for a conflicting edit in a second tab. The Chrome touch test adds a second contact mid-drag and dispatches a touch cancellation. WebKit tablet and phone profiles provide viewport and touch coverage. Physical iPad and Pencil behavior need separate testing.
+
+```sh
+LEKALO_STALE=1 node scripts/lekalo-production-review.mjs --dist
+for width in 390 1180; do
+  LEKALO_MULTI_TOUCH=1 LEKALO_WIDTH=$width node scripts/lekalo-production-review.mjs --dist
+done
+LEKALO_MARK_REPORT="$LEKALO_REPORT" LEKALO_SERIES="$LEKALO_REPORT" node scripts/lekalo-production-review.mjs --dist
+for width in 390 1180 1440; do
+  LEKALO_WIDTH=$width node scripts/lekalo-regression/production-ui.mjs --dist
+done
+LEKALO_UI_ALL=1 LEKALO_ZIP_SET=/path/to/projects node scripts/lekalo-archive-review.mjs --dist
+```
+
+The series test uses the local regression set's five-size RUL example with four internal marks in each size. The matrix checks file status, direct navigation, views for support sheets, previews, refusals and horizontal overflow. Results are private. Set `LEKALO_UI_ROOT` to change the output directory, `LEKALO_UI_PROFILE` to run a single archive profile (desktop, tablet or phone) and `LEKALO_UI_CASES` to filter by comma-separated case IDs or archive basenames. Archive tests reload the saved payload and confirm one write, two reads, stable corner identities and retained sewing data. The file suite records `archiveDxf` and `archiveTarget` separately from ZIP persistence. It rebuilds authored marks, fasteners, darts, elastic and finishing cuts before running the production check. A conflicting outline is opened separately and never overwritten. The UI test rechecks the DXF status and follows same-size piece links after reloading. Each uncaught worker failure fails the run, including failures during navigation.
+
+## Stitch line and cut edge
+
+Use an isolated, local corpus. The opt-in pair pass keeps the accepted baseline unchanged. It measures the original production layers, tries 7.5 mm in each supported direction and checks explicit zero separately. Smaller trial widths are diagnostics only. It also reopens one valid nonzero proposal per editable archive that needs a pair. The drawing with conflicting outlines is reviewed through the conflict flow.
+
+```sh
+export LEKALO_REPORT=test-results/pair-collection
+LEKALO_COLLECTION=1 LEKALO_PAIRS=1 node_modules/.bin/vitest run --maxWorkers=1 scripts/lekalo-regression/collection.test.mjs
+LEKALO_PAIR_REPORT="$LEKALO_REPORT" node_modules/.bin/vitest run --maxWorkers=1 scripts/lekalo-regression/notch-travel.test.mjs
+LEKALO_MARK_REPORT="$LEKALO_REPORT" node_modules/.bin/vitest run --maxWorkers=1 scripts/lekalo-regression/production.test.mjs
+LEKALO_PAIR=1 LEKALO_STALE=1 LEKALO_MARK_REPORT="$LEKALO_REPORT" LEKALO_SERIES="$LEKALO_REPORT" node scripts/lekalo-production-review.mjs --dist
+for width in 390 1180 1440; do
+  LEKALO_PAIR=1 LEKALO_WIDTH=$width node scripts/lekalo-regression/production-ui.mjs --dist
+done
+LEKALO_PAIR=1 LEKALO_PAIR_SAVE="$LEKALO_REPORT" LEKALO_UI_ALL=1 LEKALO_ZIP_SET=/path/to/projects node scripts/lekalo-archive-review.mjs --dist
+```
+
+The archive runner matches local ZIP basenames to manifest IDs for the additional save and reopen checks. It exercises projects with a missing stitch line and marked edges, verifies their notch strokes and contours across a mocked server save, and never writes to the input directory. Use a fresh LEKALO_UI_ROOT for each matrix run. A safe refusal to form an outline is recorded in the report. Investigate every new refusal and any changed production error before accepting new baselines.

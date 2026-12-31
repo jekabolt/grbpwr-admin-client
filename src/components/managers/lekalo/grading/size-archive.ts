@@ -59,6 +59,7 @@ export async function captureSizeRange(
   current: ShirtFixture,
   source: ShirtDxfSource,
   rules?: File,
+  probe?: { signal?: AbortSignal },
 ): Promise<SizeSnapshot | undefined> {
   const stamps = new Map<string, string | null>();
   const stored =
@@ -73,7 +74,26 @@ export async function captureSizeRange(
       if (wsLocal.getItem(key) !== value)
         throw Error('Size data changed during export. Review the size range and retry.');
   }
-  if (stored) recoverContour(shirtWorkspaceIdentity(current));
+  function prepare(raw: ShirtFixture) {
+    if (!stored) return;
+    const id = shirtWorkspaceIdentity(raw);
+    if (!probe) return recoverContour(id);
+    // A speculative check must never finish or roll back someone else's
+    // interrupted write. Recovery belongs to an explicit document open.
+    const owner = raw.gradeSource
+      ? shirtWorkspaceIdentity({ ...raw.gradeSource, archiveId: raw.archiveId })
+      : id;
+    for (const key of [
+      'lekalo:contour-pending:1:' + id,
+      'lekalo:contour-range-pending:1:' + id,
+      'lekalo:contour-range-pending:1:' + owner,
+      'lekalo:grade-range-pending:1:' + owner,
+      'lekalo:grade-offset:1:' + shirtPieceStorageKey(raw),
+    ])
+      if (watch(key) !== null)
+        throw Error('Reopen the project to recover the interrupted edit before checking DXF.');
+  }
+  prepare(current);
   Object.values(sizeKeys(current)).forEach(watch);
   watch(colorwaysStorageKey(current));
   watch(mannequinKey(current));
@@ -89,6 +109,7 @@ export async function captureSizeRange(
   if (source.uploadedBytes && !files.rul) throw Error('Missing source grading rules.');
   const raw = new Map<string, ShirtFixture>();
   for (const token of current.sizeOptions) {
+    probe?.signal?.throwIfAborted();
     const row = token === active ? current : (await readShirtPatternSource(files, token)).fixture;
     if (row.projection.sizeToken !== token || row.archiveId !== current.archiveId)
       throw Error('Wrong source for size ' + token);
@@ -101,8 +122,8 @@ export async function captureSizeRange(
     const value = watch(key);
     return value === null ? undefined : JSON.parse(value);
   }
-  if (stored)
-    for (const [token, f] of raw) if (token !== active) recoverContour(shirtWorkspaceIdentity(f));
+  probe?.signal?.throwIfAborted();
+  for (const [token, f] of raw) if (token !== active) prepare(f);
   assertCurrent();
   const tracked = sizeEdits.parse(get(sizeRangeKey(base)) ?? {});
   for (const size of Object.keys(tracked))

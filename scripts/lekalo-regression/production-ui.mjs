@@ -1,0 +1,238 @@
+import { inspectPairUI } from './pair-ui.mjs';
+import { chromium, webkit } from '@playwright/test';
+import { setupRelease, releaseUrl } from '../lekalo-desk-release.mjs';
+import { readFileSync as read, appendFileSync as append, mkdirSync } from 'node:fs';
+import { basename } from 'node:path';
+import { createHash } from 'node:crypto';
+// Read only the local corpus. The application and all requests are isolated
+// by setupRelease. Never upload fixtures to an API.
+const width = Number(process.env.LEKALO_WIDTH);
+if (![390, 1180, 1440].includes(width)) throw Error('Choose LEKALO_WIDTH=390, 1180 or 1440');
+const touch = width !== 1440;
+const folder = process.env.LEKALO_UI_ROOT ?? 'test-results/production-ui';
+mkdirSync(folder, { recursive: true });
+const out = folder + '/dxf-' + width + '.jsonl';
+const report = process.env.LEKALO_REPORT ?? 'test-results/20e/review';
+const load = (p) => JSON.parse(read(p));
+const cases = load(process.env.LEKALO_MANIFEST ?? 'test-results/20d/in.json').filter((x) =>
+  /\.dxf$/i.test(x.name),
+);
+const before = new Map(
+  read(report + '/results.jsonl', 'utf8')
+    .trim()
+    .split('\n')
+    .map((s) => {
+      let r = JSON.parse(s);
+      return [r.id, r];
+    }),
+);
+let failed = 0;
+const selection = process.env.LEKALO_UI_CASES?.split(',');
+const b = await (touch ? webkit : chromium).launch();
+let page,
+  errors = [],
+  iter = 0;
+const btn = (name) => page.getByRole('button', { name, exact: true }).first();
+const shapes = '[data-cad-zero-connect-piece]';
+try {
+  for (const item of cases) {
+    const { id, path, name, rul } = item;
+    if (selection && !selection.includes(id)) continue;
+    const old = before.get(id);
+    if (!old || (old.stage !== 'import' && !old.preflight))
+      throw Error('Run the current collection test first.');
+    const r = {
+      id,
+      width,
+      expected: old.pieces ?? (old.previewOnly ? 'preview' : 'refusal'),
+      rul: !!rul,
+    };
+    const start = Date.now();
+    errors = [];
+    try {
+      if (!page || iter % 10 === 0 || old.stage === 'import') {
+        if (page) await page.close();
+        page = await b.newPage({
+          viewport: { width, height: width === 390 ? 844 : touch ? 820 : 900 },
+          hasTouch: touch,
+          isMobile: touch,
+        });
+        page.on('pageerror', (e) => errors.push(e.message.slice(0, 170)));
+        page.setDefaultTimeout(45000);
+        await setupRelease(page);
+        const url = new URL(releaseUrl);
+        url.search = '?import=1';
+        await page.goto(url.href, { waitUntil: 'commit', timeout: 90000 });
+      }
+      const picker = page.locator('input[accept=".dxf,.rul"]').first();
+      await picker.waitFor({ state: 'attached', timeout: 90000 });
+      const prev = await page.evaluate(() => history.state?.lekaloSourceId);
+      const files = [{ name, buffer: read(path), mimeType: 'application/dxf' }];
+      if (rul) files.push({ name: basename(rul), buffer: read(rul), mimeType: 'text/plain' });
+      if (
+        files
+          .map((file, i) =>
+            createHash('sha256')
+              .update(file.buffer)
+              .digest('hex')
+              .slice(0, i ? 10 : 14),
+          )
+          .join('-') !== id
+      )
+        throw Error('Changed input');
+      await picker.setInputFiles(files);
+      if (old.stage === 'import') {
+        if (old.previewOnly) {
+          await page.locator('[data-flat-preview] svg path').first().waitFor({ state: 'attached' });
+          r.actual = 'preview';
+        } else {
+          await page
+            .getByText(rul ? /grade rule table|cannot be graded exactly/i : /3D mesh/i)
+            .first()
+            .waitFor({ timeout: 15000 });
+          r.actual = 'refusal';
+        }
+        if ((await page.evaluate(() => history.state?.lekaloSourceId)) !== prev)
+          throw Error('Unexpected document switch');
+      } else {
+        const opened = await page.waitForFunction(
+          (id) =>
+            document.body.innerText.toLowerCase().includes('add fabric sheets')
+              ? 'support'
+              : history.state?.lekaloSourceId && history.state.lekaloSourceId !== id
+                ? 'ok'
+                : null,
+          prev,
+          { timeout: 45000 },
+        );
+        if ((await opened.jsonValue()) === 'support') {
+          r.supportOnly = true;
+          r.ok =
+            [
+              '6c0135560b3710',
+              '9346af8908969d',
+              '2233744896f04d',
+              '6964d23971e6df',
+              'dd7d3874b7549a',
+              '8e73a53dfd2a1d',
+            ].includes(id) && !errors.length;
+          if (!r.ok) failed++;
+          r.errors = errors;
+          append(out, JSON.stringify(r) + '\n');
+          console.log(++iter, 'support', id);
+          await page.close();
+          page = null;
+          continue;
+        }
+        await btn('File actions').waitFor();
+        if (width === 390 && !(await page.locator(shapes).first().isVisible())) {
+          await btn('View and size').tap();
+          await page
+            .getByRole('group', { name: 'Workspace view' })
+            .getByRole('button', { name: 'Pattern' })
+            .tap();
+        }
+        await page.waitForFunction(
+          ([s, n]) => document.querySelectorAll(s).length === n,
+          [shapes, old.pieces],
+          { timeout: 14000 },
+        );
+        r.actual = await page.locator(shapes).count();
+        await page
+          .locator(shapes + ' [data-cad-zero-connect-material]')
+          .first()
+          .waitFor({ state: 'visible', timeout: 15000 });
+        await page.waitForSelector(
+          '[data-production-status]:not([data-production-status=pending])',
+          { state: 'attached', timeout: 65000 },
+        );
+        r.status = await page
+          .locator('[data-production-status]')
+          .first()
+          .getAttribute('data-production-status');
+        const press = async (el) => (touch ? el.tap() : el.click());
+        const review = page.locator('[data-production-review]');
+        const command = (n) => press(review.getByRole('button', { name: n, exact: true }));
+        await press(btn('Production check'));
+        await command('Review DXF');
+        const outcome = review.locator('[data-production-file]');
+        await outcome.waitFor();
+        r.file = (await outcome.innerText()).slice(0, 200);
+        if (r.file.includes('interrupted') || r.status !== old.preflight)
+          throw Error('Incorrect readiness ' + r.status + ' / ' + old.preflight + ' ' + r.file);
+        if (old.issue) {
+          const { size, pieceId, code } = old.issue;
+          if (size === old.size) {
+            await command(code === 'notch' ? /^show notch$/i : /^show piece$/i);
+          } else {
+            const openSize = review
+              .getByRole('button', { name: /^open /i })
+              .filter({ hasText: size });
+            await press(openSize);
+            r.link = size;
+          }
+          await review.locator('[data-production-paper]').waitFor({ timeout: 45000 });
+          if (code === 'notch')
+            await review.locator('[data-notch-target]').waitFor({ timeout: 8000 });
+          const target = await review.evaluate((node) => [
+            node.dataset.reviewSize,
+            node.dataset.reviewPiece,
+          ]);
+          if (target[0] !== size || target[1] !== pieceId)
+            throw Error('Target mismatch ' + target.join('/'));
+          r.focus = true;
+          if (process.env.LEKALO_PAIR && (code === 'cut' || code === 'stitch')) {
+            r.pair = await inspectPairUI(
+              page,
+              review,
+              press,
+              folder + '/pair-' + width + '-' + id + '.png',
+              true,
+            );
+          }
+        }
+        r.overflow = await review.evaluate((node) => node.scrollWidth - node.clientWidth);
+        await command('Back to pattern');
+        await review.waitFor({ state: 'hidden' });
+        r.mainOverflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        );
+      }
+      r.ok =
+        r.expected === r.actual && !errors.length && !(r.overflow > 1) && !(r.mainOverflow > 1);
+    } catch (e) {
+      r.ok = false;
+      r.error = String(e).slice(0, 220);
+      if (page && !page.isClosed()) {
+        r.message = await page
+          .locator('body')
+          .innerText({ timeout: 2500 })
+          .then((s) => s.slice(0, 350))
+          .catch(() => null);
+        r.count = await page
+          .locator(shapes)
+          .count()
+          .catch(() => -1);
+      }
+    }
+    r.errors = errors;
+    r.ms = Date.now() - start;
+    append(out, JSON.stringify(r) + '\n');
+    console.log(++iter, r.ok ? 'ok' : 'fail', r.id, r.ms, r.error || '');
+    if (!r.ok || old.stage === 'import') {
+      if (page && !page.isClosed()) {
+        if (!r.ok || iter === 1)
+          await page
+            .screenshot({ path: folder + '/' + width + '-' + id + '.png', timeout: 4000 })
+            .catch(() => {});
+        await page.close();
+      }
+      page = null;
+    }
+    if (!r.ok) failed++;
+  }
+} finally {
+  await b.close();
+}
+
+if (!iter || failed) throw Error(failed + ' failures in ' + iter + ' inputs');

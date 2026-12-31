@@ -46,6 +46,7 @@ import {
 
 export type ShirtExportMenuProps = Readonly<{
   inFileMenu?: boolean;
+  production?: import('./production-check').ProductionResult;
   fixture: ShirtFixture;
   /** Supply the exact bytes that were accepted by prepareLekaloShirtFixture. */
   source?: ShirtDxfSource;
@@ -80,6 +81,7 @@ const views = ['front', 'back', 'left', 'right'] as const;
 
 export function ShirtExportMenu({
   inFileMenu,
+  production,
   fixture,
   source,
   project,
@@ -735,7 +737,7 @@ export function ShirtExportMenu({
                             : detail === 'marks'
                               ? 'Cuts and marks verified'
                               : 'Cuts verified'
-                          : review.length
+                          : output==='pattern-dxf' ? 'Current size only' : review.length
                             ? `Ready · ${review.length} to review`
                             : 'Ready to export'}
                 </span>
@@ -783,6 +785,23 @@ export function ShirtExportMenu({
                       : cutCheck.ruleComparison.changes.length + ' changes'}
                     <ChevronDownIcon className='size-3 -rotate-90' aria-hidden />
                   </span>
+                </Button>
+              )}
+              {output === 'pattern-dxf' && onInspect && (
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='surface'
+                  className='w-full justify-between px-2'
+                  onClick={() => inspect({ kind: 'production' })}
+                >
+                  production dxf ·{' '}
+                  {production?.status === 'passed'
+                    ? 'verified'
+                    : production
+                      ? 'blocked'
+                      : 'checking…'}{' '}
+                  →
                 </Button>
               )}
               {required.length > 0 && (

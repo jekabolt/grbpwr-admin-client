@@ -351,6 +351,28 @@ export function moveAllowanceNotch(
   const original = closestOnPolyline(notch.at, originalCut, true);
   if (Math.min(net.d, original.d) > 0.75) return notch;
   const target = allowanceCutPoint(net, sewing, cut) ?? closestOnPolyline(notch.at, cut, true).q;
+  return translateNotch(notch, target);
+}
+
+// A drawn slit can be authored on the net pattern before the final hem or
+// zipper is built. Keep its sewing station and translate the whole stroke.
+// Never infer intent for an imported mark, a group or a point between layers.
+export function bindStitchNotch(
+  notch: CadTableNotch,
+  sewing: readonly ShirtPoint[],
+  cut: readonly ShirtPoint[],
+): CadTableNotch {
+  if (
+    notch.origin !== 'operator' || notch.authoredGroup || sewing.length < 3 || cut.length < 3 ||
+    closestOnPolyline(notch.at, cut, true).d < 0.001
+  ) return notch;
+  const station = closestOnPolyline(notch.at, sewing, true);
+  if (station.d > 0.001) return notch;
+  const target = allowanceCutPoint(station, sewing, cut);
+  return target ? translateNotch(notch, target) : notch;
+}
+
+function translateNotch(notch: CadTableNotch, target: ShirtPoint): CadTableNotch {
   const direction = minus(notch.seg[1], notch.seg[0]);
   return {
     ...notch,

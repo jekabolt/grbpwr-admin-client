@@ -1,3 +1,4 @@
+import { ProductionError, productionIssue } from './production-issue';
 import { assertNativeMarks } from './native-marks';
 import { areaOf } from 'lib/pattern-import/write/geom';
 import type { WriteJob } from 'lib/pattern-import/types';
@@ -33,8 +34,7 @@ export function assertPatternOutline(
     const original = source ? distance(source[i]!, source[next]!) : Infinity;
     if (Number.isFinite(length) && length < Math.max(1e-8, Math.min(0.05, original / 2)))
       throw new OutlineSpacingError(i, length);
-    if (!Number.isFinite(length))
-      fail('Check points ' + (i + 1) + ' and ' + (next + 1) + '.');
+    if (!Number.isFinite(length)) fail('Check points ' + (i + 1) + ' and ' + (next + 1) + '.');
     // A sub-micron step already present on a sampled curve may double back
     // inside the DXF rounding grid. Never forgive a newly collapsed edge.
     if (
@@ -75,13 +75,14 @@ export function assertOutputGeometry(job: WriteJob) {
         assertPatternLayers(size.cut, size.seam);
         assertNativeMarks(size);
       } catch (e) {
-        throw Error(
-          [
-            piece.displayName || piece.identity,
-            size.sizeToken,
-            e instanceof Error ? e.message : String(e),
-          ].join(' · '),
-        );
+        const issue = productionIssue(e);
+        throw new ProductionError({
+          ...issue,
+          code: issue.code === 'file' ? 'outline' : issue.code,
+          pieceId: piece.identity,
+          size: size.sizeToken,
+          detail: [piece.displayName || piece.identity, size.sizeToken, issue.detail].join(' · '),
+        });
       }
     }
 }

@@ -96,6 +96,7 @@ export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>>
     chestGradeSource?: ShirtFixture;
     chestGradeFixtures?: ReadonlyMap<string, ShirtFixture>;
     confirmedZero?: ReadonlySet<string>;
+    stitchInsets?: ReadonlyMap<string, number>;
     patternSlots?: ReadonlyMap<string, PatternSlotKey>;
     sheetLayers?: SheetLayers;
     layerByPiece?: ReadonlyMap<string, number>;

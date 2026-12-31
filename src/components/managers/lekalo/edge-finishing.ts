@@ -1,6 +1,7 @@
 import { Clipper, FillRule } from 'clipper2-js';
 import { z } from 'zod';
 import { finishMaterialSchema } from './finish-material';
+import { inside, staysInside } from './grading/containment';
 import { lineHits } from 'lib/pattern-import/semantics/geom';
 import { distanceToPolyline, pointInRing } from 'lib/grade-map/geom';
 import { ringSelfIntersects } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
@@ -404,6 +405,17 @@ export function projectEdgeFinishes(
     if (!handedness || rings.length !== 1 || rings[0]!.length < 3 || ringSelfIntersects(rings[0]!))
       throw new Error('The edge widths must form one cut outline around the whole piece.');
     cut = Math.sign(signedArea(rings[0]!)) === handedness ? rings[0]! : rings[0]!.reverse();
+    // Nearly coincident long edges can make the integer union delete a
+    // corner far away from the hem. Only accept the unsnapped joins if
+    // they form a simple boundary containing the entire net pattern.
+    const containsStitch = (ring: ShirtPoint[]) =>
+      sewing.every((p, i) => inside(p, ring, 0.02) &&
+        staysInside(p, sewing[(i + 1) % sewing.length]!, ring, 0.02));
+    if (!containsStitch(cut)) {
+      if (Math.sign(signedArea(poly)) !== handedness || ringSelfIntersects(poly) || !containsStitch(poly))
+        throw new Error('The finish crosses the stitching line. Check its width and corners.');
+      cut = poly;
+    }
   }
 
   /** Where the corner beside a hem crosses a line running at this depth. */

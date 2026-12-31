@@ -327,7 +327,7 @@ function grainArrow(
   return { tail, tip, barb, u };
 }
 
-function plannedNotch(
+export function plannedNotch(
   cut: PtMm[],
   n: NotchFeature,
   warnings: string[],
