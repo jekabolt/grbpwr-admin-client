@@ -200,9 +200,21 @@ export function StudioBoard({
         </Command>
       </header>
       <div className='flex shrink-0 items-center gap-1 overflow-x-auto border-b border-borderColor px-2'>
-        <span className='shrink-0'>
-          {name(id)} · {sewing ? 'Stitch line' : 'Cut line'}
-        </span>
+        <div className='mr-auto flex min-w-0 flex-col sm:flex-row sm:gap-3'>
+          <span className='truncate'>
+            {name(id)} · {sewing ? 'Stitch line' : 'Cut line'}
+          </span>
+          {spread && cuts > 1 && (
+            <span className='truncate tabular-nums'>
+              <span className='sm:hidden'>
+                {cuts} × {amount || '…'} mm
+              </span>
+              <span className='hidden sm:inline'>
+                {cuts} openings · {amount || '…'} mm each
+              </span>
+            </span>
+          )}
+        </div>
         {spread && complete && !preview && cuts < 3 && (
           <Command
             label='Add slash'
@@ -213,11 +225,6 @@ export function StudioBoard({
           >
             + Slash
           </Command>
-        )}
-        {spread && cuts > 1 && (
-          <span className='shrink-0'>
-            {cuts} openings · {amount || '…'} mm each
-          </span>
         )}
         {mode === 'dart' && darts.length > 1 && (
           <Select
@@ -247,7 +254,7 @@ export function StudioBoard({
         </Command>
         {preview && !before && (group || impact?.seams.some((s) => s.warning)) && (
           <Command
-            label='Preview linked fixes'
+            label={group ? 'Undo linked fixes' : 'Preview linked fixes'}
             onClick={() => {
               warn('');
               if (group) {
@@ -264,7 +271,10 @@ export function StudioBoard({
               }
             }}
           >
-            {group ? 'Undo linked fixes' : 'Preview linked fixes'}
+            <span className='sm:hidden'>{group ? 'Undo fixes' : 'Try fixes'}</span>
+            <span className='hidden sm:inline'>
+              {group ? 'Undo linked fixes' : 'Preview linked fixes'}
+            </span>
           </Command>
         )}
         {preview && (
