@@ -83,7 +83,7 @@ export type DeskBinding = {
   stage: (steps: DeskCommand[], peer?: string, returnTo?: GradeOrigin) => void;
   interrupt: { current: (() => void) | undefined };
 };
-type Camera = { x: number; y: number; zoom: number; unit?: number };
+type Camera = { x: number; y: number; zoom: number; unit?: number; pinpoint?: boolean };
 export type BoardDrawing = Omit<PaneProps, 'cameras'> & { hideSeamLabel?: boolean };
 export type PaneProps = {
   companions?: string[];
@@ -438,7 +438,10 @@ function Pane({
     <div ref={slot} className='contents'>
       {createPortal(
         <g
-          onPointerDownCapture={start}
+          onPointerDownCapture={(e) => {
+            if (normal?.pinpoint) setNormal({ ...normal, pinpoint: false });
+            start(e);
+          }}
           onPointerMoveCapture={move}
           onPointerUpCapture={end}
           onPointerCancelCapture={end}
@@ -485,6 +488,19 @@ function Pane({
             >
               {field ? field.render(unit) : handles(unit)}
             </Surface.Provider>
+          )}
+          {stored?.pinpoint && (
+            <circle
+              data-desk-location=''
+              cx={stored.x}
+              cy={stored.y}
+              r={15 * unit}
+              stroke='var(--color-highlightColor)'
+              strokeWidth={1.5 * unit}
+              strokeDasharray={4 * unit + ' ' + 3 * unit}
+              fill='none'
+              pointerEvents='none'
+            />
           )}
           {aligned && <JointGuide aligned={aligned} unit={unit} />}
         </g>,
@@ -650,6 +666,7 @@ type Props = {
   returnToPiece: (id: string) => void;
   dxfSource?: import('./export-project').ShirtDxfSource;
   initialInternal?: boolean;
+  initialDetail?: XY;
   first: string;
   canvas: HTMLDivElement;
   unit: number;
@@ -702,6 +719,7 @@ export function ContourDesk({
   resumeGrade,
   returnToPiece,
   initialInternal = false,
+  initialDetail,
   first,
   canvas,
   unit,
@@ -815,7 +833,13 @@ export function ContourDesk({
       : undefined;
   const [preview, setPreview] = useState<ReturnType<typeof reviewContour>>();
   const [fit, setFit] = useState<Record<string, number>>({});
-  const [cameras] = useState(() => new Map<string, Camera>());
+  const [cameras] = useState(() => {
+    const initial = new Map<string, Camera>();
+    if (initialDetail) {
+      initial.set(first, { x: initialDetail.x, y: -initialDetail.y, zoom: 4, pinpoint: true });
+    }
+    return initial;
+  });
   const pending = useRef<DeskBinding['pending']['current']>(undefined);
   const accept = useRef<(() => void) | undefined>(undefined);
   const interrupt = useRef<(() => void) | undefined>(undefined);

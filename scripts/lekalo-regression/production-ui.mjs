@@ -165,6 +165,42 @@ try {
         const review = page.locator('[data-production-review]');
         const command = (n) => press(review.getByRole('button', { name: n, exact: true }));
         await press(btn('Production check'));
+        if (process.env.LEKALO_SURVEY === '1') {
+          await command('Review all');
+          const survey = review.locator('[data-production-survey=ready]');
+          await survey.waitFor({ timeout: 85000 });
+          r.overview = await review.locator('[data-survey-role]').count();
+          if (await review.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+            throw Error('Overflow in production overview');
+          if (
+            old.issue?.code === 'outline' &&
+            ['db86ba2d970a60', '1687fb05d8297d', 'b68d83b5966dc3', 'e01babea7d5ce0'].includes(id)
+          ) {
+            const selected = review.locator('[data-survey-role=contour][aria-pressed=true]');
+            if ((await selected.getAttribute('data-piece-id')) !== old.issue.pieceId)
+              throw Error('Wrong initial outline');
+            const title = await selected.innerText();
+            await command('edit contour');
+            const focus = page.locator('[data-desk-location]').first();
+            await focus.waitFor();
+            r.targetDistance = await focus.evaluate((el) => {
+              const a = el.getBoundingClientRect(),
+                b = el.ownerSVGElement.getBoundingClientRect();
+              return Math.hypot(
+                a.x + a.width / 2 - b.x - b.width / 2,
+                a.y + a.height / 2 - b.y - b.height / 2,
+              );
+            });
+            if (r.targetDistance > 2) throw Error('Outline not centred on reported crossing');
+            await press(btn('Back to pattern'));
+            await survey.waitFor({ timeout: 85000 });
+            if (
+              (await selected.innerText()) !== title ||
+              (await selected.getAttribute('data-piece-id')) !== old.issue.pieceId
+            )
+              throw Error('Review lost the selected issue');
+          }
+        }
         await command('Review DXF');
         const outcome = review.locator('[data-production-file]');
         await outcome.waitFor();

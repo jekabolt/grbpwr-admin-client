@@ -46,6 +46,7 @@ export function ProjectRecovery({
   const [diff, setDiff] = useState<string[]>();
   const [confirm, setConfirm] = useState('');
   const [copies, setCopies] = useState<SaveCopy[]>();
+  const [checked, showChecked] = useState<{ key: string; message: string }>();
   const [busy, setBusy] = useState(false);
   const [error, warn] = useState('');
   const [round, check] = useState(0);
@@ -325,6 +326,7 @@ export function ProjectRecovery({
                   {c.version ? ' · v' + c.version : ''}
                 </p>
                 <span className='text-labelColor'>{new Date(c.saved).toLocaleString()}</span>
+                {checked?.key === c.key && <p role='status'>{checked.message}</p>}
                 {confirm === c.key ? (
                   <>
                     <p>Delete this local ZIP from this browser?</p>
@@ -355,6 +357,36 @@ export function ProjectRecovery({
                   </>
                 ) : (
                   <div className='flex flex-wrap justify-end gap-2'>
+                    {(c.creationId || c.projectId) && (
+                      <Button
+                        className={size}
+                        size='xs'
+                        variant='secondary'
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            showChecked(undefined);
+                            const blob = await loadSaveCopy(account, c.key);
+                            const status = await checkReceipt(adminService, {
+                              copy: c,
+                              blob,
+                              stored: true,
+                            });
+                            showChecked({
+                              key: c.key,
+                              message:
+                                status.state === 'saved'
+                                  ? 'Saved on server · v' + status.server.project.currentRevision
+                                  : status.state === 'conflict'
+                                    ? 'Server version differs. Keep this ZIP.'
+                                    : 'No confirmed save. Keep this ZIP.',
+                            });
+                          })
+                        }
+                      >
+                        check server
+                      </Button>
+                    )}
                     <Button
                       className={size}
                       size='xs'

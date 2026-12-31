@@ -8897,6 +8897,9 @@ export type SavePatternProjectRequest = {
   payload: string | undefined;
   payloadSha256: string | undefined;
   expectedLockVersion: number | undefined;
+  // Optional fresh, random project ID for creation only. A lost response can
+  // be checked via GetPatternProject without creating a second project.
+  creationId: string | undefined;
 };
 
 export type SavePatternProjectResponse = {

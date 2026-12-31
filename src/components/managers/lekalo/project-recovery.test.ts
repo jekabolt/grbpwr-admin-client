@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { checkReceipt, copyInfo } from './project-recovery';
-import { patternProjectSha256, SHIRT_PROJECT_FORMAT } from './project-store';
+import {
+  newProjectId,
+  savePatternProjectArchive,
+  patternProjectSha256,
+  SHIRT_PROJECT_FORMAT,
+} from './project-store';
 import type { PatternProject } from 'api/proto-http/admin';
 
 describe('reconciling an interrupted project save', () => {
@@ -34,6 +39,55 @@ describe('reconciling an interrupted project save', () => {
     expect((await checkReceipt(service(next, 'zap'), attempt)).state).toBe('conflict');
     await expect(checkReceipt(service({ ...next, payloadSize: 99 }), attempt)).rejects.toThrow();
     await expect(checkReceipt(service({ ...next, id: 'b' }), attempt)).rejects.toThrow();
+  });
+  it('checks a reserved creation directly after losing the reply, even outside the list', async () => {
+    const creationId = newProjectId();
+    expect(creationId).toMatch(/^[A-Z2-7]{26}$/);
+    const fresh = { ...attempt, copy: { ...copyInfo('Shirt', 'M'), creationId } };
+    const server = service(
+      { ...original, techCardId: 0, id: creationId, currentRevision: 1, lockVersion: 1 },
+      'zip',
+      [],
+    );
+    const SavePatternProject = vi.fn().mockRejectedValue(new Error('offline'));
+    await expect(
+      savePatternProjectArchive(
+        { SavePatternProject },
+        { title: 'Shirt', archive: blob, creationId },
+      ),
+    ).rejects.toThrow();
+    expect(SavePatternProject).toHaveBeenCalledTimes(1);
+    expect(SavePatternProject).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: '', creationId, expectedLockVersion: 0 }),
+    );
+    expect((await checkReceipt(server, fresh)).state).toBe('saved');
+    expect(server.GetPatternProject).toHaveBeenCalledWith({ id: creationId, revision: 0 });
+    expect(server.ListPatternProjects).not.toHaveBeenCalled();
+    expect((await checkReceipt(service({ ...original, id: creationId }), fresh)).state).toBe(
+      'unknown',
+    );
+  });
+  it('checks every page before proposing a match for a legacy local copy', async () => {
+    const fresh = { ...attempt, copy: copyInfo('Shirt', 'M') };
+    const p = {
+      ...original,
+      techCardId: 0,
+      currentRevision: 1,
+      lockVersion: 1,
+      payloadSize: 3,
+      payloadSha256: await patternProjectSha256(blob),
+    };
+    const first = Array.from({ length: 100 }, (_, i) => ({ id: String(i) }));
+    const s = service(p);
+    s.ListPatternProjects.mockResolvedValueOnce({ projects: first });
+    expect((await checkReceipt(s, fresh)).state).toBe('match');
+    expect(s.ListPatternProjects).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offset: 100 }),
+    );
+    s.ListPatternProjects.mockResolvedValueOnce({
+      projects: [{ ...p, id: 'other' }, ...first.slice(1)],
+    });
+    expect((await checkReceipt(s, fresh)).state).toBe('unknown');
   });
   it('never acknowledges an ambiguous create or silently adopts a matching project', async () => {
     const candidate = {

@@ -118,3 +118,27 @@ it.skipIf(!source)(
   },
   60_000,
 );
+
+const uniFile = process.env.LEKALO_UNI_SHEET_DXF;
+it.skipIf(!uniFile)(
+  'keeps only explicit UNI pieces on both sheets when the same names occur twice',
+  async () => {
+    const bytes = Uint8Array.from(await readFile(uniFile!));
+    const main = new File([bytes], 'item-main.dxf');
+    const lining = new File(['999\r\nlining\r\n', bytes], 'item-lining.dxf');
+    const { fixture: base } = await readShirtPatternSource({ file: main });
+    const uni = [...base.ungradedIdentities];
+    expect(uni.length).toBeGreaterThan(0);
+    expect(uni.length).toBeLessThan(base.pieces.length);
+    const expected = new Set([0, 1].flatMap((i) => uni.map((id) => `sheet${i}_${id}`)));
+    for (const files of [
+      [main, lining],
+      [lining, main],
+    ]) {
+      const { fixture } = await readPatternSheets(files);
+      expect(fixture.ungradedIdentities).toEqual(expected);
+      expect(fixture.pieces.map((p) => p.pieceId)).toEqual(expect.arrayContaining([...expected]));
+    }
+  },
+  60_000,
+);

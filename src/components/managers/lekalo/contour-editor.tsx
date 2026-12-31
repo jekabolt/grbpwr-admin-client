@@ -172,6 +172,7 @@ type Draft = {
 type Props = {
   dxfSource?: import('./export-project').ShirtDxfSource;
   initialInternal?: boolean;
+  initialDetail?: Point;
   poms: readonly import('./points-of-measure').ShirtPom[];
   grades?: import('./hand-grades').GradeReader;
   projectName: string;
@@ -244,6 +245,7 @@ export function ShirtPieceHandles(props: Props) {
     <ContourDesk
       dxfSource={props.dxfSource}
       initialInternal={props.initialInternal}
+      initialDetail={props.initialDetail}
       grades={props.grades}
       poms={props.poms}
       first={props.displayed.pieceId}

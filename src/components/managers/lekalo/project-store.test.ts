@@ -5,6 +5,8 @@ import type { PatternProject } from 'api/proto-http/admin';
 import type { PatternProjectService } from './project-store';
 import {
   PatternProjectConflictError,
+  newProjectId,
+  SHIRT_PROJECT_FORMAT,
   bindPatternProjectSource,
   base64ToBytes,
   bytesToBase64,
@@ -80,6 +82,42 @@ describe('pattern project store', () => {
       }),
     } as PatternProject;
     expect(patternProjectForScope([stale, project], 'MAIN', source)).toBe(project);
+  });
+
+  it('accepts only the requested first revision and never retries a mismatched receipt', async () => {
+    const archive = new Blob(['zip']);
+    const creationId = newProjectId();
+    expect(creationId).toMatch(/^[A-Z2-7]{25}[AEIMQUY4]$/);
+    const receipt = {
+      id: creationId,
+      format: SHIRT_PROJECT_FORMAT,
+      title: 'shirt',
+      currentRevision: 1,
+      lockVersion: 1,
+      payloadSize: archive.size,
+      payloadSha256: await patternProjectSha256(archive),
+    };
+    const SavePatternProject = vi.fn().mockResolvedValue({ project: receipt });
+    const create = () =>
+      savePatternProjectArchive({ SavePatternProject }, { archive, creationId, title: 'shirt' });
+    await expect(create()).resolves.toEqual(receipt);
+    expect(SavePatternProject).toHaveBeenCalledWith(
+      expect.objectContaining({ creationId, projectId: '', expectedLockVersion: 0 }),
+    );
+    for (const change of [
+      { id: newProjectId() },
+      { payloadSha256: undefined },
+      { currentRevision: 2 },
+      { lockVersion: 3 },
+      { payloadSize: 1 },
+      { techCardId: 2 },
+      { title: 'other' },
+      { format: '' },
+    ]) {
+      SavePatternProject.mockClear().mockResolvedValueOnce({ project: { ...receipt, ...change } });
+      await expect(create()).rejects.toBeInstanceOf(PatternProjectConflictError);
+      expect(SavePatternProject).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('sends sha and cached lock version once on conflict', async () => {

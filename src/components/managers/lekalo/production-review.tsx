@@ -7,8 +7,17 @@ import type { Tolerance } from './contour-seams';
 import type { ShirtFixture } from './fixture';
 import type { MarkDecision } from './native-marks';
 import type { ShirtPieceEdits } from './piece-edits';
-import type { ProductionResult } from './production-check';
-import { pairTitle, type GradePair, type ProductionIssue } from './production-issue';
+import type { ProductionOptions, ProductionResult } from './production-check';
+import type { ShirtDxfSource } from './export-project';
+import { ProductionSurvey, rowKey } from './production-survey-view';
+import type { GroupChange, GroupPlan } from './production-group';
+import {
+  issueTitle,
+  nextStep,
+  pairTitle,
+  type GradePair,
+  type ProductionIssue,
+} from './production-issue';
 import { checkMarkSeams, placedMarkIndex, reviewMarks, type ReviewMark } from './production-marks';
 import { ProductionPair } from './production-pair-view';
 import type { PairChange, PairMode } from './production-pair';
@@ -20,6 +29,8 @@ export type ProductionEntry = {
   mark?: string;
   index?: number;
   file?: boolean;
+  survey?: boolean;
+  target?: string;
   pair?: boolean;
   finding?: ProductionIssue;
 };
@@ -43,67 +54,22 @@ type Props = {
     apply: boolean,
   ) => ShirtFixture;
   changePair: PairChange;
-  contour: (id: string) => void;
+  prepareGroup: GroupChange;
+  commitGroup: (plan: GroupPlan) => void;
+  options: ProductionOptions;
+  source: ShirtDxfSource;
+  contour: (
+    id: string,
+    internal?: boolean,
+    finding?: Pick<ProductionIssue, 'paths'> & { target?: string },
+  ) => void;
   grade: (pieceId: string, pair: GradePair) => void;
   exit: () => void;
   edit: (id: string, seam?: string) => void;
   sew: () => void;
   switchSize?: (size: string, entry: ProductionEntry) => void;
 };
-type Section = 'finding' | 'marks' | 'drawing' | 'seams' | 'file' | 'pair';
-const issueTitle = (issue: ProductionIssue) => {
-  switch (issue.code) {
-    case 'notch':
-      return 'Notch off the cut edge';
-    case 'fabric':
-      return 'Different fabric';
-    case 'grain':
-      return 'Check grainline';
-    case 'stitch':
-      return 'Missing stitch line';
-    case 'cut':
-      return 'Set seam allowance';
-    case 'G20-nested-piece':
-      return 'Check nested outlines';
-    case 'G5-features':
-      return 'Check drill marks and internal lines';
-    case 'G16-glyphs':
-      return 'Check marks inside piece';
-    case 'G8-monotone':
-      return 'Check the order of graded outlines';
-    case 'size':
-      return 'Check size range';
-    case 'outline':
-      return 'Check contours';
-    case 'readback':
-      return 'DXF differs after reopening';
-    default:
-      return 'Check production DXF';
-  }
-};
-function nextStep(issue: ProductionIssue) {
-  switch (issue.code) {
-    case 'size':
-      return 'Compare the piece set and outlines across sizes. You can save the working ZIP while you review them.';
-    case 'G8-monotone':
-      return 'Compare adjacent sizes in Grading and check that each outline follows the size order.';
-    case 'fabric':
-      return 'Check this piece’s material. Use the project ZIP to keep separate fabric files.';
-    case 'grain':
-      return 'Check the grainline on this piece before cutting.';
-    case 'cut':
-      return 'Add the cut outside the stitch line. Choose 0 mm only if the two lines coincide.';
-    case 'stitch':
-      return 'Keep the original cut and add a stitch line inside, or use the outline as the stitch line.';
-    case 'G5-features':
-    case 'G16-glyphs':
-      return 'Check which lines and marks belong to the pattern and which are annotations.';
-    case 'G20-nested-piece':
-      return 'Review the inner contour and confirm which piece it belongs to.';
-    default:
-      return;
-  }
-}
+type Section = 'survey' | 'finding' | 'marks' | 'drawing' | 'seams' | 'file' | 'pair';
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function ProductionReview(props: Props) {
   const {
@@ -171,20 +137,25 @@ export function ProductionReview(props: Props) {
   const startPair = initial.pair
     ? fixture.pieces.findIndex((p) => p.pieceId === initial.pieceId)
     : -1;
+  const [group, selectGroup] = useState<'outlines' | 'grain'>();
+  const [reviewPiece, review] = useState(initial.pieceId);
+  const [surveyTarget, locate] = useState(initial.target);
   const [focus, setFocus] = useState(initial.finding);
   const [pairIndex, selectPair] = useState(0);
   const [section, show] = useState<Section>(
-    focus
-      ? 'finding'
-      : startPair >= 0
-        ? 'pair'
-        : initial.file
-          ? 'file'
-          : paper >= 0
-            ? 'drawing'
-            : start >= 0 || remaining.length
-              ? 'marks'
-              : 'file',
+    initial.survey
+      ? 'survey'
+      : focus
+        ? 'finding'
+        : startPair >= 0
+          ? 'pair'
+          : initial.file
+            ? 'file'
+            : paper >= 0
+              ? 'drawing'
+              : start >= 0 || remaining.length
+                ? 'marks'
+                : 'file',
   );
   const [cursor, page] = useState(
     startPair >= 0
@@ -283,6 +254,7 @@ export function ProductionReview(props: Props) {
   const count = paired ? fixture.pieces.length : section === 'marks' ? items.length : rows.length;
   const pick = (tab: Section, index = 0) => {
     selectMode(undefined);
+    selectGroup(undefined);
     if (tab !== 'pair' && tab !== 'finding') selectPair(0);
     show(tab);
     page(Math.max(0, index));
@@ -299,7 +271,7 @@ export function ProductionReview(props: Props) {
   };
   const leavePair = () => pick(pairBack, pairBack === 'drawing' ? pieceFinding(id) : 0);
   function history(direction: -1 | 1) {
-    if (mode) return;
+    if (mode || group) return;
     if (gesture || disabled) return;
     try {
       (direction === -1 ? undo : redo)?.();
@@ -310,6 +282,33 @@ export function ProductionReview(props: Props) {
       warn(errorText(e));
     }
   }
+  // After a button unmounts (e.g. Preview), focus can fall back to body
+  // even with a modal dialog. Keep history scoped to the review in both
+  // cases. Native text editing and nested dialogs retain their own undo.
+  useLayoutEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      const root = dialog.current;
+      if (!root?.open || event.defaultPrevented || event.isComposing || event.altKey) return;
+      if (!event.metaKey && !event.ctrlKey) return;
+      const target = event.target;
+      if (
+        !(target instanceof Element) ||
+        (target !== document.body && target.closest('dialog') !== root) ||
+        target.closest('input,textarea,[contenteditable="true"]')
+      )
+        return;
+      const key =
+        event.code === 'KeyZ' ? 'z' : event.code === 'KeyY' ? 'y' : event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (group) selectGroup(undefined);
+      else history(event.shiftKey || key === 'y' ? 1 : -1);
+    };
+    document.addEventListener('keydown', keyDown, true);
+    return () => document.removeEventListener('keydown', keyDown, true);
+  });
   function apply(restore = false) {
     if (!item || !decision || disabled || gesture) return;
     try {
@@ -427,54 +426,56 @@ export function ProductionReview(props: Props) {
       className='m-0 h-dvh w-full max-h-none max-w-none bg-bgColor text-textColor text-small'
       onCancel={(e) => {
         e.preventDefault();
-        if (mode) selectMode(undefined);
+        if (group) selectGroup(undefined);
+        else if (mode) selectMode(undefined);
         else if (paired) leavePair();
         else if (focused) pick('file');
         else if (!gesture) exit();
       }}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.target instanceof HTMLInputElement && e.key !== 'Escape') return;
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-          e.preventDefault();
-          history(e.shiftKey ? 1 : -1);
-        }
-      }}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <div className='flex h-full flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] [@media(any-pointer:coarse)]:[--menu-row:calc(var(--spacing)*11)] [@media(any-pointer:coarse)]:[&_button]:min-h-11 [@media(any-pointer:coarse)]:[&_button]:min-w-11'>
-        <header className='flex shrink-0 items-center gap-1 border-b border-borderColor px-1'>
-          <Command
-            label={paired ? 'Back to check' : 'Back to pattern'}
-            disabled={gesture}
-            onClick={paired ? leavePair : exit}
-          >
-            {paired ? '← check' : '← pattern'}
-          </Command>
-          <span className='mr-auto truncate border-l border-borderColor pl-2'>
-            {paired ? 'Stitch & cut' : 'Check'} · {size}
-          </span>
-          <Command
-            label='Undo'
-            disabled={!undo || gesture || disabled || !!mode}
-            onClick={() => history(-1)}
-          >
-            undo
-          </Command>
-          <Command
-            label='Redo'
-            disabled={!redo || gesture || disabled || !!mode}
-            onClick={() => history(1)}
-          >
-            redo
-          </Command>
-        </header>
-        {!paired && (
+        {!group && (
+          <header className='flex shrink-0 items-center gap-1 border-b border-borderColor px-1'>
+            <Command
+              label={paired ? 'Back to check' : 'Back to pattern'}
+              disabled={gesture}
+              onClick={paired ? leavePair : exit}
+            >
+              {paired ? '← check' : '← pattern'}
+            </Command>
+            <span className='mr-auto truncate border-l border-borderColor pl-2'>
+              {paired ? 'Stitch & cut' : 'Check'} · {size}
+            </span>
+            <Command
+              label='Undo'
+              disabled={!undo || gesture || disabled || !!mode || !!group}
+              onClick={() => history(-1)}
+            >
+              undo
+            </Command>
+            <Command
+              label='Redo'
+              disabled={!redo || gesture || disabled || !!mode || !!group}
+              onClick={() => history(1)}
+            >
+              redo
+            </Command>
+          </header>
+        )}
+        {!paired && !group && (
           <div
-            className='grid grid-cols-4 border-b border-borderColor bg-pageBg text-control sm:flex sm:justify-center sm:gap-3'
+            className='grid grid-cols-[0.7fr_1.2fr_1.2fr_1fr_0.9fr] border-b border-borderColor bg-pageBg text-control sm:flex sm:justify-center sm:gap-3'
             role='group'
             aria-label='Production checks'
           >
-            {nav('marks', 'notches', String(remaining.length), !items.length)}
+            {nav('survey', 'all', '')}
+            {nav(
+              'marks',
+              'notches',
+              remaining.length ? String(remaining.length) : '',
+              !items.length,
+            )}
             {nav('drawing', 'drawing', String(blocked + warnings), !drawing.length)}
             {nav('seams', 'seams', seams.length ? String(reviewSeams) : '–')}
             {nav('file', 'DXF', issue ? '!' : check ? '✓' : '…')}
@@ -532,7 +533,79 @@ export function ProductionReview(props: Props) {
             </Command>
           </div>
         )}
-        {paired ? (
+        {section === 'survey' ? (
+          <ProductionSurvey
+            fixture={fixture}
+            base={base}
+            edits={edits}
+            source={props.source}
+            options={props.options}
+            check={check}
+            checks={checks}
+            tolerance={tolerance}
+            skipped={skipped}
+            group={group}
+            select={selectGroup}
+            disabled={disabled}
+            canSwitch={!!switchSize}
+            initial={reviewPiece}
+            target={surveyTarget}
+            prepare={props.prepareGroup}
+            commit={props.commitGroup}
+            open={(row) => {
+              const key = row.id;
+              review(key);
+              locate(rowKey(row));
+              if (row.release?.gradePairs?.length) {
+                goGrade();
+                return;
+              }
+              if (row.role === 'size') {
+                pick('file');
+                return;
+              }
+              if (row.size !== size) {
+                switchSize?.(row.size, { pieceId: key, survey: true, target: rowKey(row) });
+                return;
+              }
+              if (!key) {
+                pick('file');
+                return;
+              }
+              if (row.role === 'mark' && row.mark) {
+                const index = findMark({ pieceId: key, mark: row.mark, index: row.index });
+                if (index >= 0) {
+                  pick('marks', index);
+                  return;
+                }
+              }
+              if (row.role === 'cut' || row.role === 'stitch') {
+                backTo('survey');
+                pick(
+                  'pair',
+                  fixture.pieces.findIndex((p) => p.pieceId === key),
+                );
+                return;
+              }
+              if (row.role === 'internal' || row.role === 'contour' || row.role === 'mark') {
+                props.contour(key, row.role === 'internal', {
+                  paths: row.paths,
+                  target: rowKey(row),
+                });
+                return;
+              }
+              if (row.release && row.role !== 'material') {
+                pick('file');
+                return;
+              }
+              if (row.title === 'Assembly not checked') {
+                sew();
+                return;
+              }
+              edit(key, row.seam);
+            }}
+          />
+        ) : paired ? (
           <ProductionPair
             key={id}
             id={id}
@@ -833,7 +906,7 @@ export function ProductionReview(props: Props) {
             )}
           </footer>
         )}
-        {!item && !paired && !focused && section !== 'file' && (
+        {!item && !paired && !focused && section !== 'file' && section !== 'survey' && (
           <footer className='flex max-h-40 shrink-0 flex-wrap items-center justify-between gap-x-2 overflow-auto border-t border-borderColor p-2'>
             <span className={row?.level === 'blocked' ? 'text-error' : ''}>
               {row?.why ?? 'No seams assigned. Connect two edges in Sewing.'}

@@ -15,6 +15,7 @@ export type SaveCopy = {
   name: string;
   size: string;
   projectId?: string;
+  creationId?: string;
   version?: number;
   lock?: number;
   techCardId?: number;
@@ -87,18 +88,28 @@ export async function checkReceipt(
   { copy, blob }: SaveAttempt,
 ): Promise<Receipt> {
   const digest = await patternProjectSha256(blob);
-  let id = copy.projectId;
+  let id = copy.projectId ?? copy.creationId;
   if (!id) {
-    const matches = (await listPatternProjects(service, { limit: 100 })).filter(
-      (p) =>
-        p.id &&
-        p.title === copy.name &&
-        p.payloadSha256 === digest &&
-        Number(p.payloadSize) === blob.size &&
-        Number(p.currentRevision) === 1,
-    );
-    if (matches.length !== 1) return { state: 'unknown' };
-    id = matches[0].id;
+    // Older backups have no creation key. A repeated page or a second
+    // candidate is ambiguous even if the first page had exactly one match.
+    const seen = new Set<string>();
+    for (;;) {
+      const rows = await listPatternProjects(service, { limit: 100, offset: seen.size });
+      for (const p of rows) {
+        if (!p.id || seen.has(p.id)) return { state: 'unknown' };
+        seen.add(p.id);
+        if (
+          p.title !== copy.name ||
+          p.payloadSha256 !== digest ||
+          Number(p.payloadSize) !== blob.size ||
+          Number(p.currentRevision) !== 1
+        )
+          continue;
+        if (id) return { state: 'unknown' };
+        id = p.id;
+      }
+      if (rows.length < 100) break;
+    }
   }
   if (!id) return { state: 'unknown' };
   const server = await getPatternProjectArchive(service, id);
@@ -121,7 +132,7 @@ export async function checkReceipt(
     server.archive.size === blob.size &&
     (await patternProjectSha256(server.archive)) === digest
   )
-    return { state: copy.projectId ? 'saved' : 'match', server };
+    return { state: copy.projectId || copy.creationId ? 'saved' : 'match', server };
   return copy.projectId ? { state: 'conflict', server } : { state: 'unknown' };
 }
 

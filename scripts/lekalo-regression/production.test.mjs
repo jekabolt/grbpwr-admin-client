@@ -145,6 +145,7 @@ it.each(['r12', 'r2000'])(
     sample.drills = [
       { ...base, kind: 'drill', at: { x: 120, y: 120 } },
       { ...base, kind: 'drill', form: 'circle', sizeMm: 12, at: { x: 220, y: 170 } },
+      { ...base, kind: 'drill', form: 'circle', sizeMm: 17, at: { x: 180, y: 140 } },
     ];
     const fileName = 'placement-and-drill.dxf';
     const output = await verifyCardDxf({ job, ranks: fixture.sourceRanks, fileName });
@@ -153,14 +154,24 @@ it.each(['r12', 'r2000'])(
     expect(again.internal).toHaveLength(2);
     expect(again.internal[0].closed).toBe(true);
     expect(again.internal[1].closed).toBe(true);
-    expect(again.drills).toHaveLength(2);
-    expect(again.drills.map((d) => Math.round(d.at.x)).sort()).toEqual([120, 220]);
-    expect(again.drills.find((d) => d.form === 'circle')?.sizeMm).toBeCloseTo(12, 1);
-    await verifyCardDxf({
+    const checkDrills = (piece) => {
+      expect(piece.internal).toHaveLength(2);
+      expect(piece.drills).toHaveLength(3);
+      expect(piece.drills.map((d) => Math.round(d.at.x)).sort()).toEqual([120, 180, 220]);
+      for (const [x, diameter] of [[220, 12], [180, 17]]) {
+        const drill = piece.drills.find((d) => Math.round(d.at.x) === x);
+        expect(drill.form).toBe('circle');
+        expect(drill.sizeMm).toBeCloseTo(diameter, 1);
+      }
+    };
+    checkDrills(again);
+    const second = await verifyCardDxf({
       job: { ...shirtPatternWriteJob(loaded.fixture, loaded.source), dialect },
       ranks: loaded.fixture.sourceRanks,
       fileName,
     });
+    const twice = await readShirtPatternSource({ file: new File([second.bytes], fileName) });
+    checkDrills(shirtPatternWriteJob(twice.fixture, twice.source).pieces[0].sizes[0]);
   },
 );
 

@@ -231,10 +231,10 @@ function combineSheets(
         source: { identity: p.identity, sheet: sheetIndex + 1 },
       });
       keys.set(p.identity, id);
-      if(source.nativeHalves.has(p.block))catalog.nativeHalves.add(block);
-      if(source.stitchOnly.has(p.block))catalog.stitchOnly.add(block);
-      const ranks=source.sourceRanks.get(p.identity);
-      if(ranks)catalog.sourceRanks.set(id,ranks);
+      if (source.nativeHalves.has(p.block)) catalog.nativeHalves.add(block);
+      if (source.stitchOnly.has(p.block)) catalog.stitchOnly.add(block);
+      const ranks = source.sourceRanks.get(p.identity);
+      if (ranks) catalog.sourceRanks.set(id, ranks);
       if (line) {
         lineByPiece.set(id, line);
         sourceFor.set(line, { sheet, identity: p.identity });
@@ -259,7 +259,16 @@ function combineSheets(
     }
     if (!source.generatedFusing && !keys.size) throw Error('check sheet size');
   }
-  const fixture = shirtFixtureFromCatalog(catalog, cloth[0].file.name, target);
+  // UNI belongs to a piece on one sheet. Only carry explicit UNI marks.
+  // The unscoped names from the first catalog no longer identify these pieces.
+  const ungradedIdentities = new Set(
+    catalog.segmentation.pieces.filter((p) => p.cut && p.uni).map((p) => p.identity),
+  );
+  const fixture = shirtFixtureFromCatalog(
+    { ...catalog, ungradedIdentities },
+    cloth[0].file.name,
+    target,
+  );
   const sheetLayers: SheetLayers = {
     card,
     lineByPiece,

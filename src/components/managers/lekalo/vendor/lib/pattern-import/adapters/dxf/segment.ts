@@ -1026,13 +1026,18 @@ function blockPiece(
       const bb = bboxOf(p.pts);
       const w = bb.maxX - bb.minX;
       const h = bb.maxY - bb.minY;
+      // All non-symbol paths in a verified layer 8 were handled above.
+      // Only an intact block proves that a larger circle (e.g. Ø17) is
+      // a button mark. Keep the usual size limit on unverified drawings.
+      const writtenDrill = savedLines !== undefined && layerOfPath(p) === '8';
       if (
-        w <= DRILL_MARK_MAX_MM + DRILL_MARK_TOL_MM &&
-        h <= DRILL_MARK_MAX_MM + DRILL_MARK_TOL_MM &&
-        w > 0 &&
-        h > 0 &&
-        w / h > 0.75 &&
-        w / h < 1.33
+        writtenDrill ||
+        (w <= DRILL_MARK_MAX_MM + DRILL_MARK_TOL_MM &&
+          h <= DRILL_MARK_MAX_MM + DRILL_MARK_TOL_MM &&
+          w > 0 &&
+          h > 0 &&
+          w / h > 0.75 &&
+          w / h < 1.33)
       ) {
         roles[p.id] = 'drill';
         const at = { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2 };
